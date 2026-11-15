@@ -51,7 +51,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-06 — Markdown editor package vs custom source editor
 
-**Status: recommendation made (2026-11-15), awaiting the owner's approval. No dependency has been added.**
+**Status: recommendation confirmed by the M3.0 spike (2026-11-16), awaiting the owner's approval of the two dependencies. No dependency has been added.** Results: `docs/spikes/M3-markdown-rendering-and-editing.md`.
 
 **Question:** For Reading mode, use an existing Flutter Markdown renderer, or the `markdown` parser with our own widgets? For editing, use an editor package or the framework's text field?
 
@@ -59,11 +59,13 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 **Trade-off:** a renderer package gives a preview within days but does not hand the parsed tree to the app, limits layout control, and is tied to the Material library that Flutter 3.50 deprecates. Our own widgets cost one to two weeks more and are ours to maintain.
 
-**Next action:** the M3.0 spike in `docs/09-milestones.md`: render the fixture set under `material_ui` on Windows and Android, measure a large note, then record the choice in an ADR. Do not implement a rich-text block editor.
+**Spike outcome:** one parse of `markdown` served both a widget renderer and the index data M4 needs. `flutter_markdown_plus` rendered, but under a `material_ui` app its theme lookup returned the fallback light theme, because it uses the deprecated `package:flutter/material.dart`. Two limits to design for: `markdown` nodes have no source offsets, and a 10,000-line note takes about 300 ms to parse.
+
+**Next action:** the owner approves or rejects `markdown` and `url_launcher`; then the Markdown model slice. Do not implement a rich-text block editor.
 
 ## D-14 — Live Preview engine
 
-**Status: open; decide after the M3.0 spike.**
+**Status: recommendation made after the M3.0 spike (2026-11-16): option 1. Awaiting the owner's approval.** Results: `docs/spikes/M3-markdown-rendering-and-editing.md`.
 
 **Question:** How does the editor render formatting while the user types?
 
@@ -72,7 +74,12 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 - 2. Adopt `live_markdown_editor`: closest to the Obsidian behavior, including tables and checkboxes, but very young, with an unverified publisher, its own parser, and no author testing on Windows.
 - 3. Build our own editor widget: full control, months of work.
 
-**Provisional direction:** option 1 is the M3 baseline and doubles as Source mode styling. Evaluate option 2 in the spike. Option 3 is not M3 work.
+**Spike outcome:**
+- Option 1 keeps the framework's input, selection, and key handling and never alters the text. Styling a whole large note is too slow (about 0.9 s per keystroke at 10,000 lines in profile mode); styling a window of lines around the caret is not (about 5 ms). Markers can be dimmed but not hidden, and blocks cannot render inside the field.
+- Option 2 is rejected for M3: it does not build for Windows as published, Home and End do nothing on either platform, the Windows process terminated in one check, and a 10,000-line note takes seconds to open. Its source preservation and composition handling were correct.
+- Option 3 is the only route to hidden markers and rendered blocks while editing. It is not M3 work and needs its own estimate.
+
+**Direction:** option 1, windowed. M3's Live Preview is inline styling with dimmed markers.
 
 **What the spike must show for option 2:** no lost or reordered input with Android IME composition and a hardware keyboard on Windows; undo/redo; selection and clipboard; a 10,000-line note; byte-identical round trip for LF, CRLF, mixed endings, and a byte-order mark; an integration path with `NoteDocument` autosave; agreement with the Reading renderer on the fixture set.
 

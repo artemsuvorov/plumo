@@ -96,12 +96,12 @@ Estimate: 1–2 weeks.
 
 **Goal:** make notes pleasant to read and to write, in three modes over the same unchanged Markdown source.
 
-Status: **planned; not started.** No dependency is selected yet. The package choice (D-06) and the Live Preview engine (D-14) need the owner's approval after the M3.0 spike. The comparison and the recommendation are in "Markdown" in `docs/08-tech-stack.md`.
+Status: **approved by the owner (2026-11-16); M3.0 spike done, no application code yet.** No dependency is added. The spike results are in `docs/spikes/M3-markdown-rendering-and-editing.md`; the proposed dependencies (`markdown`, `url_launcher`) and the Live Preview approach (D-14, option 1) await the owner's approval.
 
 Modes (definitions in "Editor modes" in `docs/07-ui-ux.md`):
 - **Source:** raw Markdown editing, with light syntax styling.
 - **Reading:** rendered Markdown, read-only.
-- **Live Preview:** formatting rendered inline while editing, in the manner of Obsidian.
+- **Live Preview:** formatting rendered inline while editing. In M3 this means inline styling with de-emphasized markers; the spike showed that hiding markers and rendering blocks while editing needs an editor of our own, which is later work.
 
 Platform behavior:
 - Android switches between an editing screen (Source or Live Preview) and a Reading screen with one control.
@@ -111,17 +111,18 @@ M3 keeps the M2 visual style. Themes, typography, and the workspace layout are M
 
 Slices, in order. Each is a runnable increment:
 
-1. **M3.0 — Spike and decisions (timeboxed, throwaway branch).** Parse and render the fixture set with the recommended approach under `material_ui` on Windows and Android. Try the Live Preview candidates in D-14 with a soft keyboard, IME composition, undo/redo, selection, and a large note. Record the outcome in an ADR. Ends with the owner approving or rejecting the proposed dependencies.
-2. **Markdown model.** A `markdown` feature with a parser adapter that turns source text into an app-owned document model (blocks and inlines), independent of Flutter. It is the model that M4 reuses for wiki links, headings, and tags. Fixture-driven unit tests.
+1. **M3.0 — Spike and decisions. Done (2026-11-16).** Code in `spikes/markdown_spike/`, results in `docs/spikes/M3-markdown-rendering-and-editing.md`. Not covered by the spike and left for the manual checklist: a real soft keyboard and IME, mouse and touch selection, a physical arm64 device.
+2. **Markdown model.** A `markdown` feature with a parser adapter that turns source text into an app-owned document model (blocks and inlines), independent of Flutter. It is the model that M4 reuses for wiki links, headings, and tags. Beside it, a small line scanner that works on raw text and knows source offsets, because the parser's nodes have none. Fixture-driven unit tests hold the two to the same answers. Large notes are parsed off the UI isolate.
 3. **Reading mode.** A renderer from the document model to Flutter widgets: headings, paragraphs, emphasis, strong, strikethrough, inline code, nested ordered and unordered lists, task lists (read-only), block quotes, fenced code blocks, tables, thematic breaks, links. Images show their alt text as a placeholder; image loading is M10. Raw HTML is shown as literal text. Text is selectable. Long notes build lazily.
 4. **Mode switching.** Per-note mode with a visible control, a keyboard shortcut on Windows, and the edit/read switch on Android. Scroll position is kept approximately when switching. Unsaved text, autosave, and the external-change notices of M2 behave the same in every mode.
 5. **External links.** HTTP(S) and `mailto:` links open through the platform handler behind a small port; every other scheme is inert and explained. Relative links and wiki links are M4.
-6. **Source mode styling.** Headings, emphasis, code, links, and markers are styled in the source editor without changing a character. This styling pass is the foundation of Live Preview.
-7. **Live Preview, level 1.** Inline formatting and heading sizes render in the editable text; syntax markers are de-emphasized or collapsed away from the caret, and shown on the line being edited. The approach follows the D-14 decision.
-8. **Live Preview, level 2 (stretch; may move to a later milestone).** Block-level rendering while editing: clickable task checkboxes, rendered tables and code blocks away from the caret.
+6. **Source mode styling.** Headings, emphasis, code, links, and markers are styled in the source editor without changing a character, using the line scanner. Only a window of lines around the caret is styled, so typing stays fast in large notes. This styling pass is the foundation of Live Preview.
+7. **Live Preview.** Inline formatting and heading sizes render in the editable text; syntax markers are de-emphasized away from the caret line and fully visible on it. Markers are not hidden (D-14).
+
+Not in M3: hidden markers and block-level rendering while editing (clickable checkboxes, rendered tables and code blocks). The spike showed these need an editor of our own with source-offset mapping. It is listed under the optional later milestones.
 
 Deliverables:
-- Source, Reading, and Live Preview (at least level 1) modes on Windows and Android.
+- Source, Reading, and Live Preview modes on Windows and Android.
 - An app-owned Markdown document model and parser adapter.
 - A documented list of supported and unsupported Markdown syntax.
 - External link handling with a scheme allow-list.
@@ -132,13 +133,13 @@ Acceptance:
 - Rendering, switching modes, and opening a note in any mode never change the file: bytes on disk are identical unless the user edits text. This is tested for LF, CRLF, mixed endings, and a byte-order mark.
 - Text typed in Live Preview and in Source produces the same file.
 - Undo/redo, selection, copy/paste, and IME composition work in Source and Live Preview on Windows and on Android with a soft keyboard (manual checklist where it cannot be automated).
-- A large note (about 10,000 lines) opens and scrolls in Reading mode, and can be edited in Source mode, without visible stalls.
+- A large note (about 10,000 lines) opens and scrolls in Reading mode without blocking the UI while it is parsed, and typing in it with styling on is not slower than in the unstyled M2 editor.
 - External links open in the platform browser; a `javascript:` or `file:` link does nothing harmful.
 - Unsupported syntax degrades to readable literal text, never to an error or a blank note.
 
 Out of scope for M3: wiki links and backlinks (M4), in-note find (M4), images and attachments (M10), LaTeX, diagrams, embedded HTML, a formatting toolbar, and any visual redesign (M3.5).
 
-Estimate: 3–5 weeks. The earlier 1–2 week estimate covered a preview only; Live Preview is the largest and least certain part, and its level 2 is the first thing to cut.
+Estimate: 2–4 weeks after the spike, which removed the largest uncertainty by narrowing Live Preview to inline styling.
 
 ## M3.5 — Visual design system and workspace UX
 
@@ -287,6 +288,7 @@ Estimate: 2–4 weeks initially, with ongoing polish afterward.
 - M10: image/attachment support and asset sync policy.
 - M11: graph visualization.
 - M12: Linux/macOS support.
+- M14: full Live Preview: an editor of our own that hides markers and renders checkboxes, tables, and code blocks while editing. Needs its own spike and estimate.
 - M13: alternative sync provider or custom backend; reuse the app-level merge engine when the backend can provide a common base.
 
 ## Overall planning range
