@@ -1,0 +1,265 @@
+# 10 — Testing and Quality Strategy
+
+## Purpose and testing philosophy
+
+Testing is a core development activity, not a final hardening phase. The app stores user-owned data and performs synchronization across independent devices; silent data loss, corrupted files, or misleading sync status would directly violate its product promise.
+
+Use a risk-based testing pyramid:
+
+1. Many fast unit tests for pure domain/application rules.
+2. A substantial set of component/integration tests using real local adapters and temporary resources.
+3. Widget tests for important UI behavior and state transitions.
+4. A smaller number of end-to-end tests on actual target platforms.
+5. Manual exploratory testing for platform UX, accessibility, and release readiness.
+
+Flutter's official guidance describes unit, widget, and integration testing and recommends combining them rather than relying on manual testing alone. See `docs/14-references.md`.
+
+## General principles
+
+- Test domain behavior without Flutter widgets wherever possible.
+- Test platform adapters on the actual platforms, not only mocked interfaces.
+- Prefer real temporary files/directories, in-memory or temporary SQLite databases, and local bare Git repositories where practical.
+- Prefer simple fakes for application boundaries. Use mocks when interaction verification is genuinely needed; avoid over-mocking implementation details.
+- Keep deterministic fixtures for representative Markdown, vault layouts, Git histories, and conflict cases.
+- Make tests independent: no reliance on test execution order, a developer's personal vault, network availability, or real account credentials.
+- Test failure paths and recovery, not just happy paths.
+- Keep production code testable through small explicit boundaries, not through pervasive dependency injection or interfaces without purpose.
+- Never use actual user notes, personal paths, private repository URLs, or credentials in fixtures or CI logs.
+
+## Test levels
+
+### 1. Unit tests
+
+Use for pure functions, value objects, domain rules, state machines, parsers, resolvers, and application logic that can run without platform services.
+
+Coverage areas:
+
+#### Domain and vault rules
+- Vault and SyncWorkspace identity and validation.
+- Vault-to-workspace mapping rules.
+- Allowed/invalid note and folder names.
+- Path normalization and traversal prevention.
+- Case sensitivity and Unicode normalization policy.
+- Lifecycle/state transitions and error mapping.
+
+#### Markdown and links
+- Common Markdown constructs: headings, emphasis, lists, block quotes, code fences, tables, links, images.
+- Wiki-link syntax variants and aliases if supported.
+- Wiki links inside code fences/inline code must not be mistaken for links.
+- Duplicate note titles in separate folders and deterministic resolution rules.
+- Unresolved/ambiguous links.
+- Heading anchors and fragments.
+- Rename/move/delete impact on links.
+- Malformed front matter and preservation of unknown metadata.
+- Source-preservation/round-trip rules: rendering or indexing must not unexpectedly rewrite the original Markdown source.
+
+#### Search and indexing
+- Exact, partial, case-insensitive, and multi-term search as specified.
+- Title/body weighting and snippets.
+- Tag extraction and filtering.
+- Incremental update vs full rebuild equivalence.
+- Deleted/renamed note cleanup.
+- Duplicate or stale index entries.
+- Corrupt/missing index recovery by rebuilding from canonical files.
+
+#### Synchronization policy/state machine
+- Valid and invalid state transitions.
+- Local-only, remote-only, and divergent changes.
+- Non-overlapping textual edits.
+- Overlapping conflict.
+- Rename/delete and modify/delete conflicts.
+- Retry, cancellation, and idempotency.
+- Concurrent sync prevention/serialization.
+- Authentication expiration/revocation mapping.
+- Offline and remote failure behavior.
+- No destructive action without a recoverable plan.
+
+#### Merge engine and conflict policy
+- Three-way merge returns the base unchanged when neither side changes.
+- One-sided changes are selected without creating conflicts.
+- Non-overlapping local/remote edits are both retained.
+- Overlapping edits are surfaced, with base/local/remote content preserved.
+- Concurrent append at EOF merges only when both versions preserve the base as an exact prefix and line boundaries are unambiguous.
+- Append merge output is byte-identical regardless of which device initiates synchronization.
+- Append ordering is deterministic when timestamps tie or are skewed; timestamp ordering is not treated as globally authoritative.
+- Repeated synchronization does not duplicate already merged append content.
+- A base without trailing newline, mixed LF/CRLF, UTF-8 edge cases, empty files, and blank-line suffixes are handled or conservatively rejected.
+- Append on one side plus an earlier non-overlapping edit on the other is merged only when the algorithm proves it safe.
+- Append combined with an overlapping edit, rename/delete, ambiguous boundary, or missing common base falls back to a recoverable conflict.
+- Independently appended identical text follows an explicit duplicate policy; the implementation does not silently discard a possibly intentional repeated entry.
+- Merge crash/restart at each persistence boundary recovers the original versions or a complete merged version.
+- A non-Git backend without base content/version history must not invoke an unsafe three-way auto-merge.
+
+### 2. Component and integration tests
+
+Test several real components together while keeping the environment local and deterministic.
+
+#### Storage adapter contract tests
+Run a common behavior suite against each supported adapter where feasible:
+- create/list/read/write/rename/move/delete
+- nested directories
+- empty and large files
+- Unicode and platform-specific filenames
+- partial write/error behavior
+- permission loss and access revalidation
+- external changes
+
+The Windows filesystem adapter should use temporary directories. The Android SAF adapter must additionally be exercised on Android because URI/document-provider semantics cannot be validated by a Windows fake.
+
+#### SQLite/index integration
+- Schema creation and migration.
+- Transactions and rollback.
+- Index update and rebuild.
+- Corrupt or deleted DB behavior.
+- Verify the app can rebuild all derived data from Markdown files.
+
+#### Git integration
+Use local bare repositories and multiple local clones to model multiple devices without requiring GitHub or network access:
+- init/clone/fetch/commit/push/pull.
+- fast-forward and non-fast-forward histories.
+- mergeable and conflicting edits.
+- concurrent append at EOF from two branches, including deterministic result from either merge direction.
+- verify app-level safe-append policy is independent of Git's built-in `union` driver.
+- file add/rename/delete combinations.
+- interrupted/failed operation recovery where testable.
+- repeated sync convergence and idempotency.
+- verify that note files are never silently discarded.
+
+GitHub API tests should use a mock HTTP server for deterministic provider behavior. Keep a small optional smoke-test path against a private test repository for real interoperability.
+
+#### Authentication and secure storage
+- OAuth callback parsing and validation.
+- State/nonce/PKCE handling according to the chosen flow.
+- Token save/load/delete and reauthorization states.
+- No token or secret in logs/errors.
+- Revoked/expired authorization leaves local note editing available.
+
+### 3. Widget tests
+
+Use Flutter widget tests for meaningful UI contracts:
+- Navigation between vaults, folders, and notes.
+- Empty/loading/error/success states.
+- Editor input and save-state feedback.
+- Search input/results/clear behavior.
+- Wiki-link interaction and unresolved-link actions.
+- Backlinks display and navigation.
+- Sync progress, conflict, offline, and auth-required states.
+- Dialog confirmation for destructive actions.
+- Keyboard interactions and responsive layout behavior where practical.
+
+Do not rely on large numbers of brittle widget-tree snapshots. Prefer assertions about visible behavior, semantics, and user interactions. Golden tests may be used selectively for stable, high-value visual components; account for font/rendering differences across platforms.
+
+### 4. End-to-end and platform tests
+
+Keep E2E tests few but representative. They validate that real UI, app state, native platform APIs, and storage work together.
+
+Core scenarios:
+1. Create vault -> create note -> edit -> close/restart -> verify persisted content.
+2. Open an existing vault -> change a note externally -> app detects/reconciles the change.
+3. Create two linked notes -> follow a link -> inspect backlink.
+4. Search across nested folders and open a result.
+5. Windows edit -> sync -> Android sync -> confirm content.
+6. Android offline edit -> reconnect -> sync -> confirm content on Windows.
+7. Two devices edit separate sections -> sync -> confirm both changes survive.
+8. Two devices append distinct lines to the same note -> sync -> confirm both additions survive in deterministic order.
+9. Two devices edit the same lines -> conflict UI -> preserve base/local/remote -> resolve.
+10. A second remote update arrives between fetch and push -> retry/reconcile without overwriting it.
+11. Revoke Android folder permission -> show an access-repair state; never present the vault as empty.
+12. Revoke GitHub authorization -> local app remains usable and sync requests reauthorization.
+
+Platform-specific checks:
+- Windows: directory picker, path behavior, file locking/rename behavior, app restart, packaged build.
+- Android: SAF picker, persisted URI permission after process death/restart, permission revocation, large files, process death, packaged release build.
+- OAuth: verify the external-browser round trip and callback registration on each platform, not only callback parsing in a unit test.
+
+Use Flutter's `integration_test` package as the baseline. Evaluate Patrol only if native UI interaction (such as Android system picker/permission dialogs) becomes a significant testing obstacle; it is an optional tool, not an initial architectural dependency. Confirm current platform support and setup costs before adoption.
+
+## Data-safety invariants
+
+The following properties deserve explicit tests and should be treated as release blockers:
+
+1. Local note content remains available when offline, unauthenticated, or remote services fail.
+2. A failed sync never reports success.
+3. A conflict never silently chooses one version and destroys the other.
+4. Automatic merge rules are conservative, deterministic, and repeatable; ambiguous edits always remain recoverable.
+5. A deleted or inaccessible vault is never misrepresented as an empty vault.
+6. Derived indexes can be deleted and rebuilt without losing note content.
+7. Repeating a completed sync should not create unintended duplicate commits or corrupt state.
+8. Cancelling or interrupting a sync leaves the repository and working files recoverable.
+9. A credential failure does not prevent local reading or editing.
+10. External file changes are not silently overwritten by autosave or indexing.
+11. Destructive operations have clear confirmation/recovery behavior appropriate to their impact.
+
+## Test data and fixtures
+
+Maintain small, named fixture vaults, for example:
+
+- `basic-vault`: simple nested notes and folders.
+- `links-vault`: duplicate titles, aliases, unresolved links, anchors, cycles.
+- `markdown-vault`: representative syntax and malformed/edge input.
+- `large-vault`: generated deterministic dataset for performance checks.
+- `sync-vault`: histories prepared for local-only, remote-only, merge, and conflict scenarios.
+
+Do not hand-edit the same fixture from multiple tests. Copy fixtures into per-test temporary directories. Keep fixture contents synthetic and free of personal information.
+
+## Coverage and quality metrics
+
+- Do not impose a universal 80% or 100% line-coverage target.
+- Use coverage as a diagnostic, not as the definition of quality.
+- Prioritize branch/edge-case coverage for parsers, link resolution, filesystem mutation, and sync state transitions.
+- Every bug fix should add a regression test where practical.
+- Track flaky tests and fix or quarantine them with an explicit issue; do not normalize repeated flakiness.
+- Performance tests should use repeatable generated vaults and record baselines before setting hard thresholds.
+
+## CI and local quality gates
+
+Run on every change or pull request:
+- `dart format --output=none --set-exit-if-changed .`
+- `flutter analyze`
+- `flutter test`
+- Build check for affected supported targets where the runner permits it.
+
+As the project grows, add:
+- Windows CI job for Windows-specific adapter tests and Windows packaging/build.
+- Android build job and a stable emulator integration suite.
+- Optional scheduled/ manual real GitHub smoke test using a dedicated test account/repository and secrets managed by CI.
+
+Do not make early development depend on a slow full emulator suite for every small UI change. Keep fast tests fast and run platform tests at meaningful boundaries.
+
+## Manual exploratory testing
+
+Automated tests do not replace using the app like a person. For each milestone, perform a short checklist on Windows and Android covering:
+- Basic workflow usability.
+- Keyboard/touch navigation and editor ergonomics.
+- Empty, slow, error, offline, and permission-denied states.
+- Large enough notes/vaults to reveal blocking or UI stalls.
+- Accessibility semantics, focus order, text scaling, and contrast.
+- App restart and background/foreground lifecycle behavior.
+
+Record concrete findings rather than a generic “tested manually”.
+
+## Logging and privacy
+
+Use structured, redacted diagnostic logging for storage and sync operations. Useful fields include operation ID, stage, duration, platform, internal vault/workspace ID, and sanitized error category.
+
+Never log note contents, OAuth tokens, authorization codes, private remote credentials, or full URLs containing credentials. Tests should verify redaction for sensitive error paths.
+
+## Test tooling candidates
+
+- `flutter_test`: widget test utilities and Flutter test bindings.
+- Dart `test`: pure Dart package/unit tests where a separately testable Dart package is created.
+- `integration_test`: official Flutter app integration testing baseline.
+- `mocktail`: optional mocking library; prefer fakes when practical.
+- Patrol: optional investigation for native UI automation, especially Android system dialogs; do not adopt without validating current target-platform support and maintenance.
+
+The project should start with Flutter's built-in testing tools. Do not add all candidate packages preemptively.
+
+## Definition of done for a change
+
+A change is not complete merely because it compiles. For each implementation task:
+1. Relevant tests are added or an explicit reason is recorded for why no new test is useful.
+2. Formatter and analyzer pass.
+3. Relevant unit/widget/integration tests pass.
+4. Affected target build succeeds, or the limitation is stated clearly.
+5. Manual platform verification is completed when the change touches native behavior or UX that cannot be adequately simulated.
+6. Known limitations and untested paths are reported honestly.

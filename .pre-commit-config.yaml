@@ -1,0 +1,29 @@
+minimum_pre_commit_version: "3.0.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: mixed-line-ending
+        args: [--fix=crlf]
+        # Shell scripts / Makefiles must stay LF
+        exclude: ^(.*\.sh|.*\.bash|Makefile|.*\.mk|Dockerfile|.*\.dockerfile)$
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+
+  - repo: local
+    hooks:
+      - id: check-encoding
+        name: check encoding (UTF-8, no BOM)
+        entry: python tools/check_encoding.py
+        language: python
+        types: [text]
+        # To also forbid ANY non-ASCII character (e.g. before you introduce
+        # Cyrillic), swap the entry for:
+        #   entry: python tools/check_encoding.py --ascii
+        # and whitelist files that legitimately need it:
+        #   exclude: ^(docs/|.*\.md$)

@@ -1,0 +1,31 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# --- Exceptions -------------------------------------------------------------
+
+# Shell scripts and Makefiles break with CRLF
+[*.{sh,bash}]
+end_of_line = lf
+
+[{Makefile,*.mk,Dockerfile,*.dockerfile}]
+end_of_line = lf
+indent_style = tab
+
+# Markdown: two trailing spaces are a hard line break
+[*.md]
+trim_trailing_whitespace = false
+
+# Python convention
+[*.py]
+indent_size = 4
+
+# Windows batch
+[*.{bat,cmd}]
+end_of_line = crlf

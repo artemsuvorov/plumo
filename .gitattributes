@@ -1,0 +1,120 @@
+# ---------------------------------------------------------------------------
+# Default: normalize to CRLF in the working tree, LF in the repo.
+# ---------------------------------------------------------------------------
+* text=auto eol=crlf
+
+# ---------------------------------------------------------------------------
+# Files that MUST stay LF (Unix shells, Make, Gradle wrapper, CMake on Unix)
+# ---------------------------------------------------------------------------
+*.sh        text eol=lf
+*.bash      text eol=lf
+*.zsh       text eol=lf
+Makefile    text eol=lf
+*.mk        text eol=lf
+Dockerfile  text eol=lf
+*.dockerfile text eol=lf
+
+# Gradle wrapper: Unix launcher is LF, Windows launcher is CRLF
+gradlew     text eol=lf
+gradlew.bat text eol=crlf
+
+# ---------------------------------------------------------------------------
+# Windows-specific scripts stay CRLF
+# ---------------------------------------------------------------------------
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+*.ps1       text eol=crlf
+
+# ---------------------------------------------------------------------------
+# Explicit text types (documents intent; some are auto-detected anyway)
+# ---------------------------------------------------------------------------
+*.dart      text
+*.yaml      text
+*.yml       text
+*.json      text
+*.toml      text
+*.xml       text
+*.plist     text
+*.strings   text
+*.xcconfig  text
+*.entitlements text
+*.gradle    text
+*.kts       text
+*.java      text
+*.kt        text
+*.properties text
+*.cmake     text
+CMakeLists.txt text
+*.sln       text
+*.vcxproj   text
+*.vcxproj.filters text
+*.md        text
+*.txt       text
+
+# ---------------------------------------------------------------------------
+# Binary files - never touch these
+# ---------------------------------------------------------------------------
+# Images
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.icns  binary
+*.webp  binary
+*.bmp   binary
+*.tiff  binary
+*.tif   binary
+
+# Documents / archives
+*.pdf   binary
+*.zip   binary
+*.gz    binary
+*.tgz   binary
+*.tar   binary
+*.7z    binary
+*.jar   binary
+*.aar   binary
+
+# Native libraries & Windows build artifacts
+*.so    binary
+*.dylib binary
+*.a     binary
+*.lib   binary
+*.dll   binary
+*.exe   binary
+*.pdb   binary
+*.obj   binary
+*.ilk   binary
+*.class binary
+
+# Signing / keys
+*.jks   binary
+*.keystore binary
+*.p12   binary
+*.pfx   binary
+
+# Databases
+*.sqlite binary
+*.sqlite3 binary
+*.db    binary
+
+# Media
+*.mp3   binary
+*.mp4   binary
+*.wav   binary
+*.ogg   binary
+*.m4a   binary
+*.mov   binary
+
+# Fonts
+*.ttf   binary
+*.otf   binary
+*.woff  binary
+*.woff2 binary
+*.eot   binary
+
+# Dart / Flutter compiler artifacts (usually under .dart_tool/, but be explicit)
+*.dill  binary
+*.snapshot binary
+*.dart_snapshot binary
