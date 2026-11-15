@@ -96,6 +96,32 @@ The `.git` directory belongs at the sync workspace root, not necessarily inside 
 - Preserve unknown Markdown/front matter rather than rewriting content unnecessarily.
 - Avoid destructive normalization of whitespace, line endings, or unsupported extensions.
 
+### Supported Markdown
+
+What the app understands is decided by one parser (ADR-008): CommonMark with the GitHub extensions for tables, strikethrough, task lists, and bare-URL autolinks. A note may contain anything; unsupported syntax is shown as the literal text that was written and is never removed from the file.
+
+| Syntax | Reading | Editing (Source and Live Preview) |
+|---|---|---|
+| Headings `#` to `######` | Rendered | Styled; sized in Live Preview |
+| Setext headings (underlined with `===` or `---`) | Rendered | Not styled |
+| Bold, italic, strikethrough | Rendered, including nested | Styled; nested styles are not |
+| Inline code and fenced code blocks | Rendered, no syntax coloring | Styled |
+| Indented code blocks | Rendered | Not styled |
+| Block quotes | Rendered | Marker styled |
+| Ordered and unordered lists, nested | Rendered | Marker styled |
+| Task lists `- [ ]` / `- [x]` | Shown as read-only check icons | Marker styled; not clickable |
+| Tables | Rendered; column alignment is ignored | Plain text |
+| Thematic breaks | Rendered | Styled |
+| Inline links and autolinks | Followed if `http`, `https`, or `mailto`; otherwise explained | Link text colored; not followed |
+| Reference links | Rendered and followed as above | Not styled |
+| Links to other notes or files | Shown as links; reported as not supported until M4 | Link text colored |
+| Images | Their description is shown; the image is not loaded (M10) | Link text colored |
+| Hard line breaks | Rendered | Plain text |
+| Raw HTML | Literal text | Plain text |
+| Footnotes, LaTeX, diagrams, front matter, `[[wiki links]]` | Literal text | Plain text |
+
+Front matter and wiki links get proper handling in M4.
+
 ### Encoding and line endings
 
 Plumo handles encoding and line endings transparently. There are no user-facing encoding or line-ending settings and no conversion feature (M2).

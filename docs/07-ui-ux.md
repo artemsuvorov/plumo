@@ -60,13 +60,13 @@ A note is shown in one of three modes (M3). All three work on the same source te
 
 - **Source:** the raw Markdown, every character visible, with light syntax styling. The mode of record: anything can be edited here.
 - **Reading:** rendered Markdown, read-only, selectable. Links can be followed.
-- **Live Preview:** editable text with formatting rendered inline. Syntax markers are de-emphasized or hidden away from the caret and visible on the line being edited. What is typed here is stored exactly as it would be in Source.
+- **Live Preview:** editable text with formatting rendered inline. Syntax markers stay in place, faded away from the caret line and clearer on it; they are not hidden, and tables, checkboxes, and images do not render while editing (ADR-008). What is typed here is stored exactly as it would be in Source.
 
 Rules:
 - Switching modes never changes the file and never loses unsaved text, the undo history, or (approximately) the scroll position.
-- The mode is remembered per note for the session; the default mode for new and reopened notes is a setting (initially Live Preview once it exists, Source before that).
-- Windows: one control in the note header and a keyboard shortcut cycle edit and read. Source beside Reading for the same note is done with a split panel (M3.5).
-- Android: an editing screen (Source or Live Preview) and a Reading screen, with one clearly visible control to switch. Opening a note from the browser shows Reading when the note has content and editing when it is empty.
+- A note opens in Live Preview on both platforms. The mode belongs to the open page and is not remembered per note yet; remembering it and making the default a setting are M3.5 work.
+- Both platforms have the same controls in M3: a Read/Edit button in the app bar, a view menu with the three modes, and Ctrl+E where there is a keyboard. Edit returns to the editing mode used last. Source beside Reading for the same note is done with a split panel (M3.5).
+- Android: the note screen is either the editing screen (Source or Live Preview) or the Reading screen, switched with the Read/Edit button.
 - Syntax that Reading or Live Preview does not support is shown as literal text.
 
 Preserve the source exactly unless the user edits it. Rendering should not rewrite the note. Ensure text selection, cursor behavior, soft keyboard behavior, undo/redo, and large-note performance are tested.

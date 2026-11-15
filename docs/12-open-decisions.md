@@ -51,7 +51,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-06 — Markdown editor package vs custom source editor
 
-**Status: recommendation confirmed by the M3.0 spike (2026-11-16), awaiting the owner's approval of the two dependencies. No dependency has been added.** Results: `docs/spikes/M3-markdown-rendering-and-editing.md`.
+**Status: decided (2026-11-16), recorded in `docs/decisions/ADR-008-markdown-rendering-and-editing.md`.** The `markdown` parser behind an adapter with our own widgets for Reading, and the framework's text field for editing. `markdown` and `url_launcher` were approved by the owner and added. The spike results are in `docs/spikes/M3-markdown-rendering-and-editing.md`; the original question is kept below for context.
 
 **Question:** For Reading mode, use an existing Flutter Markdown renderer, or the `markdown` parser with our own widgets? For editing, use an editor package or the framework's text field?
 
@@ -60,8 +60,6 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 **Trade-off:** a renderer package gives a preview within days but does not hand the parsed tree to the app, limits layout control, and is tied to the Material library that Flutter 3.50 deprecates. Our own widgets cost one to two weeks more and are ours to maintain.
 
 **Spike outcome:** one parse of `markdown` served both a widget renderer and the index data M4 needs. `flutter_markdown_plus` rendered, but under a `material_ui` app its theme lookup returned the fallback light theme, because it uses the deprecated `package:flutter/material.dart`. Two limits to design for: `markdown` nodes have no source offsets, and a 10,000-line note takes about 300 ms to parse.
-
-**Next action:** the owner approves or rejects `markdown` and `url_launcher`; then the Markdown model slice. Do not implement a rich-text block editor.
 
 ## D-07 — Metadata convention
 
@@ -113,7 +111,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-14 — Live Preview engine
 
-**Status: recommendation made after the M3.0 spike (2026-11-16): option 1. Awaiting the owner's approval.** Results: `docs/spikes/M3-markdown-rendering-and-editing.md`.
+**Status: decided (2026-11-16), recorded in `docs/decisions/ADR-008-markdown-rendering-and-editing.md`.** Option 1, windowed: the framework's text field with a styling controller. Live Preview in M3 is inline styling with faded markers. Option 3 is optional milestone M14.
 
 **Question:** How does the editor render formatting while the user types?
 

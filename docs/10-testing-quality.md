@@ -249,6 +249,24 @@ Automated tests do not replace using the app like a person. For each milestone, 
 
 Record concrete findings rather than a generic “tested manually”.
 
+### Editor checklist (M3)
+
+The automated tests send text and key events through the test binding. They cannot stand in for a person at a keyboard, so for the editor check by hand, in Source and in Live Preview, on Windows and on Android:
+
+- Typing, Backspace and Delete, Enter in lists, and Tab.
+- An input method with a candidate window (for example Japanese or Chinese) and, on Android, autocorrect, suggestions, and swipe typing: nothing is lost, doubled, or reordered.
+- Selection with the mouse and with touch handles, double-click and long-press word selection, Shift+arrows, Home/End, Ctrl+A.
+- Cut, copy, paste, including pasting text with CRLF line endings.
+- Undo and redo, also after visiting Reading.
+- The soft keyboard does not cover the caret line; rotating the device keeps the text.
+- Read/Edit, the view menu, and Ctrl+E.
+- A web link opens in the system browser and an email link in the mail app; a `javascript:` or `file:` link does nothing but explain.
+- A note of about 10,000 lines: opening, scrolling, switching to Reading, and typing.
+
+### Known performance limit
+
+Typing in a very large note is slow because the framework's text field lays out the whole note on every change: about 32 ms per keystroke at 10,000 lines in profile mode on Windows with no styling (M3.0 spike). M3 does not change that; it only makes sure styling adds little by styling a window of lines. See "Known limitations" in ADR-008.
+
 ## Logging and privacy
 
 Use structured, redacted diagnostic logging for storage and sync operations. Useful fields include operation ID, stage, duration, platform, internal vault/workspace ID, and sanitized error category.
