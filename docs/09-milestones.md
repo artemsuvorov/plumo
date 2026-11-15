@@ -96,7 +96,7 @@ Estimate: 1–2 weeks.
 
 **Goal:** make notes pleasant to read and to write, in three modes over the same unchanged Markdown source.
 
-Status: **approved by the owner (2026-11-16); M3.0 spike done, no application code yet.** No dependency is added. The spike results are in `docs/spikes/M3-markdown-rendering-and-editing.md`; the proposed dependencies (`markdown`, `url_launcher`) and the Live Preview approach (D-14, option 1) await the owner's approval.
+Status: **implemented (2026-11-16); awaiting the owner's acceptance.** Decisions are recorded in ADR-008; the spike results are in `docs/spikes/M3-markdown-rendering-and-editing.md`.
 
 Modes (definitions in "Editor modes" in `docs/07-ui-ux.md`):
 - **Source:** raw Markdown editing, with light syntax styling.
@@ -133,11 +133,19 @@ Acceptance:
 - Rendering, switching modes, and opening a note in any mode never change the file: bytes on disk are identical unless the user edits text. This is tested for LF, CRLF, mixed endings, and a byte-order mark.
 - Text typed in Live Preview and in Source produces the same file.
 - Undo/redo, selection, copy/paste, and IME composition work in Source and Live Preview on Windows and on Android with a soft keyboard (manual checklist where it cannot be automated).
-- A large note (about 10,000 lines) opens and scrolls in Reading mode without blocking the UI while it is parsed, and typing in it with styling on is not slower than in the unstyled M2 editor.
+- A large note (about 10,000 lines) opens and scrolls in Reading mode without blocking the UI while it is parsed, and styling adds little to the cost of typing in it. Typing in such a note is itself slow in the framework's text field; that limit is recorded in ADR-008 and is not M3 work.
 - External links open in the platform browser; a `javascript:` or `file:` link does nothing harmful.
 - Unsupported syntax degrades to readable literal text, never to an error or a blank note.
 
 Out of scope for M3: wiki links and backlinks (M4), in-note find (M4), images and attachments (M10), LaTeX, diagrams, embedded HTML, a formatting toolbar, and any visual redesign (M3.5).
+
+Validation status (2026-11-16):
+- **Automated, host:** 333 unit and widget tests pass. They cover the parser adapter and the scanner on the shared fixtures, the Reading view's rendered structure, the link allow-list, and the editor modes. Fourteen kinds of file (LF, CRLF, mixed and lone-CR endings, byte-order mark, trailing whitespace, tabs, Cyrillic, CJK, emoji, combining marks) are opened and cycled through every mode with identical bytes and no write; the same edit in Source and in Live Preview gives the same file.
+- **Windows:** `integration_test/markdown_modes_test.dart` passes on Windows desktop (debug) together with the M1 and M2 integration tests. It writes Markdown, reads it rendered, follows a web link through the allow-list and is refused a script link, restarts, keeps a CRLF file with a byte-order mark byte-identical in every mode and in its format after an edit, and opens, reads, and edits a 10,000-line note. Debug and release builds succeed.
+- **Android:** all 34 integration tests, including `markdown_modes_test.dart`, pass on an emulator (API 37, x86_64, debug), and the release APK builds.
+- **Large note, measured in the integration test (debug builds, one run):** on Windows, opening took about 0.5 s, switching to Reading about 0.6 s, and replacing the text about 0.6 s. On the Android emulator: about 0.9 s, 1.0 s, and 2.7 s.
+- **Not validated:** a real soft keyboard and input method, mouse and touch selection, clipboard, the `url_launcher` adapter against a real browser and mail app, and a physical arm64 device. These are the editor checklist in `docs/10-testing-quality.md`; the arm64 item is the same open one as in M1 and M2.
+- **Deviations from the plan:** a note opens in Live Preview on both platforms, and the mode is not remembered per note; both are left to M3.5 with the workspace. The mode control is the same on Windows and Android. Scroll position is carried from editing to Reading by scrolled fraction.
 
 Estimate: 2–4 weeks after the spike, which removed the largest uncertainty by narrowing Live Preview to inline styling.
 

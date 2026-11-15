@@ -45,7 +45,7 @@ Separate parsing from rendering and editing. M3 needs three things that no singl
 
 Key requirement: the app must preserve raw Markdown source. Wiki-link parsing and link resolution may be implemented as a small extension or preprocessing/AST layer. Do not convert note contents into a proprietary block format.
 
-**Nothing below is adopted.** The M3.0 spike (`docs/spikes/M3-markdown-rendering-and-editing.md`, 2026-11-16) confirmed the recommendation; the two dependencies still need the owner's approval (D-06, D-14 in `docs/12-open-decisions.md`). Package facts were read from pub.dev on 2026-11-15; re-check before adding anything.
+**Decided (ADR-008, 2026-11-16):** option B for Reading and option 1 for editing, after the M3.0 spike (`docs/spikes/M3-markdown-rendering-and-editing.md`). `markdown` and `url_launcher` are dependencies. The comparison below is kept as the record of why. Package facts were read from pub.dev on 2026-11-15; re-check before adding anything.
 
 ### Reading mode: renderer package or parser plus own widgets
 
@@ -87,7 +87,7 @@ Neither option above gives inline rendering while editing. Flutter's `EditableTe
 
 What option 1 cannot do: hide markers or render tables, checkboxes, and images while editing. M3's Live Preview is therefore inline styling with dimmed markers. Anything closer to Obsidian needs option 3.
 
-### Proposed dependencies for M3 (pending approval)
+### Dependencies added in M3
 
 | Package | Version seen | Use | Notes |
 |---|---|---|---|

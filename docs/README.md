@@ -58,3 +58,4 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-005` — Web is not an MVP target.
 - `ADR-006` — Backend-independent merge engine and safe conflict resolution.
 - `ADR-007` — App storage locations, Android app-private vaults, and backup policy.
+- `ADR-008` — Markdown rendering and editing: parser adapter, own widgets, styled text field.
