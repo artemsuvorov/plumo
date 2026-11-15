@@ -103,7 +103,7 @@ After implementation:
 3. Summarize files changed, behavior added, tests run, known limitations, and next sensible milestone.
 4. Update documentation only where the implementation changes a decision or clarifies a newly discovered constraint.
 
-Git: work on short-lived feature branches, rebase onto `master`, and integrate by fast-forward only. No pull requests or merge commits. See "Git workflow" in `AGENTS.md`.
+Git: work on short-lived feature branches, rebase onto `master`, and integrate by fast-forward only. No pull requests or merge commits. See "Git workflow" in `AGENTS.md`. From M2 on, each commit is one coherent, independently understandable change; see "Commit policy" in `AGENTS.md`.
 
 ## Decision hierarchy
 

@@ -40,6 +40,26 @@ Rules for you:
 - Agents create branches and commits when asked, but integrate into
   `master` and push only when the owner asks.
 
+## Commit policy (from M2 onward)
+
+Each commit is one coherent change that can be understood, reviewed, and
+reverted on its own.
+
+- One purpose per commit: a domain rule, an adapter, a UI slice, a recorded
+  decision. Do not mix in refactors, reformatting, or unrelated fixes.
+- Tests go in the same commit as the behavior they cover.
+- Every commit builds and passes `flutter analyze`, `flutter test`, and the
+  pre-commit hooks on its own, so any commit can be checked out or reverted.
+- No "fix previous commit" commits: fold fixes into the commit they belong
+  to before integrating (allowed while the branch is unpushed).
+- Docs that record a decision changed by the code go in that same commit.
+- Message: an imperative summary line of at most 72 characters, prefixed
+  with the milestone or area (`M2:`, `Docs:`, `CI:`). The body says what
+  changed and why, and names known limitations and anything not validated.
+
+M0 and M1 were committed as larger milestone commits; this policy applies
+from M2 onward.
+
 ## Committing
 
 Before `git commit`, always run `pre-commit run --all-files`.
