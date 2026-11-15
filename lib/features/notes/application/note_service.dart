@@ -34,6 +34,75 @@ class NoteService {
   /// Read access to the vault's files, for listing.
   VaultStorage get storage => _storage;
 
+  /// Renames the note or folder at [path] to [newName] (a note title or a
+  /// folder name) and returns its new path. See [move] for open notes.
+  Future<VaultPath> rename(VaultPath path, String newName) async {
+    final VaultEntry? entry = path.isRoot ? null : await _storage.stat(path);
+    if (entry == null) {
+      throw EntryNotFound(path);
+    }
+    final String name = _validated(
+      () =>
+          entry.isDirectory ? folderNameFor(newName) : noteFileNameFor(newName),
+    );
+    return _relocate(path, path.parent.child(name));
+  }
+
+  /// Moves the note or folder at [path] into [destinationFolder], keeping
+  /// its name, and returns its new path.
+  ///
+  /// Every open note at or below [path] is saved first; if one cannot be
+  /// saved, the move is refused and nothing changes. Afterwards those open
+  /// notes continue at their new paths.
+  Future<VaultPath> move(VaultPath path, VaultPath destinationFolder) async {
+    if (path.isRoot) {
+      throw EntryNotFound(path);
+    }
+    if (destinationFolder.isWithin(path)) {
+      throw const NoteActionRejected('A folder cannot be moved into itself.');
+    }
+    return _relocate(path, destinationFolder.child(path.name));
+  }
+
+  Future<VaultPath> _relocate(VaultPath from, VaultPath to) async {
+    if (from == to) {
+      return from;
+    }
+    for (final NoteDocument document in _openWithin(from)) {
+      if (!await document.flush()) {
+        throw NoteActionRejected(
+          '"${noteTitleOf(document.path)}" is open and has changes that '
+          'could not be saved. Resolve that first.',
+        );
+      }
+    }
+    return _storage.barrier((VaultStorage inner) async {
+      await _ensureNameFree(inner, to.parent, to.name, except: from);
+      await inner.move(from, to);
+      // Still inside the exclusive step: a save queued behind it already
+      // sees the new path. Text typed since the flush above is saved there.
+      for (final NoteDocument document in _openWithin(from)) {
+        document.retarget(_rebased(document.path, from, to));
+      }
+      return to;
+    });
+  }
+
+  /// [path], which is [from] or inside it, expressed relative to [to].
+  static VaultPath _rebased(VaultPath path, VaultPath from, VaultPath to) {
+    VaultPath result = to;
+    for (final String segment in path.segments.skip(from.segments.length)) {
+      result = result.child(segment);
+    }
+    return result;
+  }
+
+  /// The open notes at [path] or, when it is a folder, anywhere below it.
+  List<NoteDocument> _openWithin(VaultPath path) => <NoteDocument>[
+    for (final NoteDocument document in _open)
+      if (document.path.isWithin(path)) document,
+  ];
+
   /// Opens [note] for editing. A note that is already open is returned as
   /// the same document, so a file never has two autosaves.
   ///

@@ -81,7 +81,7 @@ class NoteDocument {
   }
 
   final SerializedVaultStorage _storage;
-  final VaultPath _path;
+  VaultPath _path;
 
   /// How long after the last edit the autosave runs.
   final Duration saveDelay;
@@ -206,6 +206,25 @@ class NoteDocument {
     await _start(_checkDisk());
   }
 
+  /// Continues this document at [path] after its file was renamed or moved
+  /// (possibly as part of a folder). Called by the note service inside the
+  /// same exclusive step as the move, so no save can run in between and
+  /// write to the old path.
+  void retarget(VaultPath path) {
+    _path = path;
+    if (!_closed) {
+      _changes.add(null);
+    }
+  }
+
+  /// Ends this document because its file was deleted through the app.
+  /// Pending and later saves are dropped, so the file is not recreated.
+  void markGone() {
+    if (!_closed) {
+      _finish();
+    }
+  }
+
   /// Stops the autosave and releases the document. Unsaved text is dropped,
   /// so callers [flush] first.
   void dispose() {
@@ -264,6 +283,9 @@ class NoteDocument {
       // One exclusive step: no other write of this app can change the file
       // between the comparison and the replace. Other programs still can.
       written = await _storage.barrier((VaultStorage disk) async {
+        if (_closed) {
+          return false;
+        }
         if (!overwriteDiskVersion) {
           final Uint8List? current = await _readIfPresent(disk);
           if (current == null || !_sameBytes(current, _diskBytes)) {
@@ -279,8 +301,14 @@ class NoteDocument {
         return true;
       });
     } on StorageFailure catch (failure) {
-      _failureMessage = failure.message;
-      _set(SaveState.failed);
+      if (!_closed) {
+        _failureMessage = failure.message;
+        _set(SaveState.failed);
+      }
+      return;
+    }
+    if (_closed) {
+      // Disposed or deleted while the save waited in the queue.
       return;
     }
     _failureMessage = null;

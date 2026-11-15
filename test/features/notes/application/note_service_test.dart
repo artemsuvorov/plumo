@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:plumo/features/notes/application/note_document.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
@@ -129,6 +130,276 @@ void main() {
         );
       }
       expect(await names(), <String>['Projects']);
+    });
+  });
+
+  group('rename', () {
+    test('renames a note, keeping its extension and content', () async {
+      await storage.writeText(_p('Idea.md'), 'text');
+
+      final VaultPath renamed = await notes.rename(_p('Idea.md'), ' Plan ');
+
+      expect(renamed, _p('Plan.md'));
+      expect(await names(), <String>['Plan.md']);
+      expect(await storage.readText(renamed), 'text');
+    });
+
+    test('renames a folder with everything in it', () async {
+      await storage.createDirectory(_p('Old'));
+      await storage.writeText(_p('Old/a.md'), 'a');
+
+      final VaultPath renamed = await notes.rename(_p('Old'), 'New');
+
+      expect(renamed, _p('New'));
+      expect(await names(), <String>['New']);
+      expect(await storage.readText(_p('New/a.md')), 'a');
+    });
+
+    test('changes only the letter case when asked to', () async {
+      await storage.writeText(_p('idea.md'), 'text');
+
+      final VaultPath renamed = await notes.rename(_p('idea.md'), 'Idea');
+
+      expect(renamed, _p('Idea.md'));
+      expect(await names(), <String>['Idea.md']);
+    });
+
+    test('keeping the same name changes nothing', () async {
+      await storage.writeText(_p('Idea.md'), 'text');
+      expect(await notes.rename(_p('Idea.md'), 'Idea'), _p('Idea.md'));
+      expect(await names(), <String>['Idea.md']);
+    });
+
+    test('rejects invalid and taken names and leaves the entry', () async {
+      await storage.writeText(_p('Idea.md'), 'idea');
+      await storage.writeText(_p('Plan.md'), 'plan');
+
+      for (final String name in <String>['', 'a/b', 'CON', '.x', 'PLAN']) {
+        await expectLater(
+          notes.rename(_p('Idea.md'), name),
+          _rejected(),
+          reason: name,
+        );
+      }
+      expect(await names(), <String>['Idea.md', 'Plan.md']);
+      expect(await storage.readText(_p('Plan.md')), 'plan');
+    });
+
+    test('a missing entry is a storage failure', () async {
+      await expectLater(
+        notes.rename(_p('Missing.md'), 'Other'),
+        throwsA(isA<EntryNotFound>()),
+      );
+    });
+  });
+
+  group('move', () {
+    setUp(() async {
+      await storage.createDirectory(_p('Projects'));
+      await storage.createDirectory(_p('Archive'));
+      await storage.writeText(_p('Idea.md'), 'idea');
+      await storage.writeText(_p('Projects/Plumo.md'), 'plumo');
+    });
+
+    test('moves a note into a folder', () async {
+      final VaultPath moved = await notes.move(_p('Idea.md'), _p('Projects'));
+
+      expect(moved, _p('Projects/Idea.md'));
+      expect(await names('Projects'), <String>['Idea.md', 'Plumo.md']);
+      expect(await storage.readText(moved), 'idea');
+    });
+
+    test('moves a folder with everything in it', () async {
+      final VaultPath moved = await notes.move(_p('Projects'), _p('Archive'));
+
+      expect(moved, _p('Archive/Projects'));
+      expect(await storage.readText(_p('Archive/Projects/Plumo.md')), 'plumo');
+      expect(await names(), <String>['Archive', 'Idea.md']);
+    });
+
+    test('moves back to the vault root', () async {
+      final VaultPath moved = await notes.move(
+        _p('Projects/Plumo.md'),
+        VaultPath.root,
+      );
+      expect(moved, _p('Plumo.md'));
+    });
+
+    test('moving to the folder it is already in changes nothing', () async {
+      expect(await notes.move(_p('Idea.md'), VaultPath.root), _p('Idea.md'));
+    });
+
+    test('never replaces an entry in the destination', () async {
+      await storage.writeText(_p('Projects/idea.md'), 'other');
+
+      await expectLater(notes.move(_p('Idea.md'), _p('Projects')), _rejected());
+      expect(await storage.readText(_p('Idea.md')), 'idea');
+      expect(await storage.readText(_p('Projects/idea.md')), 'other');
+    });
+
+    test('refuses to move a folder into itself or below itself', () async {
+      await storage.createDirectory(_p('Projects/Sub'));
+      for (final String target in <String>['Projects', 'Projects/Sub']) {
+        await expectLater(
+          notes.move(_p('Projects'), _p(target)),
+          _rejected('A folder cannot be moved into itself.'),
+        );
+      }
+      expect(await names('Projects'), <String>['Plumo.md', 'Sub']);
+    });
+
+    test('a missing destination is a storage failure', () async {
+      await expectLater(
+        notes.move(_p('Idea.md'), _p('Nowhere')),
+        throwsA(isA<EntryNotFound>()),
+      );
+      expect(await storage.readText(_p('Idea.md')), 'idea');
+    });
+  });
+
+  group('open notes', () {
+    final List<NoteDocument> opened = <NoteDocument>[];
+
+    Future<NoteDocument> open(String path) async {
+      final NoteDocument document = await notes.open(_p(path));
+      opened.add(document);
+      return document;
+    }
+
+    tearDown(() async {
+      for (final NoteDocument document in opened) {
+        await notes.close(document, discard: true);
+      }
+      opened.clear();
+    });
+
+    setUp(() async {
+      await storage.createDirectory(_p('Projects'));
+      await storage.createDirectory(_p('Projects/Deep'));
+      await storage.createDirectory(_p('Archive'));
+      await storage.writeText(_p('Idea.md'), 'idea');
+      await storage.writeText(_p('Projects/Plumo.md'), 'plumo');
+      await storage.writeText(_p('Projects/Deep/Core.md'), 'core');
+    });
+
+    test('opening a note twice gives the same document', () async {
+      final NoteDocument first = await open('Idea.md');
+      expect(identical(await notes.open(_p('Idea.md')), first), isTrue);
+
+      final List<NoteDocument> together = await Future.wait(
+        <Future<NoteDocument>>[
+          notes.open(_p('Projects/Plumo.md')),
+          notes.open(_p('Projects/Plumo.md')),
+        ],
+      );
+      opened.add(together.first);
+      expect(identical(together[0], together[1]), isTrue);
+    });
+
+    test('closing saves the note and lets it be opened afresh', () async {
+      final NoteDocument document = await notes.open(_p('Idea.md'));
+      document.edit('idea, extended');
+
+      expect(await notes.close(document), isTrue);
+
+      expect(await storage.readText(_p('Idea.md')), 'idea, extended');
+      final NoteDocument again = await open('Idea.md');
+      expect(identical(again, document), isFalse);
+      expect(again.text, 'idea, extended');
+    });
+
+    test('renaming saves unsaved edits first, then follows the note', () async {
+      final NoteDocument document = await open('Idea.md');
+      document.edit('idea, edited');
+
+      await notes.rename(_p('Idea.md'), 'Plan');
+
+      expect(document.path, _p('Plan.md'));
+      expect(await storage.readText(_p('Plan.md')), 'idea, edited');
+
+      document.edit('idea, edited again');
+      expect(await document.flush(), isTrue);
+      expect(await storage.readText(_p('Plan.md')), 'idea, edited again');
+      expect(
+        await storage.stat(_p('Idea.md')),
+        isNull,
+        reason: 'not recreated',
+      );
+    });
+
+    test('text typed while the rename runs is saved at the new path', () async {
+      final NoteDocument document = await open('Idea.md');
+
+      final Future<VaultPath> renaming = notes.rename(_p('Idea.md'), 'Plan');
+      document.edit('typed during the rename');
+      await renaming;
+      expect(await document.flush(), isTrue);
+
+      expect(await storage.readText(_p('Plan.md')), 'typed during the rename');
+      expect(await storage.stat(_p('Idea.md')), isNull);
+    });
+
+    test('moving a folder retargets every open note below it', () async {
+      final NoteDocument top = await open('Projects/Plumo.md');
+      final NoteDocument deep = await open('Projects/Deep/Core.md');
+      final NoteDocument outside = await open('Idea.md');
+      top.edit('plumo, edited');
+      deep.edit('core, edited');
+
+      await notes.move(_p('Projects'), _p('Archive'));
+
+      expect(top.path, _p('Archive/Projects/Plumo.md'));
+      expect(deep.path, _p('Archive/Projects/Deep/Core.md'));
+      expect(outside.path, _p('Idea.md'));
+      expect(await storage.readText(top.path), 'plumo, edited');
+      expect(await storage.readText(deep.path), 'core, edited');
+
+      deep.edit('core, edited twice');
+      expect(await deep.flush(), isTrue);
+      expect(await storage.readText(deep.path), 'core, edited twice');
+      expect(await storage.stat(_p('Projects')), isNull);
+    });
+
+    test('renaming a folder retargets open notes below it', () async {
+      final NoteDocument deep = await open('Projects/Deep/Core.md');
+
+      await notes.rename(_p('Projects'), 'Work');
+
+      expect(deep.path, _p('Work/Deep/Core.md'));
+      expect(await notes.open(_p('Work/Deep/Core.md')), same(deep));
+    });
+
+    test('a note that cannot be saved blocks rename and move', () async {
+      final NoteDocument document = await open('Projects/Deep/Core.md');
+      document.edit('mine');
+      // Changed by another program: the flush must not overwrite it.
+      await File(p.join(root.path, 'Projects', 'Deep', 'Core.md'))
+          .writeAsString('theirs');
+
+      for (final Future<VaultPath> Function() action
+          in <Future<VaultPath> Function()>[
+            () => notes.rename(_p('Projects/Deep/Core.md'), 'Kernel'),
+            () => notes.move(_p('Projects/Deep/Core.md'), VaultPath.root),
+            () => notes.rename(_p('Projects'), 'Work'),
+            () => notes.move(_p('Projects'), _p('Archive')),
+          ]) {
+        await expectLater(action(), _rejected());
+      }
+
+      expect(document.path, _p('Projects/Deep/Core.md'));
+      expect(document.text, 'mine');
+      expect(await storage.readText(document.path), 'theirs');
+      expect(await names(), <String>['Archive', 'Idea.md', 'Projects']);
+      expect(await names('Archive'), isEmpty);
+    });
+
+    test('a rejected rename leaves open notes where they are', () async {
+      final NoteDocument document = await open('Idea.md');
+      await storage.writeText(_p('Plan.md'), 'plan');
+
+      await expectLater(notes.rename(_p('Idea.md'), 'Plan'), _rejected());
+
+      expect(document.path, _p('Idea.md'));
     });
   });
 }

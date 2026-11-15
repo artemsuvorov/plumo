@@ -3,13 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/presentation/note_editor_page.dart';
 import '../domain/vault_path.dart';
+import '../../notes/domain/entry_name.dart';
 import '../domain/vault_storage.dart';
+import 'folder_picker_dialog.dart';
 import 'name_dialog.dart';
 import 'vault_browser_view_model.dart';
 import 'vault_list_view_model.dart';
 
-/// One vault folder: its subfolders and Markdown notes, creating new ones,
-/// and opening a note in the editor.
+/// One vault folder: its subfolders and Markdown notes, creating, renaming,
+/// and moving them, and opening a note in the editor.
 class VaultBrowserPage extends StatefulWidget {
   const VaultBrowserPage({
     super.key,
@@ -98,6 +100,37 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     _report(await _viewModel.createFolder(name));
   }
 
+  Future<void> _rename(VaultEntry entry) async {
+    final String? name = await showNameDialog(
+      context,
+      title: 'Rename "${_label(entry)}"',
+      confirmLabel: 'Rename',
+      initialValue: _label(entry),
+    );
+    if (name == null) {
+      return;
+    }
+    _report(await _viewModel.rename(entry, name));
+  }
+
+  Future<void> _move(VaultEntry entry) async {
+    final VaultPath? destination = await showFolderPicker(
+      context,
+      title: 'Move "${_label(entry)}" to',
+      start: widget.directory,
+      listSubfolders: _viewModel.subfolders,
+      exclude: entry.isDirectory ? entry.path : null,
+    );
+    if (destination == null) {
+      return;
+    }
+    _report(await _viewModel.move(entry, destination));
+  }
+
+  /// A note is shown to the user by its title, a folder by its name.
+  static String _label(VaultEntry entry) =>
+      entry.isDirectory ? entry.path.name : noteTitleOf(entry.path);
+
   void _report(VaultActionResult<Object?> result) {
     if (result is VaultActionFailed<Object?> && mounted) {
       ScaffoldMessenger.of(context)
@@ -158,6 +191,20 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                     onTap: () => entry.isDirectory
                         ? _openFolder(entry)
                         : _openNote(entry.path),
+                    trailing: PopupMenuButton<void>(
+                      tooltip: 'Actions for ${entry.path.name}',
+                      itemBuilder: (BuildContext context) =>
+                          <PopupMenuEntry<void>>[
+                            PopupMenuItem<void>(
+                              onTap: () => _rename(entry),
+                              child: const Text('Rename'),
+                            ),
+                            PopupMenuItem<void>(
+                              onTap: () => _move(entry),
+                              child: const Text('Move'),
+                            ),
+                          ],
+                    ),
                   );
                 },
               ),

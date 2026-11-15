@@ -55,6 +55,32 @@ class VaultBrowserViewModel extends ChangeNotifier {
   Future<VaultActionResult<VaultPath>> createFolder(String name) =>
       _act(() => notes.createFolder(directory, name));
 
+  /// Renames a note (by title) or a folder shown in this folder.
+  Future<VaultActionResult<VaultPath>> rename(VaultEntry entry, String name) =>
+      _act(() => notes.rename(entry.path, name));
+
+  /// Moves a note or folder shown in this folder into [destination].
+  Future<VaultActionResult<VaultPath>> move(
+    VaultEntry entry,
+    VaultPath destination,
+  ) => _act(() => notes.move(entry.path, destination));
+
+  /// The visible folders directly inside [folder], for choosing a
+  /// destination. Does not change this view model's state.
+  Future<VaultActionResult<List<VaultPath>>> subfolders(
+    VaultPath folder,
+  ) async {
+    try {
+      final List<VaultEntry> entries = await notes.storage.list(folder);
+      return VaultActionDone<List<VaultPath>>(<VaultPath>[
+        for (final VaultEntry entry in visibleEntries(entries))
+          if (entry.isDirectory) entry.path,
+      ]);
+    } on StorageFailure catch (failure) {
+      return VaultActionFailed<List<VaultPath>>(failure.message);
+    }
+  }
+
   /// Runs [action], turns its failures into a message, and reloads the
   /// listing either way so it shows what is really on disk.
   Future<VaultActionResult<T>> _act<T>(Future<T> Function() action) async {
