@@ -88,26 +88,95 @@ Validation status (2026-11-15):
 - **Android:** the release APK builds, and the owner ran the integration tests (`flutter test integration_test -d <android-device-id>`) and confirmed that they all pass.
 - **Outstanding: physical arm64 device.** Android validation so far is not on a physical arm64 device. This is the same open item as in M1: before relying on Android storage or Git in later milestones, repeat the integration tests (and the M1 `git2dart` smoke test) on a physical arm64 device.
 - **Not automated on either platform:** a real process restart (the test starts a new app instance in the same process), the Windows exit-request flush, the Android pause flush with a real soft keyboard, and editing a large note. These belong to the manual checklist in `docs/10-testing-quality.md`.
-- The optional two-pane layout was not built; the browser and editor use push navigation on both platforms.
+- The optional two-pane layout was not built; the browser and editor use push navigation on both platforms. It is now part of the responsive shell in M3.5.
 
 Estimate: 1–2 weeks.
 
-## M3 — Markdown rendering and navigation UX
+## M3 — Markdown experience
 
-**Goal:** make notes pleasant to read and navigate.
+**Goal:** make notes pleasant to read and to write, in three modes over the same unchanged Markdown source.
+
+Status: **planned; not started.** No dependency is selected yet. The package choice (D-06) and the Live Preview engine (D-14) need the owner's approval after the M3.0 spike. The comparison and the recommendation are in "Markdown" in `docs/08-tech-stack.md`.
+
+Modes (definitions in "Editor modes" in `docs/07-ui-ux.md`):
+- **Source:** raw Markdown editing, with light syntax styling.
+- **Reading:** rendered Markdown, read-only.
+- **Live Preview:** formatting rendered inline while editing, in the manner of Obsidian.
+
+Platform behavior:
+- Android switches between an editing screen (Source or Live Preview) and a Reading screen with one control.
+- Windows switches modes in place. Side-by-side source and preview is a desktop goal that arrives with the split panels of M3.5; M3 may ship a simple fixed side-by-side on wide windows only if it costs little.
+
+M3 keeps the M2 visual style. Themes, typography, and the workspace layout are M3.5; M3 must only make every renderer style come from one place so that M3.5 can restyle it without touching the renderer's logic.
+
+Slices, in order. Each is a runnable increment:
+
+1. **M3.0 — Spike and decisions (timeboxed, throwaway branch).** Parse and render the fixture set with the recommended approach under `material_ui` on Windows and Android. Try the Live Preview candidates in D-14 with a soft keyboard, IME composition, undo/redo, selection, and a large note. Record the outcome in an ADR. Ends with the owner approving or rejecting the proposed dependencies.
+2. **Markdown model.** A `markdown` feature with a parser adapter that turns source text into an app-owned document model (blocks and inlines), independent of Flutter. It is the model that M4 reuses for wiki links, headings, and tags. Fixture-driven unit tests.
+3. **Reading mode.** A renderer from the document model to Flutter widgets: headings, paragraphs, emphasis, strong, strikethrough, inline code, nested ordered and unordered lists, task lists (read-only), block quotes, fenced code blocks, tables, thematic breaks, links. Images show their alt text as a placeholder; image loading is M10. Raw HTML is shown as literal text. Text is selectable. Long notes build lazily.
+4. **Mode switching.** Per-note mode with a visible control, a keyboard shortcut on Windows, and the edit/read switch on Android. Scroll position is kept approximately when switching. Unsaved text, autosave, and the external-change notices of M2 behave the same in every mode.
+5. **External links.** HTTP(S) and `mailto:` links open through the platform handler behind a small port; every other scheme is inert and explained. Relative links and wiki links are M4.
+6. **Source mode styling.** Headings, emphasis, code, links, and markers are styled in the source editor without changing a character. This styling pass is the foundation of Live Preview.
+7. **Live Preview, level 1.** Inline formatting and heading sizes render in the editable text; syntax markers are de-emphasized or collapsed away from the caret, and shown on the line being edited. The approach follows the D-14 decision.
+8. **Live Preview, level 2 (stretch; may move to a later milestone).** Block-level rendering while editing: clickable task checkboxes, rendered tables and code blocks away from the caret.
 
 Deliverables:
-- Markdown preview.
-- Common Markdown support (headings, emphasis, lists, quote, code, tables, links, images if chosen).
-- External hyperlinks.
-- Editor/preview mode or split mode on Windows.
-- Basic mobile editor/preview navigation.
+- Source, Reading, and Live Preview (at least level 1) modes on Windows and Android.
+- An app-owned Markdown document model and parser adapter.
+- A documented list of supported and unsupported Markdown syntax.
+- External link handling with a scheme allow-list.
+- A Markdown fixture set under `test/fixtures/markdown/` used by model, renderer, and editor tests.
 
 Acceptance:
-- Render a representative Markdown fixture set consistently.
-- Source remains unchanged by rendering.
+- The fixture set renders in Reading mode on both platforms and matches the recorded expectations (widget tests over the document model and rendered structure, not pixel goldens).
+- Rendering, switching modes, and opening a note in any mode never change the file: bytes on disk are identical unless the user edits text. This is tested for LF, CRLF, mixed endings, and a byte-order mark.
+- Text typed in Live Preview and in Source produces the same file.
+- Undo/redo, selection, copy/paste, and IME composition work in Source and Live Preview on Windows and on Android with a soft keyboard (manual checklist where it cannot be automated).
+- A large note (about 10,000 lines) opens and scrolls in Reading mode, and can be edited in Source mode, without visible stalls.
+- External links open in the platform browser; a `javascript:` or `file:` link does nothing harmful.
+- Unsupported syntax degrades to readable literal text, never to an error or a blank note.
 
-Estimate: 1–2 weeks.
+Out of scope for M3: wiki links and backlinks (M4), in-note find (M4), images and attachments (M10), LaTeX, diagrams, embedded HTML, a formatting toolbar, and any visual redesign (M3.5).
+
+Estimate: 3–5 weeks. The earlier 1–2 week estimate covered a preview only; Live Preview is the largest and least certain part, and its level 2 is the first thing to cut.
+
+## M3.5 — Visual design system and workspace UX
+
+**Goal:** give the app its own look and a workspace that uses the screen well, on top of working M3 features.
+
+Status: **planned; not started.** Scope, tokens, and the initial concept are in `docs/17-visual-design-and-workspace.md`; a static concept prototype is in `docs/design/workspace-concept.html`. The concept is a starting point for iteration, not a specification.
+
+M3.5 is deliberately separate from M3: M3 changes what the editor can do, M3.5 changes how the whole app looks and how its panes are arranged. Neither blocks M4 technically; the owner chooses the order after M3.
+
+Slices, in order:
+
+1. **Design tokens and themes.** Color roles, typography scale, spacing, radii, elevation, and icon set as one token layer over `material_ui` theming; light and dark themes; follow the system setting with a manual override. Existing screens are restyled with no behavior change.
+2. **Document typography.** Reading and Live Preview use the document type scale, a readable measure, and the code font. Markdown styles come from the tokens.
+3. **Responsive shell.** Windows: collapsible sidebar with vault switcher, folder tree, and note list; main area; status bar. Android: single-column navigation with system back, an editing toolbar reachable above the keyboard, and the edit/read switch.
+4. **Tabs.** Open notes as tabs on Windows; reorder, close, reopen; one document per note shared by all its tabs (the M2 rule that a path opens one document stays).
+5. **Splits and resizable panels.** Horizontal and vertical splits, tab groups, drag handles with keyboard-accessible resizing; source beside preview for one note; layout restored on restart.
+6. **Context menus, drag-and-drop, shortcuts.** Right-click and long-press menus for notes, folders, and tabs; drag a note to a folder or to a pane; a documented shortcut map and a command palette.
+7. **Search panel shell.** The panel, its placement, and its keyboard flow. The search engine itself is M4; before M4 the panel filters note titles only.
+
+Deliverables:
+- A token-based design system with light and dark themes, documented in `docs/17-visual-design-and-workspace.md`.
+- The responsive shell, tabs, splits, and resizable panels on Windows.
+- Android navigation and editing UX suited to touch and the soft keyboard.
+- Context menus, drag-and-drop for notes and tabs, and the shortcut map.
+- Layout state persisted in app support storage, never in a vault.
+
+Acceptance:
+- No widget outside the theme layer hardcodes a color, font size, radius, or spacing value.
+- Light and dark themes meet WCAG AA contrast for body text and controls; state is never signaled by color alone.
+- On Windows: open three notes in tabs, split the area horizontally and vertically, resize the panels, restart the app, and find the same layout.
+- On Windows: every action in the note and folder menus is reachable by keyboard.
+- On Android: create, edit, read, rename, move, and delete with touch only; controls stay reachable with the keyboard open; system back behaves predictably at every level.
+- Rename, move, delete, autosave, and external-change handling behave exactly as in M2 with several tabs and panes open on the same note; the M2 and M3 tests still pass.
+- Text scaling up to 200% does not clip or overlap controls.
+
+Out of scope for M3.5: the search engine and backlinks content (M4), graph view, user-defined themes or CSS, a plugin or layout-extension API, floating windows, and tablet-specific multi-pane layouts.
+
+Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the milestone runs long, tab groups and drag-to-split move out first, and tabs with a single two-way split stay.
 
 ## M4 — Wiki links, backlinks, and search
 
@@ -203,7 +272,7 @@ Deliverables:
 - Backups/recovery strategy for destructive operations and interrupted conflict resolution, including a recoverable trash for deleted notes and folders (deletion is permanent until then).
 - Conservative concurrent-append auto-merge for the strict safe case described in `docs/16-conflict-resolution.md`.
 - Deterministic output regardless of which device initiates a merge.
-- Settings and theme polish.
+- Settings polish. The themes themselves are M3.5.
 - Documentation and release packaging.
 
 Acceptance:
@@ -223,5 +292,7 @@ Estimate: 2–4 weeks initially, with ongoing polish afterward.
 ## Overall planning range
 
 A realistic first daily-usable release is likely a multi-month side project. Under 10–20 hours/week, plan roughly **4–7 months**, with a wider range if Android Git integration or OAuth requires substantial custom native work. With sustained full-time focus, a narrower MVP could plausibly take **8–14 weeks**, but production-quality sync/conflict behavior can extend this.
+
+This range was set before M3 grew to three editor modes and before M3.5 existed. Together they add roughly 4–7 weeks to the earlier plan; revise the overall range after M3.
 
 AI coding assistance can reduce boilerplate and iteration time, but should not be treated as a reason to compress validation of filesystem, Git, authentication, and failure behavior. Revise the estimate after M1 and M5; those milestones resolve the largest uncertainties.

@@ -52,6 +52,10 @@ Coverage areas:
 - Rename/move/delete impact on links.
 - Malformed front matter and preservation of unknown metadata.
 - Source-preservation/round-trip rules: rendering or indexing must not unexpectedly rewrite the original Markdown source.
+- Editor modes (M3): opening a note in Source, Reading, or Live Preview and switching between them leaves the file byte-identical; the same typing in Source and in Live Preview produces the same file. Cover LF, CRLF, mixed endings, and a byte-order mark.
+- Unsupported syntax renders as literal text, never as an error or an empty note.
+- External links: only allowed schemes are opened; test the rejected ones.
+- Renderer tests assert the document model and the rendered structure from the shared fixtures in `test/fixtures/markdown/`. Pixel goldens are not used for Markdown.
 
 #### Search and indexing
 - Exact, partial, case-insensitive, and multi-term search as specified.
