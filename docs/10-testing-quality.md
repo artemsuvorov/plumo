@@ -214,18 +214,24 @@ Do not hand-edit the same fixture from multiple tests. Copy fixtures into per-te
 
 ## CI and local quality gates
 
-Run on every change or pull request:
-- `dart format --output=none --set-exit-if-changed .`
+Run before every commit (the fast gate):
+- `dart format --output=none --set-exit-if-changed lib test integration_test`
 - `flutter analyze`
 - `flutter test`
-- Build check for affected supported targets where the runner permits it.
+- `pre-commit run --all-files`
 
-As the project grows, add:
-- Windows CI job for Windows-specific adapter tests and Windows packaging/build.
-- Android build job and a stable emulator integration suite.
-- Optional scheduled/ manual real GitHub smoke test using a dedicated test account/repository and secrets managed by CI.
+While implementing, run targeted tests for the code being changed. Before a milestone is declared complete, run the complete suite, including the integration tests on Windows and Android and the release builds. See "Which tests to run, and when" in `docs/15-development-methodology.md`.
 
-Do not make early development depend on a slow full emulator suite for every small UI change. Keep fast tests fast and run platform tests at meaningful boundaries.
+CI (`.github/workflows/ci.yaml`) runs the complete automated suite on every push to `master`:
+- The fast gate above.
+- Windows job: integration tests on Windows desktop and the release build.
+- Android debug APK build.
+- A separate Android emulator job for the integration tests (x86_64).
+
+Not covered by CI:
+- A physical arm64 Android device. This validation is outstanding; see `docs/09-milestones.md`.
+- The manual checklist below.
+- Later: an optional scheduled/manual real GitHub smoke test using a dedicated test account/repository and secrets managed by CI.
 
 ## Manual exploratory testing
 
