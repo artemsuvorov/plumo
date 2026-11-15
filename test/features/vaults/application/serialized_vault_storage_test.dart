@@ -84,6 +84,62 @@ void main() {
     },
   );
 
+  test('a barrier is exclusive: check-then-create runs as one step', () async {
+    final Directory temp = await Directory.systemTemp.createTemp('plumo_q_');
+    addTearDown(() => temp.delete(recursive: true));
+    final SerializedVaultStorage storage = SerializedVaultStorage(
+      LocalVaultStorage(temp.path),
+    );
+
+    // Each task yields between its check and its write. Without exclusion
+    // every task would see "absent" before any of them wrote.
+    Future<bool> createIfAbsent(int i) {
+      return storage.barrier((VaultStorage inner) async {
+        if (await inner.stat(_p('n.md')) != null) {
+          return false;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+        await inner.writeText(_p('n.md'), 'task $i', overwrite: false);
+        return true;
+      });
+    }
+
+    final List<bool> created = await Future.wait(<Future<bool>>[
+      for (int i = 0; i < 10; i++) createIfAbsent(i),
+    ]);
+
+    expect(created.where((bool c) => c), hasLength(1));
+    expect(await storage.readText(_p('n.md')), 'task 0');
+  });
+
+  test('a write queued during a barrier waits for all of its steps', () async {
+    final _GatedStorage inner = _GatedStorage();
+    final SerializedVaultStorage storage = SerializedVaultStorage(inner);
+    final Completer<void> checked = Completer<void>();
+
+    final Future<void> barrier = storage.barrier((VaultStorage raw) async {
+      inner.events.add('check');
+      await checked.future;
+      await raw.writeText(_p('a.md'), 'mutate');
+    });
+    final Future<void> other = storage.writeText(_p('a.md'), 'other');
+    inner.gate('other').complete();
+    inner.gate('mutate').complete();
+
+    await pumpEventQueue();
+    expect(inner.events, <String>['check'], reason: 'other must wait');
+
+    checked.complete();
+    await Future.wait(<Future<void>>[barrier, other]);
+    expect(inner.events, <String>[
+      'check',
+      'start mutate',
+      'end mutate',
+      'start other',
+      'end other',
+    ]);
+  });
+
   test('concurrent writes to a real file end with the last one', () async {
     final Directory temp = await Directory.systemTemp.createTemp('plumo_q_');
     addTearDown(() => temp.delete(recursive: true));

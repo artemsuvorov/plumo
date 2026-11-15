@@ -8,17 +8,26 @@ import '../domain/vault_storage.dart';
 /// this vault's write queue, so writes never interleave (see "Storage
 /// implementation requirements" in `docs/04-architecture.md`).
 ///
-/// Reads are not queued. Use [barrier] when a read must see a state that no
-/// write can change halfway through, such as a future sync snapshot.
+/// Reads are not queued. Use [barrier] for a step that no write may
+/// interleave with: a check followed by a mutation, or a sync snapshot.
 class SerializedVaultStorage implements VaultStorage {
   SerializedVaultStorage(this._inner);
 
   final VaultStorage _inner;
   final SerialTaskQueue _writes = SerialTaskQueue();
 
-  /// Runs [action] once every queued write has finished, and holds back new
-  /// writes until it completes. [action] receives the unqueued storage; it
-  /// must not call this object's mutating methods, or it would wait on itself.
+  /// Runs [action] in its own slot of the write queue: it starts once every
+  /// earlier write has finished, and no later write (or other barrier) starts
+  /// until its future completes. Everything [action] does is therefore one
+  /// exclusive step, so it can check a condition and then mutate without
+  /// another queued write getting in between.
+  ///
+  /// [action] receives the unqueued storage; it must not call this object's
+  /// mutating methods or [barrier], or it would wait on itself.
+  ///
+  /// The exclusion covers writes made through this object only. Reads are
+  /// not queued and may observe a state between two steps of [action], and
+  /// other programs can change the files at any time.
   Future<T> barrier<T>(Future<T> Function(VaultStorage storage) action) {
     return _writes.run(() => action(_inner));
   }
