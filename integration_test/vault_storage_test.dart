@@ -66,7 +66,10 @@ void main() {
 
       final VaultService restarted = newService();
       final List<VaultSummary> listed = await restarted.listVaults();
-      expect(listed.single.vault, vault);
+      // Not the whole vault: opening it above recorded a last-opened time.
+      expect(listed.single.vault.id, vault.id);
+      expect(listed.single.vault.name, vault.name);
+      expect(listed.single.vault.location, vault.location);
       expect(listed.single.available, isTrue);
       expect(
         await (await restarted.openVault(vault.id))

@@ -81,6 +81,12 @@ Acceptance:
 - Create and edit a note, close/reopen app, confirm content persists on both platforms.
 - No network or account required.
 
+Validation status (2026-11-15):
+- **Windows:** `integration_test/note_lifecycle_test.dart` passes on Windows desktop (debug). It drives the whole app over real storage: create a vault and a note, edit, autosave, start the app again over the same directories, find the text; then folder, rename, move, and delete. Debug and release builds succeed.
+- **Android:** the release APK builds. The integration tests were **not run**: the emulator did not come online during this work. Run `flutter test integration_test -d <android-device-id>` before relying on M2 on Android. The arm64 device validation still open from M1 applies here too.
+- **Not automated on either platform:** a real process restart (the test starts a new app instance in the same process), the Windows exit-request flush, the Android pause flush with a real soft keyboard, and editing a large note. These belong to the manual checklist in `docs/10-testing-quality.md`.
+- The optional two-pane layout was not built; the browser and editor use push navigation on both platforms.
+
 Estimate: 1–2 weeks.
 
 ## M3 — Markdown rendering and navigation UX
