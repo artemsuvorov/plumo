@@ -4,7 +4,35 @@ A local-first, cross-platform Markdown note-taking application. The initial targ
 
 ## Status
 
-Early development. Features, platform support, and setup instructions will be updated as implementation progresses.
+Early development. The app is usable for local notes on Windows and Android; search, internal links, and synchronization are not built yet. Progress by milestone is in [`docs/09-milestones.md`](docs/09-milestones.md).
+
+## Features
+
+What works today:
+
+- **Vaults.** Create vaults, reopen recent ones, and on Windows register an existing folder. Notes are ordinary `.md` files; the app adds nothing to a vault folder.
+- **Notes and folders.** Browse, create, rename, move, and delete notes and folders. Names follow one portable rule set on both platforms.
+- **Three ways to view a note**, all over the same unchanged file:
+  - **Source:** the raw Markdown with light syntax coloring.
+  - **Live Preview:** editable text with headings, bold, italics, code, and links styled inline. Syntax markers stay visible but faded.
+  - **Reading:** the rendered note, read-only, with selectable text.
+
+  Switch with the Read/Edit button, the view menu, or Ctrl+E.
+- **Markdown.** CommonMark plus GitHub tables, strikethrough, task lists, and autolinks. Anything unsupported (raw HTML, footnotes, LaTeX) is shown as the text you wrote and is never removed from the file. The full table is under "Supported Markdown" in [`docs/05-domain-and-filesystem.md`](docs/05-domain-and-filesystem.md).
+- **External links.** In Reading mode, web (`http`, `https`) and email (`mailto`) links open in the system browser or mail app. Every other kind of link is explained instead of opened.
+- **Autosave.** Edits are saved automatically, with a visible save state. A file's encoding, line endings, and byte-order mark are kept; viewing a note never rewrites it.
+- **External changes.** If a note changes on disk while you have unsaved edits, nothing is overwritten: you choose between your version and the one on disk.
+- **Offline.** No account and no network are needed.
+
+Not yet:
+
+- Links between notes (`[[wiki links]]` and relative links), backlinks, tags, and search.
+- Synchronization and account connection.
+- Images and attachments; an image shows as its description.
+- Hiding syntax markers, clickable checkboxes, and rendered tables while editing.
+- Tabs, split views, themes, and the planned visual design.
+- A trash: deleting a note or folder is permanent, after a confirmation.
+- Export or backup on Android, where vaults live in app-private storage and are removed with the app.
 
 ## Project goals
 
