@@ -25,5 +25,6 @@ Rules for you:
 
 ## Committing
 
-Before `git commit`, always run: `pre-commit run --all-files`
+Before `git commit`, always run `pre-commit run --all-files`.
+If it exits non-zero and the output mentions "fixed" or "Fixing", `run git add -A` and then `pre-commit run --all-files` again to verify a clean pass. Only commit after a clean pass.
 If the hooks modify files, stage the fixes and commit once. Never use `git commit --no-verify` to bypass the hooks.
