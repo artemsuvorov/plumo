@@ -45,7 +45,7 @@ Separate parsing from rendering and editing. M3 needs three things that no singl
 
 Key requirement: the app must preserve raw Markdown source. Wiki-link parsing and link resolution may be implemented as a small extension or preprocessing/AST layer. Do not convert note contents into a proprietary block format.
 
-**Nothing below is adopted.** The recommendation needs the owner's approval after the M3.0 spike (D-06, D-14 in `docs/12-open-decisions.md`). Package facts were read from pub.dev on 2026-11-15; re-check before adding anything.
+**Nothing below is adopted.** The M3.0 spike (`docs/spikes/M3-markdown-rendering-and-editing.md`, 2026-11-16) confirmed the recommendation; the two dependencies still need the owner's approval (D-06, D-14 in `docs/12-open-decisions.md`). Package facts were read from pub.dev on 2026-11-15; re-check before adding anything.
 
 ### Reading mode: renderer package or parser plus own widgets
 
@@ -57,7 +57,7 @@ Key requirement: the app must preserve raw Markdown source. Wiki-link parsing an
 | Styling control | `MarkdownStyleSheet` plus per-tag builders. Good for colors and text styles; layout of lists, tables, and block spacing is partly fixed. | Complete. Every block is a widget we wrote against the M3.5 tokens. |
 | Custom syntax (wiki links, tags, callouts) | Possible through `markdown` syntaxes and builders; inline builders have had bugs with nested spans. | Same parser extensions, rendered by our own code. |
 | Reusable model for M4 (links, headings, backlinks, outline) | The package parses internally and does not hand the tree to the app; indexing would parse a second time through a separate path. | One parse result serves rendering and indexing. |
-| `material_ui` fit on Flutter 3.50 | Does not depend on `material_ui`; its default styles come from the Material theme, so it is tied to the `package:flutter/material.dart` library that 3.50 deprecates. A Material-free `MarkdownRaw` widget exists. Whether its theme lookup works under a `material_ui` app must be tested; this is an inference, not a verified fact. | No Material coupling beyond our own widgets. |
+| `material_ui` fit on Flutter 3.50 | Does not depend on `material_ui`; its default styles come from the Material theme, so it is tied to the `package:flutter/material.dart` library that 3.50 deprecates. Verified in the spike: inside a dark `material_ui` app its theme lookup returns the fallback light theme, so every style must be passed explicitly. | No Material coupling beyond our own widgets. |
 | Large notes | Lazy building and cross-block selection are not documented. | We build blocks lazily in a list; selection through `SelectionArea`. |
 | Windows and Android | Supported. | Pure Dart parser; our widgets are ordinary Flutter. |
 | Risk | Customization ceiling reached in M3.5 or M4, then a rewrite. | More code and tests up front. |
@@ -83,7 +83,9 @@ Neither option above gives inline rendering while editing. Flutter's `EditableTe
 | Maturity | Standard Flutter API. | First changelog entry is from August 2026; unverified publisher; 3 likes; one visible maintainer. | Months of work. |
 | Second parser | No, if the styling tokenizer stays small. | Yes: its parser beside `markdown`, with possible disagreements between Live and Reading. | No. |
 
-**Recommendation:** build option 1 as the M3 baseline (it is also the Source mode styling), and try option 2 in the M3.0 spike on Windows and Android before deciding whether it is trustworthy enough for a text editor that must never lose input. Do not start option 3 in M3.
+**Recommendation after the spike:** option 1, styling only a window of lines around the caret (styling a whole large note is too slow). Option 2 is rejected for M3: it does not build for Windows as published, ignores Home and End on both platforms, and is slow on large notes. Do not start option 3 in M3.
+
+What option 1 cannot do: hide markers or render tables, checkboxes, and images while editing. M3's Live Preview is therefore inline styling with dimmed markers. Anything closer to Obsidian needs option 3.
 
 ### Proposed dependencies for M3 (pending approval)
 

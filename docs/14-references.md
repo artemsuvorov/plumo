@@ -74,6 +74,7 @@ Checked on 2026-11-15 for the M3 comparison in `docs/08-tech-stack.md`:
 - `gpt_markdown`: https://pub.dev/packages/gpt_markdown
 - `markdown_widget`: https://pub.dev/packages/markdown_widget
 - `live_markdown_editor`: https://pub.dev/packages/live_markdown_editor
+- `native_adaptive_toolbox` (dependency of `live_markdown_editor`): https://pub.dev/packages/native_adaptive_toolbox
 - `url_launcher`: https://pub.dev/packages/url_launcher
 - `material_ui`: https://pub.dev/packages/material_ui
 - What's new in Flutter 3.50 (deprecation of `package:flutter/material.dart`): https://flutter.dev/blog/whats-new-in-flutter-3-50
