@@ -67,7 +67,12 @@ final class ExternalVaultLocation extends VaultLocation {
 
 /// A registered vault.
 final class Vault {
-  const Vault({required this.id, required this.name, required this.location});
+  const Vault({
+    required this.id,
+    required this.name,
+    required this.location,
+    this.lastOpened,
+  });
 
   final VaultId id;
 
@@ -75,15 +80,24 @@ final class Vault {
   final String name;
   final VaultLocation location;
 
+  /// When the vault was last opened in the app (UTC), or null if never.
+  /// Only used to list recent vaults first.
+  final DateTime? lastOpened;
+
+  /// This vault, opened at [time].
+  Vault openedAt(DateTime time) =>
+      Vault(id: id, name: name, location: location, lastOpened: time.toUtc());
+
   @override
   bool operator ==(Object other) =>
       other is Vault &&
       other.id == id &&
       other.name == name &&
-      other.location == location;
+      other.location == location &&
+      other.lastOpened == lastOpened;
 
   @override
-  int get hashCode => Object.hash(id, name, location);
+  int get hashCode => Object.hash(id, name, location, lastOpened);
 
   @override
   String toString() => 'Vault($name, $id)';

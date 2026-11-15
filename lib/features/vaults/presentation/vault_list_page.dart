@@ -165,6 +165,8 @@ class VaultListPage extends StatelessWidget {
             ),
           ),
         );
+        // The vault just used moves to the top.
+        await viewModel.load();
       case VaultActionFailed<NoteService>(:final String message):
         _showMessage(context, message);
     }

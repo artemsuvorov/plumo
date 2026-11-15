@@ -46,9 +46,14 @@ class JsonVaultRegistry implements VaultRegistry {
   }
 
   static Map<String, Object> _encode(Vault vault) {
+    final DateTime? lastOpened = vault.lastOpened;
     return <String, Object>{
       'id': vault.id.value,
       'name': vault.name,
+      // Optional, added in M2. Older files simply lack it, so the format
+      // version did not change.
+      if (lastOpened != null)
+        'lastOpened': lastOpened.toUtc().toIso8601String(),
       'location': switch (vault.location) {
         AppVaultLocation(:final String folderName) => <String, String>{
           'type': 'app',
@@ -80,9 +85,11 @@ class JsonVaultRegistry implements VaultRegistry {
   static Vault _decodeVault(Map<String, Object?> json) {
     final Map<String, Object?> location =
         json['location']! as Map<String, Object?>;
+    final String? lastOpened = json['lastOpened'] as String?;
     return Vault(
       id: VaultId(json['id']! as String),
       name: json['name']! as String,
+      lastOpened: lastOpened == null ? null : DateTime.parse(lastOpened),
       location: switch (location['type']) {
         'app' => AppVaultLocation(location['folder']! as String),
         'external' => ExternalVaultLocation(location['path']! as String),

@@ -191,4 +191,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No notes or folders here yet'), findsOneWidget);
   });
+
+  testWidgets('a vault that was just used moves to the top', (tester) async {
+    await service().createVault('First');
+    await service().createVault('Second');
+    await pumpPage(tester);
+
+    List<String> shown() => tester
+        .widgetList<ListTile>(find.byType(ListTile))
+        .map((ListTile tile) => (tile.title! as Text).data!)
+        .toList();
+    expect(shown(), <String>['First', 'Second']);
+
+    await tester.tap(find.text('Second'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(shown(), <String>['Second', 'First']);
+  });
 }

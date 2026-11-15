@@ -46,6 +46,29 @@ void main() {
     expect(await registry.load(), vaults.sublist(1));
   });
 
+  test('remembers when a vault was last opened', () async {
+    final DateTime opened = DateTime.utc(2026, 11, 15, 9, 30, 12, 345);
+    final List<Vault> withTime = <Vault>[vaults[0].openedAt(opened), vaults[1]];
+
+    await JsonVaultRegistry(file).save(withTime);
+    final List<Vault> loaded = await JsonVaultRegistry(file).load();
+
+    expect(loaded, withTime);
+    expect(loaded[0].lastOpened, opened);
+    expect(loaded[0].lastOpened!.isUtc, isTrue);
+    expect(loaded[1].lastOpened, isNull);
+  });
+
+  test('reads a file written before last-opened times existed', () async {
+    await file.parent.create(recursive: true);
+    await file.writeAsString(
+      '{"version": 1, "vaults": [{"id": "0001", "name": "Personal", '
+      '"location": {"type": "app", "folder": "Personal"}}]}',
+    );
+
+    expect(await JsonVaultRegistry(file).load(), <Vault>[vaults[0]]);
+  });
+
   final Map<String, String> unreadable = <String, String>{
     'not JSON': '{ broken',
     'wrong shape': '[1, 2, 3]',
@@ -54,6 +77,10 @@ void main() {
         '{"version": 1, "vaults": [{"id": "x", "name": "n", '
         '"location": {"type": "cloud"}}]}',
     'newer format': '{"version": 99, "vaults": []}',
+    'invalid last-opened time':
+        '{"version": 1, "vaults": [{"id": "x", "name": "n", '
+        '"location": {"type": "app", "folder": "n"}, '
+        '"lastOpened": "yesterday"}]}',
   };
   unreadable.forEach((String label, String content) {
     test('reports $label as unreadable and leaves the file alone', () async {

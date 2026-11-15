@@ -40,20 +40,24 @@ class VaultService {
     required this._registry,
     required this._locations,
     this._random,
-  });
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
 
   final VaultRegistry _registry;
   final VaultLocations _locations;
   final Random? _random;
+  final DateTime Function() _now;
   final SerialTaskQueue _registryChanges = SerialTaskQueue();
   final Map<VaultId, SerializedVaultStorage> _opened =
       <VaultId, SerializedVaultStorage>{};
 
-  /// All registered vaults, in registration order, with their availability.
+  /// All registered vaults with their availability: recently opened ones
+  /// first (latest at the top), then never-opened ones in registration
+  /// order.
   ///
   /// Throws [RegistryUnreadable].
   Future<List<VaultSummary>> listVaults() async {
-    final List<Vault> vaults = await _registry.load();
+    final List<Vault> vaults = _recentFirst(await _registry.load());
     return <VaultSummary>[
       for (final Vault vault in vaults)
         VaultSummary(
@@ -145,7 +149,36 @@ class VaultService {
       () => SerializedVaultStorage(_locations.storageFor(vault.location)),
     );
     await storage.checkAccess();
+    await _recordOpened(id);
     return storage;
+  }
+
+  /// Remembers that the vault was opened now, for the recent-first order.
+  Future<void> _recordOpened(VaultId id) {
+    return _registryChanges.run(() async {
+      try {
+        final List<Vault> vaults = await _registry.load();
+        final DateTime now = _now();
+        await _registry.save(<Vault>[
+          for (final Vault vault in vaults)
+            if (vault.id == id) vault.openedAt(now) else vault,
+        ]);
+      } on Exception {
+        // Deliberately not reported: the order of the vault list is a
+        // convenience, and failing to store it must not stop the user from
+        // opening a vault they can otherwise read.
+      }
+    });
+  }
+
+  static List<Vault> _recentFirst(List<Vault> vaults) {
+    final List<Vault> opened =
+        vaults.where((Vault v) => v.lastOpened != null).toList()
+          ..sort((Vault a, Vault b) => b.lastOpened!.compareTo(a.lastOpened!));
+    return <Vault>[
+      ...opened,
+      ...vaults.where((Vault v) => v.lastOpened == null),
+    ];
   }
 
   Future<bool> _isAvailable(Vault vault) async {

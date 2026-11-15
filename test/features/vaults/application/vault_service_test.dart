@@ -26,7 +26,11 @@ class _AppDirs {
   VaultService service() => VaultService(
     registry: JsonVaultRegistry(registryFile),
     locations: LocalVaultLocations(vaultsHome),
+    now: () => now,
   );
+
+  /// The time the services created by [service] see.
+  DateTime now = DateTime.utc(2026, 11, 15, 8);
 
   Future<Directory> externalFolder(String name) =>
       Directory(p.join(temp.path, 'external', name)).create(recursive: true);
@@ -198,5 +202,61 @@ void main() {
       Directory(p.join(dirs.vaultsHome, 'Personal')).existsSync(),
       isFalse,
     );
+  });
+
+  group('recent vaults', () {
+    Future<List<String>> listedNames() async => (await service.listVaults())
+        .map((VaultSummary s) => s.vault.name)
+        .toList();
+
+    test('never-opened vaults stay in registration order', () async {
+      await service.createVault('B');
+      await service.createVault('A');
+      await service.createVault('C');
+      expect(await listedNames(), <String>['B', 'A', 'C']);
+    });
+
+    test('the most recently opened vault is listed first', () async {
+      final Vault a = await service.createVault('A');
+      await service.createVault('B');
+      final Vault c = await service.createVault('C');
+
+      await service.openVault(c.id);
+      expect(await listedNames(), <String>['C', 'A', 'B']);
+
+      dirs.now = dirs.now.add(const Duration(minutes: 5));
+      await service.openVault(a.id);
+      expect(await listedNames(), <String>['A', 'C', 'B']);
+
+      dirs.now = dirs.now.add(const Duration(minutes: 5));
+      await service.openVault(c.id);
+      expect(await listedNames(), <String>['C', 'A', 'B']);
+    });
+
+    test('the order survives a restart', () async {
+      await service.createVault('A');
+      final Vault b = await service.createVault('B');
+      await service.openVault(b.id);
+
+      final List<VaultSummary> afterRestart = await dirs.service().listVaults();
+
+      expect(afterRestart.first.vault.name, 'B');
+      expect(afterRestart.first.vault.lastOpened, dirs.now);
+    });
+
+    test('a vault that could not be opened does not count as opened', () async {
+      await service.createVault('A');
+      final Directory work = await dirs.externalFolder('Work');
+      final Vault added = await service.addExistingFolder(work.path);
+      await work.delete(recursive: true);
+
+      await expectLater(
+        service.openVault(added.id),
+        throwsA(isA<VaultUnavailable>()),
+      );
+
+      expect(await listedNames(), <String>['A', 'Work']);
+      expect((await service.listVaults()).last.vault.lastOpened, isNull);
+    });
   });
 }
