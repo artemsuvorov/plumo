@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/app/plumo_app.dart';
 
+import '../support/vault_fakes.dart';
+
 const Size _wideWindow = Size(1280, 720);
 const Size _compactWindow = Size(400, 800);
 
@@ -9,7 +11,8 @@ Future<void> _pumpApp(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const PlumoApp());
+  await tester.pumpWidget(PlumoApp(vaultService: fakeVaultService().service));
+  await tester.pumpAndSettle();
 }
 
 void main() {

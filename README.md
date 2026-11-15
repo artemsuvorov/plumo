@@ -50,10 +50,17 @@ flutter pub get
 Quality checks (the same commands run in CI):
 
 ```
-dart format --output=none --set-exit-if-changed .
+dart format --output=none --set-exit-if-changed lib test integration_test
 flutter analyze
 flutter test
 pre-commit run --all-files
+```
+
+Integration tests on a real target (CI runs the Windows one):
+
+```
+flutter test integration_test -d windows
+flutter test integration_test -d <android-device-id>
 ```
 
 Run and build:
@@ -69,6 +76,16 @@ flutter build apk --release
 ```
 
 Release APKs are currently signed with the debug key; a real signing configuration will be added before distribution.
+
+### Windows: Android build fails with "Could not close incremental caches"
+
+This happens when the project and the pub cache (`%LOCALAPPDATA%\Pub\Cache`) are on different drives: Kotlin's incremental compilation cannot handle plugin sources and build output on different drive roots. It depends on the machine, not the project, so the fix stays local. Add this to your user-level `%USERPROFILE%\.gradle\gradle.properties`:
+
+```
+kotlin.incremental=false
+```
+
+Alternatively, move the project or the pub cache (`PUB_CACHE`) onto the same drive.
 
 ## Development
 

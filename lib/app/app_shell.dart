@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'home_page.dart';
 import 'layout_mode.dart';
 import 'settings_page.dart';
 
 /// Top-level scaffold: a navigation rail beside the content on wide layouts,
 /// a bottom navigation bar on compact ones.
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  const AppShell({super.key, required this.home});
+
+  /// Content of the Home destination.
+  final Widget home;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -25,7 +27,7 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final Widget page = switch (_selectedIndex) {
-      0 => const HomePage(),
+      0 => widget.home,
       _ => const SettingsPage(),
     };
 

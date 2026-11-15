@@ -147,8 +147,9 @@ oauth_config.local.json
 # ===========================================================================
 *.log
 *.stackdump
-core
-core.*
+# Process core dumps (root only, so source folders named core are kept)
+/core
+/core.[0-9]*
 crash-*.dmp
 *.dmp
 

@@ -31,7 +31,7 @@ jobs:
         run: flutter pub get
 
       - name: Verify formatting
-        run: dart format --output=none --set-exit-if-changed .
+        run: dart format --output=none --set-exit-if-changed lib test integration_test
 
       - name: Analyze project source
         run: flutter analyze
@@ -67,6 +67,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Run integration tests (Windows desktop)
+        run: flutter test integration_test -d windows
 
       - name: Build Windows (Release)
         run: flutter build windows --release

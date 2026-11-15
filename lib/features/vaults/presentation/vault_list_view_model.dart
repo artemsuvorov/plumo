@@ -1,0 +1,116 @@
+import 'package:flutter/foundation.dart';
+
+import '../application/serialized_vault_storage.dart';
+import '../application/vault_service.dart';
+import '../domain/vault.dart';
+import '../domain/vault_registry.dart';
+import '../domain/vault_storage.dart';
+
+sealed class VaultListState {
+  const VaultListState();
+}
+
+final class VaultListLoading extends VaultListState {
+  const VaultListLoading();
+}
+
+final class VaultListLoaded extends VaultListState {
+  const VaultListLoaded(this.vaults);
+
+  final List<VaultSummary> vaults;
+}
+
+final class VaultListFailed extends VaultListState {
+  const VaultListFailed(this.message);
+
+  final String message;
+}
+
+/// Outcome of a user action: done, or a message to show.
+sealed class VaultActionResult<T> {
+  const VaultActionResult();
+}
+
+final class VaultActionDone<T> extends VaultActionResult<T> {
+  const VaultActionDone(this.value);
+
+  final T value;
+}
+
+final class VaultActionFailed<T> extends VaultActionResult<T> {
+  const VaultActionFailed(this.message);
+
+  final String message;
+}
+
+/// State and actions for the list of registered vaults.
+class VaultListViewModel extends ChangeNotifier {
+  VaultListViewModel(this._service);
+
+  final VaultService _service;
+
+  VaultListState _state = const VaultListLoading();
+  VaultListState get state => _state;
+
+  bool _disposed = false;
+
+  Future<void> load() async {
+    try {
+      _setState(VaultListLoaded(await _service.listVaults()));
+    } on RegistryUnreadable catch (error) {
+      _setState(
+        VaultListFailed(
+          'The list of vaults could not be read. Your notes are not '
+          'affected. (${error.detail})',
+        ),
+      );
+    }
+  }
+
+  Future<VaultActionResult<Vault>> createVault(String name) =>
+      _act(() => _service.createVault(name));
+
+  Future<VaultActionResult<Vault>> addExistingFolder(String path) =>
+      _act(() => _service.addExistingFolder(path));
+
+  Future<VaultActionResult<void>> removeVault(VaultId id) =>
+      _act(() => _service.removeVault(id));
+
+  /// Opens a vault for browsing. Does not change the list state.
+  Future<VaultActionResult<SerializedVaultStorage>> openVault(VaultId id) =>
+      _act(() => _service.openVault(id), reload: false);
+
+  Future<VaultActionResult<T>> _act<T>(
+    Future<T> Function() action, {
+    bool reload = true,
+  }) async {
+    VaultActionResult<T> result;
+    try {
+      result = VaultActionDone<T>(await action());
+    } on VaultActionRejected catch (error) {
+      result = VaultActionFailed<T>(error.message);
+    } on StorageFailure catch (error) {
+      result = VaultActionFailed<T>(error.message);
+    } on RegistryUnreadable {
+      result = VaultActionFailed<T>('The list of vaults could not be read.');
+    }
+    if (reload || result is VaultActionFailed<T>) {
+      await load();
+    }
+    return result;
+  }
+
+  void _setState(VaultListState state) {
+    if (_disposed) {
+      return;
+    }
+    _state = state;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

@@ -1,0 +1,159 @@
+import 'dart:math';
+
+import '../../../core/serial_task_queue.dart';
+import '../domain/vault.dart';
+import '../domain/vault_locations.dart';
+import '../domain/vault_path.dart';
+import '../domain/vault_registry.dart';
+import '../domain/vault_storage.dart';
+import 'serialized_vault_storage.dart';
+
+/// A registered vault and whether its folder can be reached right now.
+final class VaultSummary {
+  const VaultSummary({
+    required this.vault,
+    required this.available,
+    required this.locationLabel,
+  });
+
+  final Vault vault;
+  final bool available;
+  final String locationLabel;
+}
+
+/// A vault action the user asked for that cannot be done as requested.
+final class VaultActionRejected implements Exception {
+  const VaultActionRejected(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'VaultActionRejected: $message';
+}
+
+/// Registers, lists, and opens vaults.
+///
+/// Registry changes are serialized. Each vault gets exactly one
+/// [SerializedVaultStorage], so all writes to a vault share one queue.
+class VaultService {
+  VaultService({
+    required this._registry,
+    required this._locations,
+    this._random,
+  });
+
+  final VaultRegistry _registry;
+  final VaultLocations _locations;
+  final Random? _random;
+  final SerialTaskQueue _registryChanges = SerialTaskQueue();
+  final Map<VaultId, SerializedVaultStorage> _opened =
+      <VaultId, SerializedVaultStorage>{};
+
+  /// All registered vaults, in registration order, with their availability.
+  ///
+  /// Throws [RegistryUnreadable].
+  Future<List<VaultSummary>> listVaults() async {
+    final List<Vault> vaults = await _registry.load();
+    return <VaultSummary>[
+      for (final Vault vault in vaults)
+        VaultSummary(
+          vault: vault,
+          available: await _isAvailable(vault),
+          locationLabel: _locations.describe(vault.location),
+        ),
+    ];
+  }
+
+  /// Creates a new, empty vault folder named [name] under the vaults home and
+  /// registers it.
+  Future<Vault> createVault(String name) {
+    return _registryChanges.run(() async {
+      final String trimmed = name.trim();
+      final String? problem = VaultPath.segmentProblem(trimmed);
+      if (problem != null) {
+        throw VaultActionRejected('The name $problem.');
+      }
+      final List<Vault> vaults = await _registry.load();
+      final AppVaultLocation location;
+      try {
+        location = await _locations.createAppFolder(trimmed);
+      } on VaultFolderTaken {
+        throw VaultActionRejected('A vault folder named "$trimmed" exists.');
+      }
+      final Vault vault = Vault(
+        id: VaultId.generate(_random),
+        name: trimmed,
+        location: location,
+      );
+      await _registry.save(<Vault>[...vaults, vault]);
+      return vault;
+    });
+  }
+
+  /// Registers an existing folder as a vault. Its files are not changed.
+  Future<Vault> addExistingFolder(String rootPath) {
+    return _registryChanges.run(() async {
+      final ExternalVaultLocation location = ExternalVaultLocation(rootPath);
+      final List<Vault> vaults = await _registry.load();
+      for (final Vault existing in vaults) {
+        if (_locations.overlaps(existing.location, location)) {
+          throw VaultActionRejected(
+            'This folder is, contains, or is inside the vault '
+            '"${existing.name}".',
+          );
+        }
+      }
+      try {
+        await _locations.storageFor(location).checkAccess();
+      } on VaultUnavailable {
+        throw const VaultActionRejected('The folder cannot be read.');
+      }
+      final Vault vault = Vault(
+        id: VaultId.generate(_random),
+        name: _locations.defaultName(location),
+        location: location,
+      );
+      await _registry.save(<Vault>[...vaults, vault]);
+      return vault;
+    });
+  }
+
+  /// Forgets a vault. Its folder and files stay where they are.
+  Future<void> removeVault(VaultId id) {
+    return _registryChanges.run(() async {
+      final List<Vault> vaults = await _registry.load();
+      await _registry.save(<Vault>[
+        for (final Vault vault in vaults)
+          if (vault.id != id) vault,
+      ]);
+      _opened.remove(id);
+    });
+  }
+
+  /// The storage of a registered vault, after confirming it is reachable.
+  ///
+  /// Throws [VaultUnavailable] if the folder is missing or unreadable, and
+  /// [VaultActionRejected] if the vault is not registered.
+  Future<SerializedVaultStorage> openVault(VaultId id) async {
+    final List<Vault> vaults = await _registry.load();
+    final Vault? vault = vaults.where((Vault v) => v.id == id).firstOrNull;
+    if (vault == null) {
+      throw const VaultActionRejected('This vault is no longer registered.');
+    }
+    final SerializedVaultStorage storage = _opened.putIfAbsent(
+      id,
+      () => SerializedVaultStorage(_locations.storageFor(vault.location)),
+    );
+    await storage.checkAccess();
+    return storage;
+  }
+
+  Future<bool> _isAvailable(Vault vault) async {
+    try {
+      await _locations.storageFor(vault.location).checkAccess();
+      return true;
+    } on StorageFailure {
+      return false;
+    }
+  }
+}

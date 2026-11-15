@@ -52,6 +52,8 @@ Acceptance:
 - Registered vaults survive an app restart; a missing or unreadable vault root is reported as unavailable, never as empty.
 - The Git smoke test result on an Android release build is recorded.
 
+Validation status: Android was validated only on an **x86_64 emulator** (API 37), not on a physical arm64 device. This covers the storage contract, vault persistence across a process restart, the packaged backup flags, and the `git2dart` smoke test. Before relying on Android storage or Git in later milestones, repeat the integration tests and the `git2dart` smoke test on a physical arm64 device.
+
 Estimate: 1–2 weeks. This is a risk-reduction milestone, not UI polish.
 
 ## M2 — Local vault and note lifecycle

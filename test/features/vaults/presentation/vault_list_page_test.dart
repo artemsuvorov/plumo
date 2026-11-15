@@ -1,0 +1,194 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plumo/features/vaults/application/vault_service.dart';
+import 'package:plumo/features/vaults/domain/vault.dart';
+import 'package:plumo/features/vaults/presentation/vault_list_page.dart';
+import 'package:plumo/features/vaults/presentation/vault_list_view_model.dart';
+
+import '../../../support/vault_fakes.dart';
+
+void main() {
+  // Built lazily inside each test body: futures created in setUp belong to
+  // a zone the widget tester's fake async does not drive.
+  ({
+    VaultService service,
+    InMemoryVaultRegistry registry,
+    FakeVaultLocations locations,
+  })?
+  current;
+  setUp(() => current = null);
+  VaultService service() => (current ??= fakeVaultService()).service;
+  InMemoryVaultRegistry registry() => (current ??= fakeVaultService()).registry;
+  FakeVaultLocations locations() => (current ??= fakeVaultService()).locations;
+
+  Future<void> pumpPage(
+    WidgetTester tester, {
+    DirectoryPicker? pickDirectory,
+    String? storageNotice,
+  }) async {
+    final VaultListViewModel viewModel = VaultListViewModel(service());
+    addTearDown(viewModel.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VaultListPage(
+          viewModel: viewModel,
+          pickDirectory: pickDirectory,
+          storageNotice: storageNotice,
+        ),
+      ),
+    );
+    await viewModel.load();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> createThroughDialog(WidgetTester tester, String name) async {
+    await tester.tap(find.text('New vault'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), name);
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('empty state offers to create a vault', (tester) async {
+    await pumpPage(tester);
+    expect(find.text('No vaults yet'), findsOneWidget);
+    expect(find.text('New vault'), findsOneWidget);
+    expect(find.text('Open folder'), findsNothing);
+  });
+
+  testWidgets('creating a vault adds it to the list', (tester) async {
+    await pumpPage(tester);
+    await createThroughDialog(tester, 'Personal');
+
+    expect(find.text('Personal'), findsOneWidget);
+    expect(find.text('Plumo/Personal'), findsOneWidget);
+    expect(find.text('No vaults yet'), findsNothing);
+    expect(registry().saved.single.name, 'Personal');
+  });
+
+  testWidgets('an invalid name is explained and nothing is created', (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    await createThroughDialog(tester, 'a/b');
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(registry().saved, isEmpty);
+  });
+
+  testWidgets('Open folder registers the picked folder', (tester) async {
+    await pumpPage(tester, pickDirectory: () async => 'D:/Notes/Work');
+    await tester.tap(find.text('Open folder'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Work'), findsOneWidget);
+    expect(
+      registry().saved.single.location,
+      const ExternalVaultLocation('D:/Notes/Work'),
+    );
+  });
+
+  testWidgets('a cancelled folder picker changes nothing', (tester) async {
+    await pumpPage(tester, pickDirectory: () async => null);
+    await tester.tap(find.text('Open folder'));
+    await tester.pumpAndSettle();
+    expect(registry().saved, isEmpty);
+  });
+
+  testWidgets('an unavailable vault is marked and does not open', (
+    tester,
+  ) async {
+    final Vault vault = await service().createVault('Gone');
+    locations().folder(vault.location).available = false;
+    await pumpPage(tester);
+
+    expect(find.text('Folder not found: Plumo/Gone'), findsOneWidget);
+    expect(find.text('No vaults yet'), findsNothing);
+
+    await tester.tap(find.text('Gone'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('Vaults'), findsOneWidget, reason: 'stays on the list');
+  });
+
+  testWidgets('removing asks first and keeps the folder', (tester) async {
+    final Vault vault = await service().createVault('Personal');
+    await pumpPage(tester);
+
+    await tester.tap(find.byTooltip('Vault actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove from list'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('are not deleted'), findsOneWidget);
+
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('No vaults yet'), findsOneWidget);
+    expect(locations().folders.containsKey('app:${vault.name}'), isTrue);
+  });
+
+  testWidgets('cancelling removal keeps the vault', (tester) async {
+    await service().createVault('Personal');
+    await pumpPage(tester);
+
+    await tester.tap(find.byTooltip('Vault actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove from list'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(registry().saved, hasLength(1));
+  });
+
+  testWidgets('an unreadable registry shows an error, not an empty list', (
+    tester,
+  ) async {
+    registry().unreadable = true;
+    await pumpPage(tester);
+
+    expect(find.textContaining('could not be read'), findsOneWidget);
+    expect(find.text('No vaults yet'), findsNothing);
+    expect(find.text('New vault'), findsNothing);
+  });
+
+  testWidgets('shows the storage notice when given', (tester) async {
+    await pumpPage(tester, storageNotice: 'Stored only in this app.');
+    expect(find.text('Stored only in this app.'), findsOneWidget);
+  });
+
+  testWidgets('opening a vault shows folders first, then notes', (
+    tester,
+  ) async {
+    final Vault vault = await service().createVault('Personal');
+    locations().folder(vault.location)
+      ..addFile('zeta.md')
+      ..addFile('Alpha.md')
+      ..addFile('image.png')
+      ..addFile('.hidden.md')
+      ..addFolder('Projects')
+      ..addFile('Projects/Plumo.md');
+    await pumpPage(tester);
+
+    await tester.tap(find.text('Personal'));
+    await tester.pumpAndSettle();
+
+    final List<String> shown = tester
+        .widgetList<ListTile>(find.byType(ListTile))
+        .map((ListTile tile) => (tile.title! as Text).data!)
+        .toList();
+    expect(shown, <String>['Projects', 'Alpha.md', 'zeta.md']);
+
+    await tester.tap(find.text('Projects'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plumo.md'), findsOneWidget);
+    expect(find.text('Alpha.md'), findsNothing);
+  });
+
+  testWidgets('an empty vault says so', (tester) async {
+    await service().createVault('Personal');
+    await pumpPage(tester);
+    await tester.tap(find.text('Personal'));
+    await tester.pumpAndSettle();
+    expect(find.text('No notes or folders here yet'), findsOneWidget);
+  });
+}
