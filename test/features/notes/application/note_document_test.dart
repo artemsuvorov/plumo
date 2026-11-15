@@ -311,6 +311,282 @@ void main() {
     });
   });
 
+  group('external changes', () {
+    test('a file changed by another program is not overwritten', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.addFile('Idea.md', 'theirs');
+
+        async.elapse(_delay);
+
+        expect(document.state, SaveState.changedOnDisk);
+        expect(document.diskVersionMissing, isFalse);
+        expect(disk.textOf('Idea.md'), 'theirs');
+        expect(document.text, 'mine');
+        expect(disk.writeCount, 0);
+      });
+    });
+
+    test('nothing is saved until the user chooses a version', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.addFile('Idea.md', 'theirs');
+        async.elapse(_delay);
+
+        document.edit('mine, still typing');
+        async.elapse(_delay * 3);
+        expect(result(async, document.flush()), isFalse);
+
+        expect(document.state, SaveState.changedOnDisk);
+        expect(document.text, 'mine, still typing');
+        expect(disk.textOf('Idea.md'), 'theirs');
+      });
+    });
+
+    test('Keep mine writes the editor text over the file', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.addFile('Idea.md', 'theirs');
+        async.elapse(_delay);
+
+        document.keepMine();
+        async.flushMicrotasks();
+
+        expect(disk.textOf('Idea.md'), 'mine');
+        expect(document.state, SaveState.saved);
+
+        document.edit('mine and more');
+        async.elapse(_delay);
+        expect(disk.textOf('Idea.md'), 'mine and more');
+        expect(document.state, SaveState.saved);
+      });
+    });
+
+    test('Load from disk replaces the editor text', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.addFile('Idea.md', 'theirs\r\nline\r\n');
+        async.elapse(_delay);
+
+        document.loadFromDisk();
+        async.flushMicrotasks();
+
+        expect(document.text, 'theirs\nline\n');
+        expect(document.state, SaveState.clean);
+        expect(document.hasUnsavedChanges, isFalse);
+        expect(disk.writeCount, 0);
+
+        // The loaded file's own format is used from now on.
+        document.edit('theirs\nline\nmore\n');
+        async.elapse(_delay);
+        expect(disk.textOf('Idea.md'), 'theirs\r\nline\r\nmore\r\n');
+      });
+    });
+
+    test('a deleted file is not silently recreated', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.files.remove(_note);
+
+        async.elapse(_delay);
+
+        expect(document.state, SaveState.changedOnDisk);
+        expect(document.diskVersionMissing, isTrue);
+        expect(disk.files, isEmpty);
+      });
+    });
+
+    test('Keep mine creates a deleted file again', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.files.remove(_note);
+        async.elapse(_delay);
+
+        document.keepMine();
+        async.flushMicrotasks();
+
+        expect(disk.textOf('Idea.md'), 'mine');
+        expect(document.state, SaveState.saved);
+      });
+    });
+
+    test('Load from disk of a deleted file ends the document', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.files.remove(_note);
+        async.elapse(_delay);
+
+        document.loadFromDisk();
+        async.flushMicrotasks();
+
+        expect(document.state, SaveState.gone);
+        document.edit('typing into nothing');
+        async.elapse(_delay * 2);
+        expect(disk.files, isEmpty);
+      });
+    });
+
+    test('Load from disk refuses a file that is no longer UTF-8', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        final Uint8List latin1 = Uint8List.fromList(<int>[0x63, 0x61, 0xE9]);
+        disk.files[_note] = latin1;
+        async.elapse(_delay);
+
+        document.loadFromDisk();
+        async.flushMicrotasks();
+
+        expect(document.state, SaveState.changedOnDisk);
+        expect(document.failureMessage, contains('not valid UTF-8'));
+        expect(document.text, 'mine');
+        expect(disk.files[_note], latin1);
+      });
+    });
+
+    test('a file that already holds the text to save is no conflict', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('same');
+        disk.addFile('Idea.md', 'same');
+
+        async.elapse(_delay);
+
+        expect(document.state, SaveState.saved);
+        expect(disk.writeCount, 0);
+      });
+    });
+
+    test('Keep mine that fails leaves the choice open on retry', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.addFile('Idea.md', 'theirs');
+        async.elapse(_delay);
+        disk.failMutations = const StorageIoFailure(null, 'locked');
+
+        document.keepMine();
+        async.flushMicrotasks();
+        expect(document.state, SaveState.failed);
+
+        disk.failMutations = null;
+        expect(result(async, document.flush()), isFalse);
+        expect(document.state, SaveState.changedOnDisk);
+        expect(disk.textOf('Idea.md'), 'theirs');
+      });
+    });
+  });
+
+  group('checkDisk', () {
+    test('does nothing when the file is unchanged', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.checkDisk();
+        async.flushMicrotasks();
+        expect(document.state, SaveState.clean);
+        expect(document.text, 'start');
+      });
+    });
+
+    test('silently loads a changed file when nothing is unsaved', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        disk.addFile('Idea.md', 'changed elsewhere');
+
+        document.checkDisk();
+        async.flushMicrotasks();
+
+        expect(document.text, 'changed elsewhere');
+        expect(document.state, SaveState.clean);
+        expect(disk.writeCount, 0);
+      });
+    });
+
+    test('asks when the file changed and there are unsaved edits', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        document.edit('mine');
+        disk.addFile('Idea.md', 'theirs');
+
+        document.checkDisk();
+        async.flushMicrotasks();
+        async.elapse(_delay * 2);
+
+        expect(document.state, SaveState.changedOnDisk);
+        expect(document.text, 'mine');
+        expect(disk.textOf('Idea.md'), 'theirs');
+      });
+    });
+
+    test('asks when the file was deleted, even with nothing unsaved', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        disk.files.remove(_note);
+
+        document.checkDisk();
+        async.flushMicrotasks();
+
+        expect(document.state, SaveState.changedOnDisk);
+        expect(document.diskVersionMissing, isTrue);
+      });
+    });
+
+    test('asks when the changed file is not UTF-8 any more', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+        disk.files[_note] = Uint8List.fromList(<int>[0xFF, 0xFE, 0x00]);
+
+        document.checkDisk();
+        async.flushMicrotasks();
+
+        expect(document.state, SaveState.changedOnDisk);
+        expect(document.text, 'start');
+      });
+    });
+
+    test('an edit made during the check is still saved', () {
+      fakeAsync((FakeAsync async) {
+        final NoteDocument document = open(async);
+
+        document.checkDisk();
+        document.edit('typed meanwhile');
+        async.flushMicrotasks();
+        expect(document.state, SaveState.dirty);
+
+        async.elapse(_delay);
+        expect(disk.textOf('Idea.md'), 'typed meanwhile');
+      });
+    });
+  });
+
+  test('detects a real file changed by another program', () async {
+    final Directory root = await Directory.systemTemp.createTemp('plumo_doc_');
+    addTearDown(() => root.delete(recursive: true));
+    final File file = File(p.join(root.path, 'Idea.md'));
+    await file.writeAsString('start');
+    final NoteDocument document = await NoteDocument.load(
+      SerializedVaultStorage(LocalVaultStorage(root.path)),
+      _note,
+    );
+
+    document.edit('mine');
+    await file.writeAsString('theirs');
+    expect(await document.flush(), isFalse);
+    expect(document.state, SaveState.changedOnDisk);
+    expect(await file.readAsString(), 'theirs');
+
+    await document.keepMine();
+    expect(await file.readAsString(), 'mine');
+    document.dispose();
+  });
+
   // The same flow against the real adapter and a real timer.
   test('saves to a real file', () async {
     final Directory root = await Directory.systemTemp.createTemp('plumo_doc_');

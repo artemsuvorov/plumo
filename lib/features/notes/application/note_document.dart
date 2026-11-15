@@ -23,6 +23,14 @@ enum SaveState {
   /// The last save failed. The text is kept in memory; see
   /// [NoteDocument.failureMessage].
   failed,
+
+  /// The file was changed or deleted by something else while this note had
+  /// unsaved edits. Nothing is written until the user chooses
+  /// [NoteDocument.keepMine] or [NoteDocument.loadFromDisk].
+  changedOnDisk,
+
+  /// The note no longer exists and the document is finished.
+  gone,
 }
 
 /// One open note: its text in memory and the autosave that writes it.
@@ -35,9 +43,19 @@ enum SaveState {
 /// process may be killed before it completes.
 ///
 /// A note that was never edited is never written.
+///
+/// The document remembers the exact bytes it last loaded or saved. Before
+/// each save it compares them with the file, so a change made by another
+/// program is not overwritten unnoticed (see "External changes" in the same
+/// document, including the limits of this check).
 class NoteDocument {
-  NoteDocument._(this._storage, this._path, DecodedNote decoded, this.saveDelay)
-    : _text = decoded.text,
+  NoteDocument._(
+    this._storage,
+    this._path,
+    DecodedNote decoded,
+    this._diskBytes,
+    this.saveDelay,
+  ) : _text = decoded.text,
       _savedText = decoded.text,
       _format = decoded.format;
 
@@ -59,20 +77,25 @@ class NoteDocument {
     } on FormatException {
       throw InvalidTextEncoding(path);
     }
-    return NoteDocument._(storage, path, decoded, saveDelay);
+    return NoteDocument._(storage, path, decoded, bytes, saveDelay);
   }
 
   final SerializedVaultStorage _storage;
   final VaultPath _path;
-  final NoteTextFormat _format;
 
   /// How long after the last edit the autosave runs.
   final Duration saveDelay;
 
   String _text;
   String _savedText;
+  NoteTextFormat _format;
+
+  /// The file's content as this document last read or wrote it.
+  Uint8List _diskBytes;
+
   SaveState _state = SaveState.clean;
   String? _failureMessage;
+  bool _diskVersionMissing = false;
   bool _everSaved = false;
   bool _closed = false;
   Timer? _timer;
@@ -88,8 +111,12 @@ class NoteDocument {
 
   SaveState get state => _state;
 
-  /// Why the last save failed, while [state] is [SaveState.failed].
+  /// Why the last save or load failed, when there is something to explain.
   String? get failureMessage => _failureMessage;
+
+  /// While [state] is [SaveState.changedOnDisk]: whether the file was
+  /// deleted rather than changed.
+  bool get diskVersionMissing => _diskVersionMissing;
 
   /// Whether [text] differs from what is known to be on disk.
   bool get hasUnsavedChanges => _text != _savedText;
@@ -97,14 +124,17 @@ class NoteDocument {
   /// Fires after [state] or [text] changed.
   Stream<void> get changes => _changes.stream;
 
+  bool get _waitingForChoice => _state == SaveState.changedOnDisk;
+
   /// Records the editor's current text and schedules the autosave.
   void edit(String text) {
     if (_closed || text == _text) {
       return;
     }
     _text = text;
-    if (_inFlight != null) {
-      // The running save decides what happens next when it completes.
+    if (_inFlight != null || _waitingForChoice) {
+      // A running save decides what happens next when it completes; while
+      // the user has not chosen a version, nothing is saved.
       return;
     }
     if (!hasUnsavedChanges) {
@@ -127,15 +157,53 @@ class NoteDocument {
         await running;
         continue;
       }
+      if (_waitingForChoice) {
+        return false;
+      }
       if (!hasUnsavedChanges) {
         return true;
       }
-      await _startSave();
+      await _start(_save());
       if (_state == SaveState.failed) {
         return false;
       }
     }
     return !hasUnsavedChanges;
+  }
+
+  /// Resolves [SaveState.changedOnDisk] in favor of the editor: writes
+  /// [text] over the file, or creates the file again if it was deleted. The
+  /// version on disk is discarded.
+  Future<void> keepMine() async {
+    if (_closed || !_waitingForChoice || _inFlight != null) {
+      return;
+    }
+    await _start(_save(overwriteDiskVersion: true));
+  }
+
+  /// Resolves [SaveState.changedOnDisk] in favor of the file: replaces
+  /// [text] with the file's content and discards the unsaved edits.
+  ///
+  /// If the file was deleted, the document becomes [SaveState.gone]. If the
+  /// file cannot be read as UTF-8 text, nothing changes and
+  /// [failureMessage] says why.
+  Future<void> loadFromDisk() async {
+    if (_closed || !_waitingForChoice || _inFlight != null) {
+      return;
+    }
+    await _start(_loadFromDisk());
+  }
+
+  /// Compares the file with what this document knows, for moments when it
+  /// may have changed unnoticed, such as the app being resumed.
+  ///
+  /// A changed file is loaded silently when there are no unsaved edits;
+  /// otherwise the document becomes [SaveState.changedOnDisk].
+  Future<void> checkDisk() async {
+    if (_closed || _waitingForChoice || _inFlight != null) {
+      return;
+    }
+    await _start(_checkDisk());
   }
 
   /// Stops the autosave and releases the document. Unsaved text is dropped,
@@ -149,42 +217,162 @@ class NoteDocument {
   void _schedule() {
     _timer?.cancel();
     _timer = Timer(saveDelay, () {
-      if (!_closed && _inFlight == null && hasUnsavedChanges) {
-        unawaited(_startSave());
+      if (!_closed &&
+          _inFlight == null &&
+          !_waitingForChoice &&
+          hasUnsavedChanges) {
+        unawaited(_start(_save()));
       }
     });
   }
 
-  Future<void> _startSave() {
-    final Future<void> save = _save();
-    _inFlight = save;
-    return save;
+  /// Marks [operation] as the one disk operation in flight for this note.
+  Future<void> _start(Future<void> operation) {
+    final Future<void> tracked = operation.whenComplete(() {
+      _inFlight = null;
+      _resumeAutosave();
+    });
+    _inFlight = tracked;
+    return tracked;
   }
 
-  Future<void> _save() async {
+  /// Edits made while an operation ran were only recorded; schedule their
+  /// save now. A failed save is not rescheduled here, or it would retry in
+  /// a loop; the next edit or [flush] retries it.
+  void _resumeAutosave() {
+    if (_closed ||
+        _waitingForChoice ||
+        _state == SaveState.failed ||
+        !hasUnsavedChanges) {
+      return;
+    }
+    if (_state != SaveState.dirty) {
+      _set(SaveState.dirty);
+    }
+    if (!(_timer?.isActive ?? false)) {
+      _schedule();
+    }
+  }
+
+  Future<void> _save({bool overwriteDiskVersion = false}) async {
+    _timer?.cancel();
     final String text = _text;
+    final Uint8List bytes = encodeNote(text, _format);
     _set(SaveState.saving);
+    final bool written;
     try {
-      await _storage.writeBytes(_path, encodeNote(text, _format));
+      // One exclusive step: no other write of this app can change the file
+      // between the comparison and the replace. Other programs still can.
+      written = await _storage.barrier((VaultStorage disk) async {
+        if (!overwriteDiskVersion) {
+          final Uint8List? current = await _readIfPresent(disk);
+          if (current == null || !_sameBytes(current, _diskBytes)) {
+            if (current != null && _sameBytes(current, bytes)) {
+              // Someone else wrote exactly what we were about to write.
+              return true;
+            }
+            _diskVersionMissing = current == null;
+            return false;
+          }
+        }
+        await disk.writeBytes(_path, bytes);
+        return true;
+      });
     } on StorageFailure catch (failure) {
       _failureMessage = failure.message;
       _set(SaveState.failed);
       return;
-    } finally {
-      _inFlight = null;
     }
-    _savedText = text;
-    _everSaved = true;
     _failureMessage = null;
-    if (_closed) {
+    if (!written) {
+      _set(SaveState.changedOnDisk);
       return;
     }
-    if (hasUnsavedChanges) {
-      // Edited while the save ran.
-      _set(SaveState.dirty);
-      _schedule();
-    } else {
+    _diskBytes = bytes;
+    _savedText = text;
+    _everSaved = true;
+    _settle();
+  }
+
+  Future<void> _loadFromDisk() async {
+    final Uint8List? current;
+    try {
+      current = await _readIfPresent(_storage);
+    } on StorageFailure catch (failure) {
+      _failureMessage = failure.message;
+      _set(SaveState.changedOnDisk);
+      return;
+    }
+    if (current == null) {
+      _finish();
+      return;
+    }
+    if (!_adopt(current)) {
+      _failureMessage = InvalidTextEncoding(_path).message;
+      _set(SaveState.changedOnDisk);
+    }
+  }
+
+  Future<void> _checkDisk() async {
+    final Uint8List? current;
+    try {
+      current = await _readIfPresent(_storage);
+    } on StorageFailure {
+      // Not being able to look is not a change. If the file is really
+      // unreachable, the next save reports it.
+      return;
+    }
+    if (_closed || (current != null && _sameBytes(current, _diskBytes))) {
+      return;
+    }
+    if (current != null && !hasUnsavedChanges && _adopt(current)) {
+      return;
+    }
+    _timer?.cancel();
+    _diskVersionMissing = current == null;
+    _failureMessage = null;
+    _set(SaveState.changedOnDisk);
+  }
+
+  /// Makes [bytes] the document's content. Returns false, changing nothing,
+  /// when they are not valid UTF-8.
+  bool _adopt(Uint8List bytes) {
+    final DecodedNote decoded;
+    try {
+      decoded = decodeNote(bytes);
+    } on FormatException {
+      return false;
+    }
+    _timer?.cancel();
+    _diskBytes = bytes;
+    _text = decoded.text;
+    _savedText = decoded.text;
+    _format = decoded.format;
+    _failureMessage = null;
+    _everSaved = false;
+    _set(SaveState.clean);
+    return true;
+  }
+
+  /// After a successful write. If the text was edited meanwhile,
+  /// [_resumeAutosave] takes over when the operation completes.
+  void _settle() {
+    if (!_closed && !hasUnsavedChanges) {
       _set(SaveState.saved);
+    }
+  }
+
+  void _finish() {
+    _timer?.cancel();
+    _set(SaveState.gone);
+    _closed = true;
+  }
+
+  Future<Uint8List?> _readIfPresent(VaultStorage storage) async {
+    try {
+      return await storage.readBytes(_path);
+    } on EntryNotFound {
+      return null;
     }
   }
 
@@ -193,5 +381,17 @@ class NoteDocument {
     if (!_closed) {
       _changes.add(null);
     }
+  }
+
+  static bool _sameBytes(Uint8List a, Uint8List b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 }
