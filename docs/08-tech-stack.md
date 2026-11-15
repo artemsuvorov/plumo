@@ -41,15 +41,60 @@ Keep state management replaceable at the feature layer. Do not let state-managem
 
 ## Markdown
 
-Separate parsing from rendering and editing.
-
-Candidates to evaluate:
-- `markdown` (Dart parser) for parsing into a traversable representation.
-- `flutter_markdown_plus` or another maintained Flutter renderer for preview.
-- A source editor can initially be a carefully implemented text editor widget with a controller, find support, and syntax highlighting; do not assume a renderer package also provides a production-quality editor.
-- `flutter_md` and `flutter_smooth_markdown` are newer packages advertising richer rendering/editor features; evaluate quality, API stability, accessibility, selection, and licensing before adopting.
+Separate parsing from rendering and editing. M3 needs three things that no single package provides well: a parsed model the app can reuse (links, headings, tags), a read-only renderer, and an editor that renders formatting while the user types.
 
 Key requirement: the app must preserve raw Markdown source. Wiki-link parsing and link resolution may be implemented as a small extension or preprocessing/AST layer. Do not convert note contents into a proprietary block format.
+
+**Nothing below is adopted.** The recommendation needs the owner's approval after the M3.0 spike (D-06, D-14 in `docs/12-open-decisions.md`). Package facts were read from pub.dev on 2026-11-15; re-check before adding anything.
+
+### Reading mode: renderer package or parser plus own widgets
+
+| | A. Renderer package (`flutter_markdown_plus` 1.0.12) | B. `markdown` 7.3.1 parser + own Flutter widgets |
+|---|---|---|
+| What it is | Continuation of Google's discontinued `flutter_markdown`, maintained by Foresight Mobile. Built on `markdown`. BSD-3-Clause. | The Dart team's parser (CommonMark and GFM: tables, strikethrough, task lists, autolinks; footnotes and alerts as opt-in syntaxes). Pure Dart, BSD-3-Clause. The widgets are ours. |
+| Time to a first preview | Days. | One to two weeks for the block and inline set in M3. |
+| Maintenance | Theirs, plus our adaptation to their releases. | Ours; about fifteen node types, changed only when we want to. |
+| Styling control | `MarkdownStyleSheet` plus per-tag builders. Good for colors and text styles; layout of lists, tables, and block spacing is partly fixed. | Complete. Every block is a widget we wrote against the M3.5 tokens. |
+| Custom syntax (wiki links, tags, callouts) | Possible through `markdown` syntaxes and builders; inline builders have had bugs with nested spans. | Same parser extensions, rendered by our own code. |
+| Reusable model for M4 (links, headings, backlinks, outline) | The package parses internally and does not hand the tree to the app; indexing would parse a second time through a separate path. | One parse result serves rendering and indexing. |
+| `material_ui` fit on Flutter 3.50 | Does not depend on `material_ui`; its default styles come from the Material theme, so it is tied to the `package:flutter/material.dart` library that 3.50 deprecates. A Material-free `MarkdownRaw` widget exists. Whether its theme lookup works under a `material_ui` app must be tested; this is an inference, not a verified fact. | No Material coupling beyond our own widgets. |
+| Large notes | Lazy building and cross-block selection are not documented. | We build blocks lazily in a list; selection through `SelectionArea`. |
+| Windows and Android | Supported. | Pure Dart parser; our widgets are ordinary Flutter. |
+| Risk | Customization ceiling reached in M3.5 or M4, then a rewrite. | More code and tests up front. |
+
+Other renderers looked at and not recommended: `gpt_markdown` (built for streaming AI output; brings LaTeX, SVG, and HTTP dependencies; it is the only one that already depends on `material_ui`), `markdown_widget` (last release about 18 months ago; pulls in `url_launcher`, highlighting, and scroll packages), `flutter_md` (own parser and custom render objects, pre-1.0 with breaking migrations).
+
+**Recommendation: B.** Plumo is a knowledge base, not a document viewer: M4 needs the parsed tree for wiki links, backlinks, and headings, and M3.5 needs full control over document typography. A is faster for the first week and slower for every milestone after it. The cost of B is bounded because raw HTML, LaTeX, diagrams, and images are out of scope for M3.
+
+The parser sits behind an adapter that produces an app-owned document model, so `markdown` types do not reach widgets, view models, or the index. That keeps the parser replaceable.
+
+Known limitation to plan around: `markdown` produces an HTML-oriented tree and its nodes are not documented to carry source offsets. Reading mode does not need them. Live Preview and "jump from preview to source" do, which is one reason Live Preview is a separate decision.
+
+### Live Preview: a separate problem
+
+Neither option above gives inline rendering while editing. Flutter's `EditableText` draws one span tree for the text it edits; a controller can style ranges but cannot remove characters or insert widgets without breaking the mapping between what is drawn and what is stored. The candidates (D-14):
+
+| | 1. Styled source in the standard text field | 2. `live_markdown_editor` 0.11.0 | 3. Own editor widget |
+|---|---|---|---|
+| What it is | A `TextEditingController` that styles Markdown ranges; markers are dimmed, and collapsed away from the caret where that proves reliable. | A source-preserving editor with Raw, Live, and Read modes and its own CommonMark parser. MIT. | A custom editable render object with offset mapping. |
+| New dependency | None. | Yes, plus its `native_adaptive_toolbox` dependency. | None. |
+| Text input, IME, undo, selection | The framework's own, already validated in M2. | Its own; the author lists Android selection as manually tested and Windows as not yet tested. | All ours to build and test. |
+| Tables, checkboxes, images inline | No; text styling only. | Yes, per its documentation. | Whatever we build. |
+| Maturity | Standard Flutter API. | First changelog entry is from August 2026; unverified publisher; 3 likes; one visible maintainer. | Months of work. |
+| Second parser | No, if the styling tokenizer stays small. | Yes: its parser beside `markdown`, with possible disagreements between Live and Reading. | No. |
+
+**Recommendation:** build option 1 as the M3 baseline (it is also the Source mode styling), and try option 2 in the M3.0 spike on Windows and Android before deciding whether it is trustworthy enough for a text editor that must never lose input. Do not start option 3 in M3.
+
+### Proposed dependencies for M3 (pending approval)
+
+| Package | Version seen | Use | Notes |
+|---|---|---|---|
+| `markdown` | 7.3.1 | Parser behind the Markdown adapter | Pure Dart; needs Dart 3.9 or later, the project is on 3.14. |
+| `url_launcher` | 6.3.3 | Opening external links | Flutter team plugin; Android needs `<queries>` manifest entries for the schemes it checks. |
+
+Not proposed for M3: a code-highlighting package (code blocks are monospace only), a LaTeX package, an image-caching package.
+
+A source editor can remain the standard text field with a controller; do not assume a renderer package also provides a production-quality editor.
 
 ## File access
 

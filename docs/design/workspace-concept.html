@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plumo workspace concept</title>
+<!--
+  Static visual concept for milestone M3.5. See docs/17-visual-design-and-workspace.md.
+  This is a drawing for iteration, not application code. Nothing is generated from it.
+  It uses system fonts; the proposal is Inter and JetBrains Mono (D-15).
+-->
+<style>
+  :root {
+    --canvas: #FCFCFB; --chrome: #F5F5F3; --raised: #FFFFFF; --hover: #ECECE9;
+    --selected: #E6E4F5; --border: #E4E4E0; --text: #1E1E22; --muted: #63636B;
+    --faint: #8E8E96; --accent: #6A4BC4; --danger: #C0392B; --warning: #9A6700;
+    --success: #2E7D4F; --code-bg: #F1F1EE; --page: #E9E9E6;
+    --shadow: 0 8px 28px rgba(20, 20, 30, .14);
+    --ui: "Inter", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Roboto Mono", monospace;
+  }
+  :root[data-theme="dark"] {
+    --canvas: #17171A; --chrome: #1C1C20; --raised: #232328; --hover: #26262C;
+    --selected: #2D2A3D; --border: #2B2B31; --text: #E7E7EA; --muted: #A0A0AA;
+    --faint: #6F6F7A; --accent: #B49CF2; --danger: #F0857A; --warning: #E3B341;
+    --success: #6CC495; --code-bg: #202025; --page: #0E0E10;
+    --shadow: 0 10px 32px rgba(0, 0, 0, .5);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 13px/20px var(--ui); }
+  button { font: inherit; color: inherit; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
+          stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .bar { display: flex; gap: 12px; align-items: center; padding: 12px 16px; flex-wrap: wrap; }
+  .bar h1 { font-size: 14px; margin: 0 auto 0 0; font-weight: 600; }
+  .bar span { color: var(--muted); font-weight: 400; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; padding: 4px 12px; cursor: pointer; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+
+  .stage { padding: 0 16px 24px; overflow-x: auto; }
+  .caption { color: var(--muted); margin: 0 0 8px; font-size: 12px; }
+
+  /* ---------- Windows workspace ---------- */
+  .win { min-width: 1320px; height: 660px; display: grid; grid-template-rows: 1fr 24px;
+         border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+         background: var(--canvas); box-shadow: var(--shadow); }
+  .cols { display: grid; grid-template-columns: 248px 1fr 1fr 220px; min-height: 0; }
+  .side { background: var(--chrome); border-right: 1px solid var(--border); padding: 8px;
+          display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  .vault { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px;
+           font-weight: 600; border-radius: 6px; }
+  .vault .mark { width: 18px; height: 18px; border-radius: 4px; background: var(--accent); opacity: .85; }
+  .vault .i { margin-left: auto; color: var(--faint); }
+  .tools { display: flex; gap: 6px; margin: 4px 0 8px; }
+  .field { flex: 1; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px;
+           border: 1px solid var(--border); border-radius: 6px; color: var(--faint); background: var(--canvas); }
+  .field kbd { margin-left: auto; font: 11px var(--ui); color: var(--faint); }
+  .iconbtn { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--border);
+             border-radius: 6px; background: var(--canvas); color: var(--muted); }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+           color: var(--faint); padding: 8px 8px 4px; }
+  .row { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 4px;
+         color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .row:hover { background: var(--hover); }
+  .row.on { background: var(--selected); color: var(--text); }
+  .row.d1 { padding-left: 26px; } .row.d2 { padding-left: 44px; }
+  .row .n { margin-left: auto; font-size: 11px; color: var(--faint); }
+  .side .foot { margin-top: auto; }
+
+  .group { display: grid; grid-template-rows: 36px 32px 1fr; min-width: 0; min-height: 0; }
+  .group + .group { border-left: 1px solid var(--border); }
+  .tabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 6px; background: var(--chrome);
+          border-bottom: 1px solid var(--border); }
+  .tab { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; color: var(--muted);
+         border-radius: 6px 6px 0 0; border: 1px solid transparent; border-bottom: 0; max-width: 180px; }
+  .tab.on { background: var(--canvas); color: var(--text); border-color: var(--border);
+            margin-bottom: -1px; height: 33px; box-shadow: inset 0 2px 0 var(--accent); }
+  .tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+  .tab .i, .tabs > .i { color: var(--faint); width: 14px; height: 14px; }
+  .tabs > .i { margin: 0 6px 9px; }
+  .head { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 24px; color: var(--faint); font-size: 12px;
+          white-space: nowrap; overflow: hidden; }
+  .mode { flex: none; }
+  .head b { color: var(--muted); font-weight: 500; }
+  .mode { margin-left: auto; display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .mode span { padding: 1px 8px; }
+  .mode .on { background: var(--selected); color: var(--text); }
+  .pane { overflow: auto; padding: 16px 24px 48px; }
+
+  .doc { max-width: 720px; margin: 0 auto; font-size: 16px; line-height: 26px; }
+  .doc h1 { font-size: 28px; line-height: 36px; font-weight: 700; margin: 8px 0 8px; letter-spacing: -.01em; }
+  .doc h2 { font-size: 22px; line-height: 30px; font-weight: 650; margin: 28px 0 8px; }
+  .doc p { margin: 0 0 12px; }
+  .doc a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+  .doc code { font: 14px var(--mono); background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  .doc pre { font: 14px/22px var(--mono); background: var(--code-bg); padding: 12px 16px; border-radius: 8px; margin: 0 0 12px; overflow: auto; }
+  .doc ul { margin: 0 0 12px; padding-left: 22px; } .doc li { margin: 4px 0; }
+  .doc ul.task { list-style: none; padding-left: 2px; }
+  .doc .box { display: inline-block; width: 15px; height: 15px; border: 1.5px solid var(--faint);
+              border-radius: 4px; vertical-align: -2px; margin-right: 8px; }
+  .doc .box.done { background: var(--accent); border-color: var(--accent); }
+  .doc .struck { color: var(--faint); text-decoration: line-through; }
+  .doc blockquote { margin: 0 0 12px; padding: 2px 0 2px 14px; border-left: 2px solid var(--border); color: var(--muted); }
+  .doc table { border-collapse: collapse; margin: 0 0 12px; font-size: 14px; line-height: 22px; }
+  .doc th, .doc td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--border); }
+  .doc th { color: var(--muted); font-weight: 600; }
+  .mk { color: var(--faint); }                       /* syntax marker, shown on the caret line */
+  .line { background: color-mix(in srgb, var(--selected) 55%, transparent); border-radius: 4px; margin: 0 -6px 12px; padding: 0 6px; }
+  .caret { display: inline-block; width: 1.5px; height: 20px; background: var(--accent); vertical-align: -4px; }
+
+  .src { font: 14px/22px var(--mono); white-space: pre-wrap; margin: 0; max-width: 720px; }
+  .src .h { font-weight: 700; } .src .m { color: var(--faint); } .src .l { color: var(--accent); }
+  .src .c { background: var(--code-bg); border-radius: 4px; }
+
+  .panel { border-left: 1px solid var(--border); background: var(--chrome); padding: 8px; }
+  .panel .row { height: 26px; }
+  .status { display: flex; align-items: center; gap: 16px; padding: 0 12px; font-size: 12px;
+            color: var(--muted); background: var(--chrome); border-top: 1px solid var(--border); }
+  .status .ok { color: var(--success); display: inline-flex; gap: 4px; align-items: center; }
+  .status .r { margin-left: auto; }
+
+  .menu { position: absolute; left: 56px; top: 316px; width: 190px; background: var(--raised);
+          border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 4px; }
+  .menu .row { color: var(--text); } .menu .row kbd { margin-left: auto; font: 11px var(--ui); color: var(--faint); }
+  .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+  .menu .del { color: var(--danger); }
+  .rel { position: relative; }
+
+  /* ---------- Android ---------- */
+  .phones { display: flex; gap: 32px; flex-wrap: wrap; }
+  .phone { width: 340px; height: 660px; border: 1px solid var(--border); border-radius: 28px; overflow: hidden;
+           background: var(--canvas); box-shadow: var(--shadow); display: flex; flex-direction: column;
+           font-size: 15px; line-height: 22px; }
+  .top { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+  .top .t { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top .i, .bottom .i, .kb .i { width: 20px; height: 20px; color: var(--muted); }
+  .list { flex: 1; overflow: auto; padding: 8px; }
+  .list .row { height: 48px; padding: 0 12px; gap: 12px; border-radius: 8px; color: var(--text); }
+  .list .row .n { font-size: 12px; }
+  .list .label { padding: 12px 12px 4px; }
+  .bottom { display: flex; align-items: center; gap: 12px; padding: 8px 16px 14px; border-top: 1px solid var(--border); background: var(--chrome); }
+  .cta { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 12px;
+         background: var(--accent); color: var(--canvas); font-weight: 600; border: 0; }
+  .cta .i { color: inherit; }
+  .bottom .sp { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .phone .pane { flex: 1; padding: 16px 20px; }
+  .phone .doc h1 { font-size: 24px; line-height: 32px; }
+  .kb { display: flex; align-items: center; gap: 22px; height: 48px; padding: 0 16px; border-top: 1px solid var(--border);
+        background: var(--chrome); overflow: hidden; }
+  .kb b { color: var(--muted); font: 600 15px var(--ui); }
+  .keys { height: 150px; background: var(--hover); display: grid; place-items: center; color: var(--faint); font-size: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></symbol>
+    <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="chev" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+    <symbol id="right" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></symbol>
+    <symbol id="folder" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></symbol>
+    <symbol id="note" viewBox="0 0 16 16"><path d="M4 2h5.5L12 4.5V14H4zM6 7h4M6 9.5h4"/></symbol>
+    <symbol id="x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+    <symbol id="check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
+    <symbol id="back" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></symbol>
+    <symbol id="more" viewBox="0 0 16 16"><circle cx="8" cy="3.5" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="8" cy="12.5" r=".6"/></symbol>
+    <symbol id="book" viewBox="0 0 16 16"><path d="M8 4c-1.5-1-3.5-1-5.5-.5v9c2-.5 4-.5 5.5.5 1.5-1 3.5-1 5.5-.5v-9C11.500 3 9.500 3 8 4zM8 4v9"/></symbol>
+    <symbol id="pen" viewBox="0 0 16 16"><path d="M3 13l.5-3L10.500 3l2.500 2.500L6 12.500z"/></symbol>
+    <symbol id="gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M3.800 3.800l1.400 1.400M10.800 10.800l1.400 1.400M3.800 12.200l1.400-1.400M10.800 5.200l1.400-1.400"/></symbol>
+    <symbol id="undo" viewBox="0 0 16 16"><path d="M5 4 2.500 6.500 5 9M2.500 6.500H9a3.500 3.500 0 0 1 0 7H6"/></symbol>
+    <symbol id="list" viewBox="0 0 16 16"><path d="M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01"/></symbol>
+    <symbol id="link" viewBox="0 0 16 16"><path d="M7 9a2.500 2.500 0 0 0 3.500 0l2-2A2.500 2.500 0 0 0 9 3.500L8 4.500M9 7a2.500 2.500 0 0 0-3.500 0l-2 2A2.500 2.500 0 0 0 7 12.500l1-1"/></symbol>
+  </defs>
+</svg>
+
+<div class="bar">
+  <h1>Plumo workspace concept <span>M3.5, first pass for iteration</span></h1>
+  <div class="seg" id="view">
+    <button aria-pressed="true" data-v="win">Windows</button>
+    <button aria-pressed="false" data-v="android">Android</button>
+  </div>
+  <div class="seg" id="theme">
+    <button aria-pressed="true" data-t="dark">Dark</button>
+    <button aria-pressed="false" data-t="light">Light</button>
+  </div>
+</div>
+
+<!-- ===================== Windows ===================== -->
+<div class="stage" id="win">
+  <p class="caption">Sidebar, two tab groups split vertically (Live Preview beside Source of the same note), outline panel, status bar. A context menu is open on a note.</p>
+  <div class="win rel">
+    <div class="cols">
+
+      <aside class="side">
+        <div class="vault"><span class="mark"></span>Personal<svg class="i"><use href="#chev"/></svg></div>
+        <div class="tools">
+          <div class="field"><svg class="i"><use href="#search"/></svg>Search<kbd>Ctrl O</kbd></div>
+          <div class="iconbtn" title="New note"><svg class="i"><use href="#plus"/></svg></div>
+        </div>
+        <div class="label">Notes</div>
+        <div class="row"><svg class="i"><use href="#right"/></svg>Journal<span class="n">42</span></div>
+        <div class="row"><svg class="i"><use href="#chev"/></svg>Projects<span class="n">7</span></div>
+        <div class="row d1"><svg class="i"><use href="#chev"/></svg>Plumo</div>
+        <div class="row d2 on"><svg class="i"><use href="#note"/></svg>Roadmap</div>
+        <div class="row d2"><svg class="i"><use href="#note"/></svg>Sync design</div>
+        <div class="row d2"><svg class="i"><use href="#note"/></svg>Editor modes</div>
+        <div class="row d1"><svg class="i"><use href="#right"/></svg>Garden</div>
+        <div class="row"><svg class="i"><use href="#right"/></svg>Reading<span class="n">15</span></div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Inbox</div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Someday</div>
+        <div class="row foot"><svg class="i"><use href="#gear"/></svg>Settings</div>
+      </aside>
+
+      <section class="group">
+        <div class="tabs">
+          <div class="tab on"><svg class="i"><use href="#note"/></svg>Roadmap<span class="dot" title="Not saved yet"></span></div>
+          <div class="tab"><svg class="i"><use href="#note"/></svg>Inbox<svg class="i"><use href="#x"/></svg></div>
+          <svg class="i"><use href="#plus"/></svg>
+        </div>
+        <div class="head">Projects <svg class="i"><use href="#right"/></svg> Plumo <svg class="i"><use href="#right"/></svg> <b>Roadmap</b>
+          <div class="mode"><span>Source</span><span class="on">Live</span><span>Read</span></div>
+        </div>
+        <div class="pane">
+          <article class="doc">
+            <h1>Roadmap</h1>
+            <p>Notes stay <strong>ordinary Markdown files</strong>. Sync is built in, and the app works offline. See <a href="#">Sync design</a> for the merge rules.</p>
+            <h2>Next up</h2>
+            <ul class="task">
+              <li><span class="box done"></span><span class="struck">Local vault and note lifecycle</span></li>
+              <li><span class="box"></span>Markdown experience: source, reading, live preview</li>
+              <li><span class="box"></span>Design system and workspace</li>
+            </ul>
+            <p class="line"><span class="mk">**</span><strong>Live Preview</strong><span class="mk">**</span> shows the markers only on the line you are <span class="mk">_</span><em>editing</em><span class="mk">_</span><span class="caret"></span></p>
+            <blockquote>Rendering never rewrites the file.</blockquote>
+            <table>
+              <tr><th>Mode</th><th>Editable</th><th>Markers</th></tr>
+              <tr><td>Source</td><td>Yes</td><td>Always visible</td></tr>
+              <tr><td>Live Preview</td><td>Yes</td><td>On the caret line</td></tr>
+              <tr><td>Reading</td><td>No</td><td>Hidden</td></tr>
+            </table>
+            <pre>flutter test integration_test -d windows</pre>
+          </article>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="tabs">
+          <div class="tab on"><svg class="i"><use href="#note"/></svg>Roadmap<span class="dot"></span></div>
+          <svg class="i"><use href="#plus"/></svg>
+        </div>
+        <div class="head"><b>Roadmap</b>
+          <div class="mode"><span class="on">Source</span><span>Live</span><span>Read</span></div>
+        </div>
+        <div class="pane">
+<pre class="src"><span class="m">#</span> <span class="h">Roadmap</span>
+
+Notes stay <span class="m">**</span><b>ordinary Markdown files</b><span class="m">**</span>. Sync is
+built in, and the app works offline. See
+<span class="m">[</span><span class="l">Sync design</span><span class="m">](Sync%20design.md)</span> for the merge rules.
+
+<span class="m">##</span> <span class="h">Next up</span>
+
+<span class="m">- [x]</span> Local vault and note lifecycle
+<span class="m">- [ ]</span> Markdown experience: source, reading,
+  live preview
+<span class="m">- [ ]</span> Design system and workspace
+
+<span class="m">**</span><b>Live Preview</b><span class="m">**</span> shows the markers only on the
+line you are <span class="m">_</span><i>editing</i><span class="m">_</span>
+
+<span class="m">&gt;</span> Rendering never rewrites the file.
+
+<span class="m">```</span>
+<span class="c">flutter test integration_test -d windows</span>
+<span class="m">```</span></pre>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <div class="label">Outline</div>
+        <div class="row on">Roadmap</div>
+        <div class="row d1">Next up</div>
+        <div class="row d1">Later</div>
+        <div class="label">Backlinks (M4)</div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Inbox</div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Sync design</div>
+      </aside>
+    </div>
+
+    <div class="status">
+      <span class="ok"><svg class="i"><use href="#check"/></svg>Saved</span>
+      <span>Changes saved locally</span>
+      <span class="r">184 words</span><span>Live Preview</span><span>UTF-8</span>
+    </div>
+
+    <div class="menu" role="menu" aria-label="Example context menu">
+      <div class="row">Open in new tab</div>
+      <div class="row">Open to the side<kbd>Ctrl \</kbd></div>
+      <hr>
+      <div class="row">Rename<kbd>F2</kbd></div>
+      <div class="row">Move to…</div>
+      <hr>
+      <div class="row del">Delete</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Android ===================== -->
+<div class="stage" id="android" hidden>
+  <p class="caption">Single-column navigation at touch density: vault browser, Reading, and editing with the toolbar above the keyboard.</p>
+  <div class="phones">
+
+    <div class="phone">
+      <div class="top"><span class="t">Personal</span><svg class="i"><use href="#search"/></svg><svg class="i"><use href="#more"/></svg></div>
+      <div class="list">
+        <div class="label">Projects / Plumo</div>
+        <div class="row"><svg class="i"><use href="#folder"/></svg>Garden<span class="n">3</span></div>
+        <div class="row on"><svg class="i"><use href="#note"/></svg>Roadmap<span class="n">2 min ago</span></div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Sync design<span class="n">Yesterday</span></div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Editor modes<span class="n">12 Nov</span></div>
+        <div class="label">Recent</div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Inbox</div>
+        <div class="row"><svg class="i"><use href="#note"/></svg>Someday</div>
+      </div>
+      <div class="bottom">
+        <button class="cta"><svg class="i"><use href="#plus"/></svg>New note</button>
+        <svg class="i"><use href="#folder"/></svg>
+        <span class="sp">Saved locally</span>
+      </div>
+    </div>
+
+    <div class="phone">
+      <div class="top"><svg class="i"><use href="#back"/></svg><span class="t">Roadmap</span><svg class="i" style="color:var(--accent)"><use href="#pen"/></svg><svg class="i"><use href="#more"/></svg></div>
+      <div class="pane">
+        <article class="doc">
+          <h1>Roadmap</h1>
+          <p>Notes stay <strong>ordinary Markdown files</strong>. Sync is built in, and the app works offline. See <a href="#">Sync design</a>.</p>
+          <h2>Next up</h2>
+          <ul class="task">
+            <li><span class="box done"></span><span class="struck">Local vault and note lifecycle</span></li>
+            <li><span class="box"></span>Markdown experience</li>
+            <li><span class="box"></span>Design system and workspace</li>
+          </ul>
+          <blockquote>Rendering never rewrites the file.</blockquote>
+        </article>
+      </div>
+    </div>
+
+    <div class="phone">
+      <div class="top"><svg class="i"><use href="#back"/></svg><span class="t">Roadmap</span><svg class="i" style="color:var(--accent)"><use href="#book"/></svg><svg class="i"><use href="#more"/></svg></div>
+      <div class="pane">
+        <article class="doc">
+          <h1>Roadmap</h1>
+          <p>Notes stay <strong>ordinary Markdown files</strong>. Sync is built in.</p>
+          <p class="line"><span class="mk">## </span><strong>Next up</strong><span class="caret"></span></p>
+          <ul class="task"><li><span class="box"></span>Markdown experience</li></ul>
+        </article>
+      </div>
+      <div class="kb"><b>H</b><b>B</b><b><i>I</i></b><svg class="i"><use href="#list"/></svg><svg class="i"><use href="#check"/></svg><svg class="i"><use href="#link"/></svg><svg class="i"><use href="#undo"/></svg></div>
+      <div class="keys">soft keyboard</div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  function wire(id, apply) {
+    var group = document.getElementById(id);
+    group.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      group.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      apply(b.dataset);
+    });
+  }
+  wire('theme', function (d) { document.documentElement.dataset.theme = d.t; });
+  wire('view', function (d) {
+    document.getElementById('win').hidden = d.v !== 'win';
+    document.getElementById('android').hidden = d.v !== 'android';
+  });
+</script>
+</body>
+</html>

@@ -46,6 +46,8 @@ Dependencies should point inward. Domain models and application rules must not d
 - `sync`: sync workspace, sync coordinator, revision/base tracking, merge engine, conflict state and recovery.
 - `accounts`: provider auth, token refresh/revocation, secure storage.
 - `settings`: theme, editor settings, per-vault preferences.
+- `workspace`: tabs, tab groups, splits, panel sizes, and their persisted layout (M3.5). Layout state is app metadata and lives outside every vault.
+- `design`: design tokens and themes shared by all features (M3.5). Feature widgets read tokens; they do not define colors, sizes, or radii.
 
 Do not create all feature directories and interfaces before there is code that needs them. Start with the smallest sensible structure and evolve it.
 
@@ -109,6 +111,8 @@ One `dart:io`-based adapter serves Windows and Android. Avoid designing a univer
 ### Markdown
 
 Separate source text from rendered output. Markdown parsing should produce a representation that can be traversed for headings, links, tags, and rendering. Wiki-link parsing/resolution should be an extension around the chosen Markdown parser rather than entangling file I/O with widgets.
+
+The parser is used through an adapter that returns an app-owned document model (blocks and inlines). Parser package types do not appear in widgets, view models, or the index, so the renderer, the link index, and the outline share one model and the parser stays replaceable. The three editor modes (Source, Reading, Live Preview) are views of one `NoteDocument`; a mode never owns a second copy of the text.
 
 ### Indexing
 

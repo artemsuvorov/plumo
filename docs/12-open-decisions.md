@@ -51,13 +51,38 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-06 — Markdown editor package vs custom source editor
 
-**Timing:** Markdown renderer/editor package selection is deferred until M3. Do not add a Markdown rendering dependency earlier.
+**Status: recommendation made (2026-11-15), awaiting the owner's approval. No dependency has been added.**
 
-**Question:** Use an existing Flutter editor package or build a thin source editor around Flutter text editing primitives?
+**Question:** For Reading mode, use an existing Flutter Markdown renderer, or the `markdown` parser with our own widgets? For editing, use an editor package or the framework's text field?
 
-**Trade-off:** an existing package may accelerate syntax highlighting, formatting, and preview, but may constrain selection, mobile keyboard, undo/redo, or source preservation.
+**Recommendation:** the `markdown` parser behind an adapter that produces an app-owned document model, rendered by our own widgets; the framework's text field for Source mode. The comparison is in "Markdown" in `docs/08-tech-stack.md`. Proposed dependencies: `markdown` and `url_launcher`.
 
-**Next action:** prototype editing a large Markdown file, selection, undo/redo, find, syntax highlighting, and preview update. Do not implement a rich-text block editor unless a concrete need emerges.
+**Trade-off:** a renderer package gives a preview within days but does not hand the parsed tree to the app, limits layout control, and is tied to the Material library that Flutter 3.50 deprecates. Our own widgets cost one to two weeks more and are ours to maintain.
+
+**Next action:** the M3.0 spike in `docs/09-milestones.md`: render the fixture set under `material_ui` on Windows and Android, measure a large note, then record the choice in an ADR. Do not implement a rich-text block editor.
+
+## D-14 — Live Preview engine
+
+**Status: open; decide after the M3.0 spike.**
+
+**Question:** How does the editor render formatting while the user types?
+
+**Options:**
+- 1. Styled source in the standard text field: a controller styles Markdown ranges and de-emphasizes markers. No new dependency; text styling only.
+- 2. Adopt `live_markdown_editor`: closest to the Obsidian behavior, including tables and checkboxes, but very young, with an unverified publisher, its own parser, and no author testing on Windows.
+- 3. Build our own editor widget: full control, months of work.
+
+**Provisional direction:** option 1 is the M3 baseline and doubles as Source mode styling. Evaluate option 2 in the spike. Option 3 is not M3 work.
+
+**What the spike must show for option 2:** no lost or reordered input with Android IME composition and a hardware keyboard on Windows; undo/redo; selection and clipboard; a 10,000-line note; byte-identical round trip for LF, CRLF, mixed endings, and a byte-order mark; an integration path with `NoteDocument` autosave; agreement with the Reading renderer on the fixture set.
+
+## D-15 — Fonts and icons
+
+**Status: open; proposal in `docs/17-visual-design-and-workspace.md`, to decide at the start of M3.5.**
+
+**Question:** Bundle fonts and an icon set, or use platform defaults?
+
+**Proposal:** bundle Inter (interface and documents) and JetBrains Mono (code), both under the SIL Open Font License, so Windows and Android look the same; use an outline icon set with a consistent stroke. Bundled font files add a few megabytes to each build. An icon package is a dependency and needs approval like any other.
 
 ## D-07 — Metadata convention
 

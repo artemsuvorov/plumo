@@ -33,6 +33,9 @@ It is intended primarily as context for AI coding agents (especially Claude Code
 | `docs/14-references.md` | Official documentation and package links checked while preparing this pack |
 | `docs/15-development-methodology.md` | Iterative delivery, pragmatic DDD, architecture paradigms, TDD policy, CI, AI workflow |
 | `docs/16-conflict-resolution.md` | Backend-independent conflict model, safe auto-merge tiers, append merging, recovery, tests |
+| `docs/17-visual-design-and-workspace.md` | Visual direction, design tokens, workspace model (tabs, splits, panels), M3.5 concept |
+| `docs/design/workspace-concept.html` | Static visual concept for M3.5; open in a browser |
+| `docs/refs/` | Reference screenshots for the visual direction |
 | `docs/decisions/` | Lightweight architecture decision records (ADRs) |
 
 ## Status conventions

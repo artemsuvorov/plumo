@@ -66,4 +66,22 @@ Start with Flutter's built-in testing tools. Treat `mocktail` and Patrol as opti
 - Flutter Smooth Markdown: https://pub.dev/packages/flutter_smooth_markdown
 - Drift (SQLite): https://pub.dev/packages/drift
 
+Checked on 2026-11-15 for the M3 comparison in `docs/08-tech-stack.md`:
+
+- `markdown` changelog: https://pub.dev/packages/markdown/changelog
+- `flutter_markdown_plus` changelog: https://pub.dev/packages/flutter_markdown_plus/changelog
+- Foresight Mobile on taking over `flutter_markdown`: https://foresightmobile.com/blog/flutter-markdown-plus-google-handover
+- `gpt_markdown`: https://pub.dev/packages/gpt_markdown
+- `markdown_widget`: https://pub.dev/packages/markdown_widget
+- `live_markdown_editor`: https://pub.dev/packages/live_markdown_editor
+- `url_launcher`: https://pub.dev/packages/url_launcher
+- `material_ui`: https://pub.dev/packages/material_ui
+- What's new in Flutter 3.50 (deprecation of `package:flutter/material.dart`): https://flutter.dev/blog/whats-new-in-flutter-3-50
+
+## Visual references
+
+- `docs/refs/obsidian.jpg`: workspace architecture (tabs, tab groups, splits).
+- `docs/refs/linear.jpg`: visual polish and compact controls.
+- `docs/refs/setapp.jpg`: Craft, document presentation and typography.
+
 Inspect actual editor capabilities independently from renderer capabilities. Rendering Markdown does not automatically provide a good source editor.

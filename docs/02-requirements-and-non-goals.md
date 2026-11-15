@@ -16,7 +16,10 @@
 | FR-03 | Create, read, update, rename, and delete notes | P0 | Notes are `.md` files. Confirm destructive operations where appropriate. |
 | FR-04 | Create and organize folders | P0 | Preserve ordinary directory hierarchy. |
 | FR-05 | Markdown source editing | P0 | Source text remains canonical. |
-| FR-06 | Markdown preview/rendering | P0 | Common Markdown; document unsupported extensions. |
+| FR-06 | Markdown preview/rendering (Reading mode) | P0 | Common Markdown; document unsupported extensions. Rendering never changes the file. |
+| FR-21 | Live Preview editing | P1 | Inline rendered formatting while editing; stores exactly what Source mode would. M3. |
+| FR-22 | Workspace: tabs, splits, resizable panels | P1 | Windows first; Android keeps single-column navigation. M3.5. |
+| FR-23 | Light and dark themes | P1 | One token-based design system for both platforms. M3.5. |
 | FR-07 | Save edits reliably | P0 | Debounced autosave plus explicit save state; avoid data loss on lifecycle changes. |
 | FR-08 | External links | P0 | HTTP(S) links open using the platform handler; validate URI schemes. |
 | FR-09 | Internal wiki links | P0 | Support `[[Note]]` and a documented resolution policy. |
