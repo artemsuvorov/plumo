@@ -263,4 +263,175 @@ void main() {
       expect(shownEntries(tester), <String>['Idea.md']);
     });
   });
+
+  group('rename', () {
+    Future<void> renameTo(WidgetTester tester, String name) async {
+      await tester.enterText(find.byType(TextField), name);
+      await tester.tap(find.widgetWithText(TextButton, 'Rename'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('renames a note, starting from its current title', (
+      tester,
+    ) async {
+      storage.addFile('Idea.md', 'idea');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Idea.md', 'Rename');
+      expect(find.text('Rename "Idea"'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Idea',
+      );
+      await renameTo(tester, 'Plan');
+
+      expect(shownEntries(tester), <String>['Plan.md']);
+      expect(storage.textOf('Plan.md'), 'idea');
+    });
+
+    testWidgets('renames a folder with its contents', (tester) async {
+      storage.addFile('Old/a.md', 'a');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Old', 'Rename');
+      await renameTo(tester, 'New');
+
+      expect(shownEntries(tester), <String>['New']);
+      expect(storage.textOf('New/a.md'), 'a');
+    });
+
+    testWidgets('a taken name is explained and nothing changes', (
+      tester,
+    ) async {
+      storage
+        ..addFile('Idea.md', 'idea')
+        ..addFile('Plan.md', 'plan');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Idea.md', 'Rename');
+      await renameTo(tester, 'plan');
+
+      expect(
+        find.text('"Plan.md" already exists in this folder.'),
+        findsOneWidget,
+      );
+      expect(shownEntries(tester), <String>['Idea.md', 'Plan.md']);
+      expect(storage.textOf('Plan.md'), 'plan');
+    });
+
+    testWidgets('cancelling keeps the name', (tester) async {
+      storage.addFile('Idea.md');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Idea.md', 'Rename');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(shownEntries(tester), <String>['Idea.md']);
+    });
+  });
+
+  group('move', () {
+    Finder inPicker(String text) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(text),
+    );
+
+    testWidgets('moves a note into a folder chosen in the picker', (
+      tester,
+    ) async {
+      storage
+        ..addFile('Idea.md', 'idea')
+        ..addFolder('Projects/Deep');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Idea.md', 'Move');
+      expect(find.text('Move "Idea" to'), findsOneWidget);
+      expect(inPicker('In: vault root'), findsOneWidget);
+
+      await tester.tap(inPicker('Projects'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPicker('Deep'));
+      await tester.pumpAndSettle();
+      expect(inPicker('In: Projects/Deep'), findsOneWidget);
+      expect(inPicker('No folders here'), findsOneWidget);
+
+      await tester.tap(find.text('Move here'));
+      await tester.pumpAndSettle();
+
+      expect(storage.textOf('Projects/Deep/Idea.md'), 'idea');
+      expect(shownEntries(tester), <String>['Projects']);
+    });
+
+    testWidgets('moves a note up out of a subfolder', (tester) async {
+      storage.addFile('Projects/Plumo.md', 'plumo');
+      await pumpBrowser(tester);
+      await tester.tap(find.text('Projects'));
+      await tester.pumpAndSettle();
+
+      await chooseAction(tester, 'Plumo.md', 'Move');
+      expect(inPicker('In: Projects'), findsOneWidget);
+      await tester.tap(inPicker('Up one level'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Move here'));
+      await tester.pumpAndSettle();
+
+      expect(storage.textOf('Plumo.md'), 'plumo');
+      expect(find.text('No notes or folders here yet'), findsOneWidget);
+    });
+
+    testWidgets('does not offer a folder as its own destination', (
+      tester,
+    ) async {
+      storage
+        ..addFolder('Projects')
+        ..addFolder('Archive');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Projects', 'Move');
+      expect(inPicker('Archive'), findsOneWidget);
+      expect(inPicker('Projects'), findsNothing);
+
+      await tester.tap(inPicker('Archive'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Move here'));
+      await tester.pumpAndSettle();
+
+      expect(storage.folders, contains(VaultPath.parse('Archive/Projects')));
+      expect(shownEntries(tester), <String>['Archive']);
+    });
+
+    testWidgets('a taken name in the destination is explained', (tester) async {
+      storage
+        ..addFile('Idea.md', 'mine')
+        ..addFile('Projects/Idea.md', 'other');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Idea.md', 'Move');
+      await tester.tap(inPicker('Projects'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Move here'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('"Idea.md" already exists in this folder.'),
+        findsOneWidget,
+      );
+      expect(storage.textOf('Idea.md'), 'mine');
+      expect(storage.textOf('Projects/Idea.md'), 'other');
+    });
+
+    testWidgets('cancelling moves nothing', (tester) async {
+      storage
+        ..addFile('Idea.md')
+        ..addFolder('Projects');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Idea.md', 'Move');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(shownEntries(tester), <String>['Projects', 'Idea.md']);
+    });
+  });
 }
