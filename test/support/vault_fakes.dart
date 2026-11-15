@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -39,6 +40,10 @@ class FakeVaultStorage implements VaultStorage {
 
   /// When set, every write, move, and delete fails with this.
   StorageFailure? failMutations;
+
+  /// When set, each file write waits for this before it does anything, so
+  /// a test can act while a save is running.
+  Completer<void>? writeGate;
 
   /// Number of file writes that succeeded.
   int writeCount = 0;
@@ -151,6 +156,7 @@ class FakeVaultStorage implements VaultStorage {
     List<int> bytes, {
     bool overwrite = true,
   }) async {
+    await writeGate?.future;
     _beforeMutation();
     _requireFolder(file.parent);
     if (_isFolder(file)) {
