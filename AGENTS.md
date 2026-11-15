@@ -23,6 +23,23 @@ Rules for you:
 6. Do not spend reasoning or output tokens on any of the above. It is a solved
    problem — work on the actual task.
 
+## Git workflow
+
+- `master` is the only long-lived branch. It must always build and pass CI.
+- Make every change on a short-lived feature branch cut from current
+  `master`, e.g. `m2-note-lifecycle` or `fix-registry-error-state`. One
+  milestone slice or one fix per branch; branches live days, not weeks.
+- Keep a branch current by rebasing it onto `master` (`git rebase master`).
+  Never merge `master` into a feature branch.
+- Integrate by fast-forward only:
+  `git switch master && git merge --ff-only <branch>`, then delete the
+  branch. If the fast-forward is refused, rebase the branch first.
+- No pull requests and no merge commits. `master` history stays linear.
+- Rewriting history (amend, rebase) is fine on a branch that has not been
+  pushed; never on `master` or on anything already pushed.
+- Agents create branches and commits when asked, but integrate into
+  `master` and push only when the owner asks.
+
 ## Committing
 
 Before `git commit`, always run `pre-commit run --all-files`.

@@ -174,9 +174,9 @@ Conflict resolution is a high-risk domain. Follow `docs/16-conflict-resolution.m
 
 Introduce CI in M0 or immediately after the Flutter skeleton is created.
 
-Minimum CI checks on each pull request/change set:
+Minimum CI checks on each push to `master` (and on feature branches when run manually):
 
-- `dart format --output=none --set-exit-if-changed .`
+- `dart format --output=none --set-exit-if-changed lib test integration_test`
 - `flutter analyze`
 - `flutter test`
 - Build the supported application targets as appropriate for the runner.
@@ -187,7 +187,7 @@ Recommended runner coverage as the project matures:
 - Linux runner: fast Dart/Flutter unit and widget tests where platform-independent.
 - Android emulator/device job: Android build and selected platform/integration tests; do not make every early UI iteration depend on slow emulator tests until the suite is stable.
 
-Keep `main` buildable. Work in small branches/changes. A solo developer does not need a heavyweight GitFlow process; short-lived feature branches or direct commits with disciplined small changes are sufficient.
+Keep `master` buildable. Use short-lived feature branches, rebase them onto `master`, and integrate by fast-forward only; no pull requests or merge commits. The exact rules are in "Git workflow" in `AGENTS.md`.
 
 ## 7. AI-assisted development workflow
 
