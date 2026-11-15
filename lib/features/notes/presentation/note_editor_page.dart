@@ -4,31 +4,87 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../markdown/application/markdown_parser.dart';
+import '../../markdown/domain/markdown_document.dart';
+import '../../markdown/presentation/external_links.dart';
+import '../../markdown/presentation/markdown_editing_controller.dart';
+import '../../markdown/presentation/markdown_view.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../application/note_document.dart';
 import '../application/note_service.dart';
 import '../domain/entry_name.dart';
 
-/// Edits one note as raw Markdown source, with autosave and a save
-/// indicator.
+/// How a note is shown. All three are views of the same open document and
+/// the same text; choosing one never changes the note.
+enum EditorMode {
+  /// The raw Markdown, every character plain to see.
+  source('Source'),
+
+  /// Editable text with formatting shown inline and syntax markers faded.
+  livePreview('Live Preview'),
+
+  /// The rendered note, read-only.
+  reading('Reading');
+
+  const EditorMode(this.label);
+
+  final String label;
+
+  bool get isEditing => this != EditorMode.reading;
+}
+
+/// Shows one note in Source, Live Preview, or Reading mode, with autosave
+/// and a save indicator.
+///
+/// The two editing modes are one text field with two looks; Reading draws
+/// the parsed text. Switching never touches the document, so unsaved text,
+/// autosave, and external-change notices behave the same in every mode.
 ///
 /// Autosave does the saving. In addition the note is flushed when the page
 /// is left, when the app is paused, hidden, or asked to exit, and on Ctrl+S;
 /// those flushes are best-effort.
 class NoteEditorPage extends StatefulWidget {
-  const NoteEditorPage({super.key, required this.notes, required this.path});
+  const NoteEditorPage({
+    super.key,
+    required this.notes,
+    required this.path,
+    this.parser = const MarkdownParser(),
+    this.initialMode = EditorMode.livePreview,
+  });
 
   final NoteService notes;
   final VaultPath path;
+
+  /// Parses the note for Reading mode.
+  final MarkdownParser parser;
+
+  /// The mode a note opens in.
+  final EditorMode initialMode;
 
   @override
   State<NoteEditorPage> createState() => _NoteEditorPageState();
 }
 
 class _NoteEditorPageState extends State<NoteEditorPage> {
-  final TextEditingController _controller = TextEditingController();
+  final MarkdownEditingController _controller = MarkdownEditingController();
+  final ScrollController _editorScroll = ScrollController();
+  final FocusNode _editorFocus = FocusNode();
+
+  /// Holds keyboard focus while reading, so that shortcuts keep working
+  /// when the text field does not have it.
+  final FocusNode _pageFocus = FocusNode(debugLabel: 'note page');
   late final AppLifecycleListener _lifecycle;
+
+  late EditorMode _mode = widget.initialMode;
+
+  /// The editing mode to return to from Reading.
+  late EditorMode _editingMode = widget.initialMode.isEditing
+      ? widget.initialMode
+      : EditorMode.livePreview;
+
+  /// How far the editor was scrolled when Reading was opened, 0 to 1.
+  double _readingStartFraction = 0;
 
   NoteDocument? _document;
   StreamSubscription<void>? _documentChanges;
@@ -49,8 +105,48 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
         return AppExitResponse.exit;
       },
     );
+    _controller.styling = _stylingOf(_editingMode);
+    _editorScroll.addListener(
+      () => _controller.scrolledTo(_scrollFraction(_editorScroll)),
+    );
     unawaited(_open());
   }
+
+  static MarkdownStyling _stylingOf(EditorMode mode) =>
+      mode == EditorMode.source
+      ? MarkdownStyling.source
+      : MarkdownStyling.livePreview;
+
+  static double _scrollFraction(ScrollController controller) {
+    if (!controller.hasClients) {
+      return 0;
+    }
+    final ScrollPosition position = controller.position;
+    return position.maxScrollExtent <= 0
+        ? 0
+        : (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
+  }
+
+  /// Changes how the note is shown. The text, its unsaved changes, the
+  /// selection, and the undo history are not touched.
+  void _setMode(EditorMode mode) {
+    if (mode == _mode) {
+      return;
+    }
+    setState(() {
+      if (mode.isEditing) {
+        _editingMode = mode;
+        _controller.styling = _stylingOf(mode);
+      } else {
+        _readingStartFraction = _scrollFraction(_editorScroll);
+        _pageFocus.requestFocus();
+      }
+      _mode = mode;
+    });
+  }
+
+  void _toggleReading() =>
+      _setMode(_mode.isEditing ? EditorMode.reading : _editingMode);
 
   @override
   void dispose() {
@@ -61,6 +157,9 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
       unawaited(widget.notes.close(document, discard: _discardOnClose));
     }
     _controller.dispose();
+    _editorScroll.dispose();
+    _editorFocus.dispose();
+    _pageFocus.dispose();
     super.dispose();
   }
 
@@ -162,6 +261,27 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     }
   }
 
+  Widget _editor(BuildContext context, NoteDocument document) {
+    final MarkdownStyle look = MarkdownStyle.fromTheme(Theme.of(context));
+    return TextField(
+      controller: _controller,
+      focusNode: _editorFocus,
+      scrollController: _editorScroll,
+      onChanged: document.edit,
+      autofocus: document.text.isEmpty && _mode.isEditing,
+      expands: true,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      textAlignVertical: TextAlignVertical.top,
+      style: _editingMode == EditorMode.source ? look.code : look.body,
+      decoration: const InputDecoration(
+        border: InputBorder.none,
+        contentPadding: EdgeInsets.all(16),
+        hintText: 'Start writing',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final NoteDocument? document = _document;
@@ -177,46 +297,181 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
         bindings: <ShortcutActivator, VoidCallback>{
           const SingleActivator(LogicalKeyboardKey.keyS, control: true):
               _flushBestEffort,
+          const SingleActivator(LogicalKeyboardKey.keyE, control: true):
+              _toggleReading,
         },
-        child: Scaffold(
-          appBar: AppBar(
-            title: Text(noteTitleOf(document?.path ?? widget.path)),
-            actions: <Widget>[
-              if (document != null) _SaveIndicator(state: document.state),
-            ],
-          ),
-          body: switch ((document, loadError)) {
-            (_, final String message?) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(message, textAlign: TextAlign.center),
-              ),
-            ),
-            (null, _) => const Center(child: CircularProgressIndicator()),
-            (final NoteDocument document, _) => Column(
-              children: <Widget>[
-                _Notice(document: document),
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    onChanged: document.edit,
-                    autofocus: document.text.isEmpty,
-                    expands: true,
-                    maxLines: null,
-                    keyboardType: TextInputType.multiline,
-                    textAlignVertical: TextAlignVertical.top,
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.all(16),
-                      hintText: 'Start writing',
+        child: Focus(
+          focusNode: _pageFocus,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(noteTitleOf(document?.path ?? widget.path)),
+              actions: <Widget>[
+                if (document != null) _SaveIndicator(state: document.state),
+                if (document != null) ...<Widget>[
+                  IconButton(
+                    onPressed: _toggleReading,
+                    tooltip: _mode.isEditing ? 'Read' : 'Edit',
+                    icon: Icon(
+                      _mode.isEditing
+                          ? Icons.menu_book_outlined
+                          : Icons.edit_outlined,
                     ),
                   ),
-                ),
+                  PopupMenuButton<EditorMode>(
+                    tooltip: 'View mode',
+                    onSelected: _setMode,
+                    itemBuilder: (BuildContext context) =>
+                        <PopupMenuEntry<EditorMode>>[
+                          for (final EditorMode mode in EditorMode.values)
+                            CheckedPopupMenuItem<EditorMode>(
+                              value: mode,
+                              checked: mode == _mode,
+                              child: Text(mode.label),
+                            ),
+                        ],
+                  ),
+                ],
               ],
             ),
-          },
+            body: switch ((document, loadError)) {
+              (_, final String message?) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(message, textAlign: TextAlign.center),
+                ),
+              ),
+              (null, _) => const Center(child: CircularProgressIndicator()),
+              (final NoteDocument document, _) => Column(
+                children: <Widget>[
+                  _Notice(document: document),
+                  Expanded(
+                    // The editor stays in the tree while reading, so that
+                    // its undo history, selection, and scroll position are
+                    // there on return.
+                    child: IndexedStack(
+                      index: _mode.isEditing ? 0 : 1,
+                      children: <Widget>[
+                        _editor(context, document),
+                        if (_mode.isEditing)
+                          const SizedBox.shrink()
+                        else
+                          _ReadingPane(
+                            text: _controller.text,
+                            parser: widget.parser,
+                            startFraction: _readingStartFraction,
+                            onOpenLink: (String destination) =>
+                                unawaited(followLink(context, destination)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            },
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Shows the note's text rendered. It keeps the last rendered document on
+/// screen while a newer text is being parsed.
+class _ReadingPane extends StatefulWidget {
+  const _ReadingPane({
+    required this.text,
+    required this.parser,
+    required this.startFraction,
+    required this.onOpenLink,
+  });
+
+  final String text;
+  final MarkdownParser parser;
+
+  /// Where to start, as a fraction of the scrollable height, so that the
+  /// reader lands near the part that was being edited.
+  final double startFraction;
+  final ValueChanged<String> onOpenLink;
+
+  @override
+  State<_ReadingPane> createState() => _ReadingPaneState();
+}
+
+class _ReadingPaneState extends State<_ReadingPane> {
+  final ScrollController _scroll = ScrollController();
+  MarkdownDocument? _document;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_parse(first: true));
+  }
+
+  @override
+  void didUpdateWidget(_ReadingPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text != oldWidget.text) {
+      unawaited(_parse(first: false));
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _parse({required bool first}) async {
+    final String text = widget.text;
+    MarkdownDocument? document;
+    try {
+      document = await widget.parser.parseNote(text);
+    } on Object {
+      // Reported below; the note itself is untouched and still editable.
+      document = null;
+    }
+    if (!mounted || text != widget.text) {
+      // A newer text is being parsed.
+      return;
+    }
+    setState(() {
+      _document = document ?? _document;
+      _failed = document == null;
+    });
+    if (first && document != null && widget.startFraction > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) {
+          _scroll.jumpTo(
+            widget.startFraction * _scroll.position.maxScrollExtent,
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final MarkdownDocument? document = _document;
+    if (_failed) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'This note could not be shown as formatted text. '
+            'Switch to Source to see it.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    if (document == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return MarkdownView(
+      document: document,
+      scrollController: _scroll,
+      onOpenLink: widget.onOpenLink,
     );
   }
 }
