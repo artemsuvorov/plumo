@@ -1,4 +1,4 @@
-package com.example.plumo
+package io.github.artemsuvorov.plumo
 
 import io.flutter.embedding.android.FlutterActivity
 

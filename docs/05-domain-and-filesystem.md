@@ -46,12 +46,13 @@ For a single vault stored directly in a repository:
 
 ```text
 MyVault/
-  .app/                 # optional app metadata; decide what should be committed
   Notes/
   Assets/
   Programming.md
   French.md
 ```
+
+The vault contains only user content. App metadata is stored outside the vault tree; see "Storage implementation requirements" in `docs/04-architecture.md`.
 
 For a sync workspace containing several vaults:
 

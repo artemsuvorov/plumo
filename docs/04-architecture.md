@@ -154,6 +154,13 @@ A local SQLite database is acceptable for:
 
 The database is not the canonical store for Markdown note bodies. It must be possible to delete/rebuild derived indexes without losing notes.
 
+## Storage implementation requirements
+
+These are requirements for the vault storage implementation (M1 onward), not optional guidance:
+
+1. **Per-vault serialized write queue.** Every mutation of a vault's files (editor autosave, create/rename/move/delete, link rewrites, sync apply, conflict resolution) goes through a single serialized write queue owned by that vault. No component writes vault files directly. A sync snapshot takes a barrier on the queue so that no write can interleave with it.
+2. **Application metadata lives outside the vault.** App-managed state (vault registry, access descriptors, indexes, sync base snapshots, conflict records, per-vault settings) is stored in app-owned storage keyed by the app-generated vault ID. The vault tree contains only user content (Markdown notes and assets); the app does not create a metadata directory inside it, so app state never appears in the synced files.
+
 ## Concurrency and responsiveness
 
 - Never block the UI isolate with long Git operations, directory walks, or large indexing jobs.

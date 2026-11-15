@@ -12,6 +12,8 @@ Estimates are rough solo-developer ranges, not promises. Assume part-time work a
 
 **Goal:** prove the toolchain and app shell on both targets.
 
+Scope: project identity, application shell, basic navigation, development tooling, testing infrastructure, CI, and Windows/Android build verification. No vault, storage, Markdown, or sync code, and no dependencies beyond what the shell needs.
+
 Deliverables:
 - Flutter project created and builds on Windows and Android.
 - Basic navigation and responsive shell.
@@ -30,6 +32,8 @@ Estimate: 2–5 days.
 ## M1 — Storage feasibility spike and vault skeleton
 
 **Goal:** settle how the app accesses a vault on both platforms before building too much on top.
+
+Prerequisite: Android vaults live exclusively in app-private storage (see D-01 in `docs/12-open-decisions.md`). The SAF-related deliverables below predate that decision and must be revised before M1 starts. The storage implementation must satisfy "Storage implementation requirements" in `docs/04-architecture.md`.
 
 Deliverables:
 - Minimal `VaultStorage`/file-access interface.

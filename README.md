@@ -31,7 +31,44 @@ See [`CLAUDE.md`](CLAUDE.md) and the [`docs/`](docs/) directory for the current 
 
 ## Getting started
 
-Setup instructions and development commands will be added when the application scaffold and required tooling are in place.
+Prerequisites:
+
+- Flutter 3.50.0 (stable) with Dart 3.14; CI pins the same version.
+- Windows builds: Visual Studio with the "Desktop development with C++" workload.
+- Android builds: Android SDK and JDK 17.
+- Python 3 and [`pre-commit`](https://pre-commit.com/) for the repository hooks.
+
+One-time setup after cloning:
+
+```
+git config core.autocrlf false
+pip install pre-commit
+pre-commit install
+flutter pub get
+```
+
+Quality checks (the same commands run in CI):
+
+```
+dart format --output=none --set-exit-if-changed .
+flutter analyze
+flutter test
+pre-commit run --all-files
+```
+
+Run and build:
+
+```
+flutter run -d windows
+flutter run -d <android-device-id>
+
+flutter build windows --debug
+flutter build windows --release
+flutter build apk --debug
+flutter build apk --release
+```
+
+Release APKs are currently signed with the debug key; a real signing configuration will be added before distribution.
 
 ## Development
 

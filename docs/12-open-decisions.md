@@ -4,6 +4,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-01 — Android vault storage mode
 
+**Status: decided by the owner (2026-11-15).** Android vaults live exclusively in app-private storage. Export/share functionality may be added later if needed; user-selected SAF directories are not a vault location. This decision is a critical prerequisite for M1: before M1 implementation starts, record it as an ADR and update the SAF-based text in `docs/05-domain-and-filesystem.md`, `docs/08-tech-stack.md`, `docs/09-milestones.md` (M1 deliverables), and `CLAUDE.md`. The original question and trade-off are kept below for context.
+
 **Question:** Should an Android vault live in app-private storage, a user-selected SAF directory, or support both?
 
 **Trade-off:** app-private storage is simpler and easier for a Git working tree, but less visible to other apps and may be removed on uninstall. SAF user-selected storage is more portable/user-controlled, but it is a document-provider API, not necessarily a normal local path.
@@ -47,6 +49,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-06 — Markdown editor package vs custom source editor
 
+**Timing:** Markdown renderer/editor package selection is deferred until M3. Do not add a Markdown rendering dependency earlier.
+
 **Question:** Use an existing Flutter editor package or build a thin source editor around Flutter text editing primitives?
 
 **Trade-off:** an existing package may accelerate syntax highlighting, formatting, and preview, but may constrain selection, mobile keyboard, undo/redo, or source preservation.
@@ -60,6 +64,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 **Provisional direction:** allow plain Markdown without metadata; support front matter if useful; preserve unknown fields. Decide title/tag precedence and date format.
 
 ## D-08 — Note identity and link rename semantics
+
+**Timing:** must be decided before M4 implementation starts.
 
 **Question:** Are notes identified by file path/title, embedded stable ID, or a hybrid?
 
