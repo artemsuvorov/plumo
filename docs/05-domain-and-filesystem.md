@@ -93,9 +93,30 @@ The `.git` directory belongs at the sync workspace root, not necessarily inside 
 
 - UTF-8 text.
 - `.md` extension.
-- LF or platform-normalized line endings; ensure round-tripping does not create noisy diffs.
 - Preserve unknown Markdown/front matter rather than rewriting content unnecessarily.
 - Avoid destructive normalization of whitespace, line endings, or unsupported extensions.
+
+### Encoding and line endings
+
+Plumo handles encoding and line endings transparently. There are no user-facing encoding or line-ending settings and no conversion feature (M2).
+
+- **New notes** are UTF-8 without a byte-order mark, with LF line endings, on both platforms.
+- **Existing notes keep their format where possible:**
+  - UTF-8 with or without a byte-order mark is accepted; a mark that was present is written back.
+  - A file whose line endings are all CRLF is edited with LF in memory and saved with CRLF again.
+  - A file with mixed or other line endings (LF and CRLF together, lone CR) is kept as it is: existing separators are not touched, and lines added in Plumo use LF.
+- **A note that was not edited is never written.** Opening, browsing, or closing a note does not change its bytes.
+- **Saving writes the text exactly as edited.** No trailing newline is added and no whitespace is trimmed.
+- **Unsupported content is never silently corrupted or replaced.** A file that is not valid UTF-8 (UTF-16, a legacy code page, binary data) is not opened for editing: the app shows an error and leaves the file untouched. It does not guess an encoding or substitute replacement characters.
+
+## Note and folder names
+
+- A note's file name is the title the user typed plus `.md`. Names are trimmed.
+- Names must be storable on both Windows and Android, so the same rules apply on every platform. In particular, names Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with or without an extension), the characters `< > : " / \ | ? *`, control characters, and names ending in a dot or space are rejected on Android too. Otherwise a vault created on Android could not be synchronized to Windows.
+- Names starting with a dot are rejected for entries created in the app, because the browser does not show such entries.
+- Two entries in one folder must not differ only in letter case. This is enforced on Android as well, where the filesystem would allow it.
+- A name collision is rejected with a message. The app never adds a numeric suffix and never replaces the existing entry.
+- Unicode normalization of names (NFC/NFD) is not handled yet.
 
 ### Metadata
 
@@ -157,6 +178,37 @@ Implications:
 - Raw paths still stay inside the storage adapter; domain and UI code use vault IDs and relative vault paths.
 - MVP limitations: uninstall, "Clear storage", factory reset, or device loss deletes Android vaults; other apps and file managers cannot see the files; M1 has no export.
 - Disabled backup is not a backup solution. Export/import or sync must exist before release.
+
+## Saving, open notes, and external changes
+
+### Autosave
+
+- Autosave is the primary way edits reach the disk: a note is saved shortly after the last edit, through the vault's write queue, with an atomic replace.
+- Only one save of a note runs at a time; edits made during a save are saved afterwards.
+- A failed save keeps the edited text in memory, shows a failed state with a retry action, and is retried on the next edit. Leaving the editor with unsaved changes that cannot be saved asks the user to stay or discard them.
+- **Lifecycle flushes are best-effort.** The app also saves immediately when the editor is left, when the app is paused, hidden, or asked to exit, and on the save shortcut. The platform may kill the process before such a save completes, so nothing may depend on them. At worst, the edits since the last completed autosave are lost; the file on disk is always a complete earlier version.
+
+### Open notes and lifecycle operations
+
+- **Rename or move** of a note or folder first saves every open note at or below that path. If any of them cannot be saved (save failed, or the file changed on disk), the rename or move is refused and nothing changes.
+- After a successful rename or move, every affected open note, including notes in subfolders of a moved folder, continues at its new path. The check, the move, and the retargeting are one exclusive step in the vault's write queue.
+- **Delete** closes every open note at or below the deleted path and drops their pending saves, so autosave cannot recreate a deleted file. If any of those notes has unsaved changes, the confirmation dialog says so before the user confirms.
+
+### External changes
+
+A note file can be changed by another program while it is open in Plumo (mainly on Windows). Detection is **best-effort**:
+
+- The open note remembers the exact bytes it last loaded or saved. Before every save, the file is read again and compared byte for byte; timestamps are not used. When the app is resumed, an open note is checked the same way.
+- If the file is unchanged, the save proceeds.
+- If the file changed and the note has no unsaved edits, the new content is loaded silently.
+- If the file changed (or was deleted) and the note has unsaved edits, nothing is written. Autosave for that note stops, the edits stay in memory, the user can keep typing, and the editor offers two actions:
+  - **Keep mine:** the editor's text is written over the file. The version on disk is discarded. If the file was deleted, it is created again.
+  - **Load from disk:** the editor's text is replaced by the file's content. The unsaved edits are discarded. If the file was deleted, the note is closed. If the file is no longer valid UTF-8, nothing is loaded and the choice stays open.
+- Known limits:
+  - The comparison and the write are exclusive only against Plumo's own writes. A program that writes the file between the comparison and the replace loses that change without notice. The window is a few milliseconds.
+  - A change made while the note is open but idle is noticed only at the next save or app resume, not immediately. There is no file watcher.
+  - Changes to notes that are not open are simply picked up when they are next read.
+  - Neither version is kept as a backup after the user chooses. Recoverable copies are part of the M8 recovery work.
 
 ## Data safety
 

@@ -66,6 +66,15 @@ Deliverables:
 - Create, rename, move, delete notes and folders.
 - Basic editor based on raw Markdown source.
 - Reliable autosave and save-state indicator.
+- Optional: two-pane layout (folder list beside the editor) on wide windows. May move to M3 if M2 runs long.
+
+Scope decisions (owner, 2026-11-15); the rules are in `docs/05-domain-and-filesystem.md`:
+- Encoding and line endings are handled transparently, with no settings ("Encoding and line endings").
+- Names follow one portable rule set on both platforms ("Note and folder names").
+- Autosave is the primary persistence mechanism; lifecycle flushes are best-effort ("Autosave").
+- Rename, move, and delete account for open notes ("Open notes and lifecycle operations").
+- External-change detection is best-effort, with Keep mine / Load from disk ("External changes").
+- The editor is a plain text field; the editor package decision stays with M3 (D-06).
 
 Acceptance:
 - Create and edit a note, close/reopen app, confirm content persists on both platforms.
