@@ -104,7 +104,7 @@ Run a common behavior suite against each supported adapter where feasible:
 - permission loss and access revalidation
 - external changes
 
-The Windows filesystem adapter should use temporary directories. The Android SAF adapter must additionally be exercised on Android because URI/document-provider semantics cannot be validated by a Windows fake.
+The filesystem adapter is tested with temporary directories on the host and must additionally run on Windows and Android (app-private storage), because platform filesystem semantics cannot be validated by a fake.
 
 #### SQLite/index integration
 - Schema creation and migration.
@@ -164,12 +164,12 @@ Core scenarios:
 8. Two devices append distinct lines to the same note -> sync -> confirm both additions survive in deterministic order.
 9. Two devices edit the same lines -> conflict UI -> preserve base/local/remote -> resolve.
 10. A second remote update arrives between fetch and push -> retry/reconcile without overwriting it.
-11. Revoke Android folder permission -> show an access-repair state; never present the vault as empty.
+11. Delete or move a registered vault folder (Windows) -> show an unavailable state; never present the vault as empty.
 12. Revoke GitHub authorization -> local app remains usable and sync requests reauthorization.
 
 Platform-specific checks:
 - Windows: directory picker, path behavior, file locking/rename behavior, app restart, packaged build.
-- Android: SAF picker, persisted URI permission after process death/restart, permission revocation, large files, process death, packaged release build.
+- Android: app-private vault persistence after process death/restart, backup disabled in the packaged manifest, large files, process death, packaged release build.
 - OAuth: verify the external-browser round trip and callback registration on each platform, not only callback parsing in a unit test.
 
 Use Flutter's `integration_test` package as the baseline. Evaluate Patrol only if native UI interaction (such as Android system picker/permission dialogs) becomes a significant testing obstacle; it is an optional tool, not an initial architectural dependency. Confirm current platform support and setup costs before adoption.

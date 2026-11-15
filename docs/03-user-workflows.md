@@ -20,16 +20,16 @@ The user must be able to start locally without signing in. Do not require a remo
 4. Application opens the empty vault with a clear “Create your first note” affordance.
 5. Sync setup is optional and can be deferred.
 
-For Android, the location workflow must use a supported storage mechanism. A user-selected shared folder via SAF and an app-private vault are different choices with different portability/visibility trade-offs; document and test the chosen behavior.
+Vaults are created under the app documents directory (`<documents>/Plumo/<name>/`; see ADR-007). On Android this is app-private storage and is the only vault location: the files are not visible to other apps and are deleted on uninstall until export/import or sync exists.
 
 ## 3. Open an existing vault
 
 1. User chooses “Open vault”.
 2. Windows: choose a directory using a native directory picker.
-3. Android: choose a directory using `ACTION_OPEN_DOCUMENT_TREE`/SAF or a tested package wrapper; persist the granted permission.
+3. Android: not applicable in the MVP. Vaults exist only in app-private storage; opening an outside folder would be a later import/export feature (ADR-007).
 4. Application validates that the chosen directory can be enumerated/read and, where relevant, written.
 5. Application registers the vault and opens it.
-6. If the permission is later revoked or the provider becomes unavailable, show a repair/reselect flow instead of treating the vault as empty.
+6. If the folder later disappears or becomes unreadable (moved, deleted, drive removed), show an unavailable/repair state instead of treating the vault as empty.
 
 ## 4. Everyday note workflow
 

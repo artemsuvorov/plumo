@@ -40,7 +40,7 @@ Flutter UI
       -> Repositories / ports
         -> Platform adapters and infrastructure
            - Windows filesystem adapter
-           - Android Storage Access Framework adapter
+           - Android app-private storage (same dart:io adapter, see ADR-007)
            - Markdown parser / renderer adapter
            - Local search index
            - Git synchronization adapter
@@ -51,7 +51,8 @@ The logical domain should not depend on Flutter widgets, `dart:io` concrete path
 
 ## Important architecture cautions
 
-- Android user-selected folders are usually accessed through the Storage Access Framework (SAF), which provides persisted URI permissions and document operations. They are **not guaranteed to be ordinary filesystem paths usable by `dart:io File`**. Keep a storage abstraction capable of handling streams/bytes/document identifiers, and prototype Android folder access early.
+- Android vaults live exclusively in app-private storage (`docs/decisions/ADR-007-app-storage-locations.md`). User-selected SAF folders are not a vault location. Vaults and Markdown files go under `getApplicationDocumentsDirectory()`; app-managed metadata (registry, indexes, caches, sync state) goes under `getApplicationSupportDirectory()` and never inside a vault. Android Auto Backup is disabled on purpose; it is not a backup solution, and export/import or sync must exist before release.
+- Even with real paths on both platforms, keep raw paths inside the storage adapter and composition root. Domain and UI code use vault IDs and relative vault paths.
 - On Windows, normal filesystem paths are appropriate. Do not force Windows into an unnecessarily awkward abstraction, but do not let raw paths leak throughout the domain/UI.
 - A Git implementation is not selected permanently. `git2dart` (libgit2 FFI) and `git_dart` (pure Dart) are candidates to evaluate with an early cross-platform spike. Validate Android/Windows release builds, authentication callbacks, TLS, repository compatibility, and licensing before adopting one.
 - GitHub OAuth for a native app is a public-client security problem. Never ship a client secret. Use an external user-agent and a current provider-supported secure flow (PKCE where supported); validate the exact callback/redirect design separately for Windows and Android.

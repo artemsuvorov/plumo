@@ -33,19 +33,24 @@ Estimate: 2–5 days.
 
 **Goal:** settle how the app accesses a vault on both platforms before building too much on top.
 
-Prerequisite: Android vaults live exclusively in app-private storage (see D-01 in `docs/12-open-decisions.md`). The SAF-related deliverables below predate that decision and must be revised before M1 starts. The storage implementation must satisfy "Storage implementation requirements" in `docs/04-architecture.md`.
+Storage decision: ADR-007 (Android vaults are app-private; vaults under `getApplicationDocumentsDirectory()`, app metadata under `getApplicationSupportDirectory()`; Android backup disabled). The storage implementation must satisfy "Storage implementation requirements" in `docs/04-architecture.md`.
 
 Deliverables:
-- Minimal `VaultStorage`/file-access interface.
-- Windows directory picker and read/write test.
-- Android SAF directory picker with persisted permission and read/write after app restart.
-- Test for creating, renaming, deleting, and enumerating Markdown files.
-- Decision note on app-private vs user-selected storage.
-- Short Git-on-Android compatibility spike if the selected library/storage combination can be tested cheaply.
+- Minimal `VaultStorage` interface over vault-relative paths, with one `dart:io` adapter for both platforms (atomic writes, traversal prevention).
+- Shared storage contract test suite run on the host, on Windows, and on Android.
+- Per-vault serialized write queue with a barrier.
+- Vault registry stored in the app support directory, outside every vault.
+- Windows: create a vault under Documents, or register an existing folder through a directory picker.
+- Android: create a vault in app-private storage.
+- Minimal UI: vault list, add vault, read-only browse of a vault's folders and Markdown files.
+- Android Auto Backup explicitly disabled.
+- ADR-007 recording the storage decision and MVP limitations.
+- Git-on-Android smoke test with `git2dart` in a release build: init, add, commit, status, close and reopen the repository. Remote operations are deferred to M5.
 
 Acceptance:
-- Same storage contract can operate against Windows and Android adapters.
-- Android permission survives process restart and failure is detectable if revoked.
+- The same storage contract passes on Windows and Android.
+- Registered vaults survive an app restart; a missing or unreadable vault root is reported as unavailable, never as empty.
+- The Git smoke test result on an Android release build is recorded.
 
 Estimate: 1–2 weeks. This is a risk-reduction milestone, not UI polish.
 
@@ -194,6 +199,6 @@ Estimate: 2–4 weeks initially, with ongoing polish afterward.
 
 ## Overall planning range
 
-A realistic first daily-usable release is likely a multi-month side project. Under 10–20 hours/week, plan roughly **4–7 months**, with a wider range if Android SAF/Git integration or OAuth requires substantial custom native work. With sustained full-time focus, a narrower MVP could plausibly take **8–14 weeks**, but production-quality sync/conflict behavior can extend this.
+A realistic first daily-usable release is likely a multi-month side project. Under 10–20 hours/week, plan roughly **4–7 months**, with a wider range if Android Git integration or OAuth requires substantial custom native work. With sustained full-time focus, a narrower MVP could plausibly take **8–14 weeks**, but production-quality sync/conflict behavior can extend this.
 
 AI coding assistance can reduce boilerplate and iteration time, but should not be treated as a reason to compress validation of filesystem, Git, authentication, and failure behavior. Revise the estimate after M1 and M5; those milestones resolve the largest uncertainties.

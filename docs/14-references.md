@@ -16,7 +16,10 @@ These links were checked while preparing the documentation pack (15 November 202
 - Android Storage Access Framework provider guide: https://developer.android.com/guide/topics/providers/document-provider
 - Dart/Flutter `saf` package: https://pub.dev/packages/saf
 
-Important: Android SAF gives document-provider/URI-based access and persisted permissions; do not assume an ordinary path-based `dart:io` model.
+Important: Android SAF gives document-provider/URI-based access and persisted permissions; it is not used for vaults in the MVP (ADR-007).
+
+- Android Auto Backup and data extraction rules: https://developer.android.com/identity/data/autobackup
+- `path_provider` package: https://pub.dev/packages/path_provider
 
 ## Git merge and conflict semantics
 

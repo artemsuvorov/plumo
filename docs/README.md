@@ -54,12 +54,4 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-004` — Real-time collaboration is out of scope.
 - `ADR-005` — Web is not an MVP target.
 - `ADR-006` — Backend-independent merge engine and safe conflict resolution.
-
-## Key architecture decisions
-
-- `ADR-001` — Flutter/Dart and cross-platform client.
-- `ADR-002` — Markdown files and local-first data ownership.
-- `ADR-003` — Git as the proposed first synchronization backend.
-- `ADR-004` — Real-time collaboration is out of scope.
-- `ADR-005` — Web is not an MVP target.
-- `ADR-006` — Backend-independent merge engine and safe conflict resolution.
+- `ADR-007` — App storage locations, Android app-private vaults, and backup policy.

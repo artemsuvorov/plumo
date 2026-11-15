@@ -4,7 +4,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-01 — Android vault storage mode
 
-**Status: decided by the owner (2026-11-15).** Android vaults live exclusively in app-private storage. Export/share functionality may be added later if needed; user-selected SAF directories are not a vault location. This decision is a critical prerequisite for M1: before M1 implementation starts, record it as an ADR and update the SAF-based text in `docs/05-domain-and-filesystem.md`, `docs/08-tech-stack.md`, `docs/09-milestones.md` (M1 deliverables), and `CLAUDE.md`. The original question and trade-off are kept below for context.
+**Status: decided by the owner (2026-11-15), recorded in `docs/decisions/ADR-007-app-storage-locations.md`.** Android vaults live exclusively in app-private storage. Export/share functionality may be added later if needed; user-selected SAF directories are not a vault location. Vaults go under `getApplicationDocumentsDirectory()`, app metadata under `getApplicationSupportDirectory()`, and Android Auto Backup is disabled. Export/import or sync must exist before release. The original question and trade-off are kept below for context.
 
 **Question:** Should an Android vault live in app-private storage, a user-selected SAF directory, or support both?
 

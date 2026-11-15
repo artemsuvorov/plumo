@@ -103,7 +103,7 @@ This is an illustrative structure, not a requirement to create empty folders up 
 
 Use ports-and-adapters (hexagonal architecture) for boundaries that are external, platform-specific, security-sensitive, or likely to be substituted:
 
-- Vault/file access: Windows filesystem and Android Storage Access Framework.
+- Vault/file access: local filesystem on Windows and Android app-private storage (ADR-007).
 - Git engine: selected Dart/FFI implementation.
 - Remote hosting: GitHub/GitLab APIs for repository provisioning and metadata.
 - Authentication and credential storage.
@@ -116,7 +116,7 @@ Do not create interfaces for every class. A boundary is justified when it protec
 
 Presentation depends on application-facing abstractions. Application workflows depend on domain concepts and ports. Infrastructure implements ports. Domain rules must not import Flutter widgets, GitHub DTOs, SQLite types, or Android document-provider types.
 
-Avoid leaking `dart:io File` and raw path assumptions into logic that must also run against Android SAF document URIs.
+Avoid leaking `dart:io File` and raw paths outside the storage adapter; domain and UI code use vault IDs and vault-relative paths.
 
 ## 3. Programming and state-management style
 

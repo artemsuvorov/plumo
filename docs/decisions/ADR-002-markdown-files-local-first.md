@@ -15,5 +15,5 @@ Store note bodies as ordinary UTF-8 Markdown files in a vault directory/tree. Th
 
 - Files remain portable and human-readable.
 - Git-based synchronization is viable.
-- Renames, external edits, path handling, file watching/reconciliation, and Android SAF semantics must be handled carefully.
+- Renames, external edits, path handling, and file watching/reconciliation must be handled carefully. Android storage location is decided in ADR-007.
 - Rich editor features must preserve source Markdown rather than converting notes into a proprietary document model.

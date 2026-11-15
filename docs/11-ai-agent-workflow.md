@@ -35,7 +35,7 @@ When proposing a design, consider:
 - Does this keep note bodies as ordinary files?
 - Does it work offline?
 - Does it accidentally couple UI to Git or GitHub?
-- Does it work with Android SAF, or does it assume raw paths?
+- Does it keep raw paths inside the storage adapter and app metadata outside vaults (ADR-007)?
 - Can it be tested without a real account/network?
 - Are indexes and metadata rebuildable?
 - What happens if the app closes halfway through the operation?

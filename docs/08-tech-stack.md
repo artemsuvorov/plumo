@@ -54,8 +54,9 @@ Key requirement: the app must preserve raw Markdown source. Wiki-link parsing an
 ## File access
 
 - Windows: `dart:io` and `path` are natural candidates, with a native directory picker package as needed.
-- Android: Storage Access Framework support is required for user-selected directories. Candidate package `saf` advertises persisted directory permissions, recursive listing, and file read/write operations. Evaluate it with real-device tests and verify whether the selected Git implementation can operate on its storage model.
-- `path_provider` is useful for app-owned directories, caches, and local metadata, but its Android “documents” location is app-private; it does not automatically provide access to arbitrary user folders.
+- Android: vaults live in app-private storage (ADR-007), so `dart:io` works there too. No SAF package is needed for the MVP.
+- `path_provider`: `getApplicationDocumentsDirectory()` is the root for vaults and Markdown files; `getApplicationSupportDirectory()` is the root for app-managed metadata, indexes, and caches.
+- Windows directory picker: `file_selector` (Flutter team package) for registering an existing folder.
 
 Do not design around raw `File(path)` as the only storage contract.
 

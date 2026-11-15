@@ -25,7 +25,7 @@ Repositories and domain-facing ports
         v
 Infrastructure adapters
   - Windows filesystem
-  - Android SAF/document provider
+  - Android app-private storage (same local filesystem adapter)
   - Markdown parser/renderer
   - Local index database
   - Git implementation
@@ -93,7 +93,7 @@ Concrete implementations for filesystem/document providers, SQLite, Git, GitHub 
 
 ### File access
 
-A vault should not expose raw `dart:io File` as the only storage API because Android SAF does not necessarily provide filesystem paths. Define a small capability-oriented interface sufficient for the app's operations, such as:
+Vault content is accessed through a small capability-oriented `VaultStorage` interface that takes vault-relative paths, not raw `dart:io File` objects. Both platforms currently use real filesystem paths (Android vaults are app-private, see ADR-007), but the interface keeps path validation, atomic writes, and traversal prevention in one place and gives tests a seam. It covers operations such as:
 
 - list children
 - read file bytes/stream
@@ -104,7 +104,7 @@ A vault should not expose raw `dart:io File` as the only storage API because And
 - stat/metadata
 - retain/revalidate access grant
 
-The Windows adapter may internally use ordinary paths and `dart:io`. The Android adapter may use SAF document IDs/URIs and platform channels/plugins. Avoid designing a universal filesystem API with hundreds of methods.
+One `dart:io`-based adapter serves Windows and Android. Avoid designing a universal filesystem API with hundreds of methods.
 
 ### Markdown
 
@@ -160,6 +160,7 @@ These are requirements for the vault storage implementation (M1 onward), not opt
 
 1. **Per-vault serialized write queue.** Every mutation of a vault's files (editor autosave, create/rename/move/delete, link rewrites, sync apply, conflict resolution) goes through a single serialized write queue owned by that vault. No component writes vault files directly. A sync snapshot takes a barrier on the queue so that no write can interleave with it.
 2. **Application metadata lives outside the vault.** App-managed state (vault registry, access descriptors, indexes, sync base snapshots, conflict records, per-vault settings) is stored in app-owned storage keyed by the app-generated vault ID. The vault tree contains only user content (Markdown notes and assets); the app does not create a metadata directory inside it, so app state never appears in the synced files.
+3. **Storage roots.** Vaults and Markdown files live under `getApplicationDocumentsDirectory()`; app-managed state lives under `getApplicationSupportDirectory()`. See ADR-007.
 
 ## Concurrency and responsiveness
 
