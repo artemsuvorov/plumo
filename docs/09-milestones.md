@@ -288,8 +288,8 @@ Estimate: 2–4 weeks initially, with ongoing polish afterward.
 - M10: image/attachment support and asset sync policy.
 - M11: graph visualization.
 - M12: Linux/macOS support.
-- M14: full Live Preview: an editor of our own that hides markers and renders checkboxes, tables, and code blocks while editing. Needs its own spike and estimate.
 - M13: alternative sync provider or custom backend; reuse the app-level merge engine when the backend can provide a common base.
+- M14: full Live Preview: an editor of our own that hides markers and renders checkboxes, tables, and code blocks while editing. Needs its own spike and estimate.
 
 ## Overall planning range
 
