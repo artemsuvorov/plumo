@@ -172,20 +172,23 @@ Conflict resolution is a high-risk domain. Follow `docs/16-conflict-resolution.m
 
 ## 6. Continuous integration and branch hygiene
 
-Introduce CI in M0 or immediately after the Flutter skeleton is created.
+### Which tests to run, and when
 
-Minimum CI checks on each push to `master` (and on feature branches when run manually):
+- **During implementation: targeted tests.** Run the tests for the code being changed (a test file or a feature directory, for example `flutter test test/features/notes`), plus the formatter and analyzer. Run an integration test only when the change touches what it covers. This keeps the feedback loop short.
+- **Before each commit:** formatter, analyzer, `flutter test`, and `pre-commit run --all-files`, as the commit policy in `AGENTS.md` requires. The unit and widget suite is fast enough to run whole.
+- **Before a milestone is declared complete: the complete test suite.** That is everything above plus the integration tests on every supported target: `flutter test integration_test -d windows` and `flutter test integration_test -d <android-device-id>`, and the release builds. A milestone is not complete while any of these has not been run; say so explicitly instead of assuming.
+- Record what was and was not validated in the milestone's validation status in `docs/09-milestones.md`. Validation on a physical arm64 Android device is recorded there as outstanding; an emulator run, locally or in CI, does not close it.
 
-- `dart format --output=none --set-exit-if-changed lib test integration_test`
-- `flutter analyze`
-- `flutter test`
-- Build the supported application targets as appropriate for the runner.
+### Continuous integration
 
-Recommended runner coverage as the project matures:
+CI runs the **complete automated suite on every push to `master`** (and on demand for a feature branch). The workflow is `.github/workflows/ci.yaml`:
 
-- Windows runner: Windows-specific storage adapter tests and Windows build.
-- Linux runner: fast Dart/Flutter unit and widget tests where platform-independent.
-- Android emulator/device job: Android build and selected platform/integration tests; do not make every early UI iteration depend on slow emulator tests until the suite is stable.
+- Quality job (Linux): `dart format --output=none --set-exit-if-changed lib test integration_test`, `flutter analyze`, `flutter test`, and the pre-commit hooks.
+- Windows job: the integration tests on Windows desktop, then the release build.
+- Android build job: the debug APK.
+- Android emulator job: the integration tests on an x86_64 emulator. It is a separate job because it is the slowest and the most likely to fail for infrastructure reasons.
+
+The platform jobs run only after the quality job passes. Because integration happens by fast-forward without pull requests, CI on `master` is a check after the fact: run the complete suite locally before integrating a milestone, and treat a red `master` as the first thing to fix.
 
 Keep `master` buildable. Use short-lived feature branches, rebase them onto `master`, and integrate by fast-forward only; no pull requests or merge commits. The exact rules are in "Git workflow" in `AGENTS.md`.
 

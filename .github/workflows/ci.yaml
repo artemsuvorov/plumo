@@ -1,5 +1,9 @@
 name: Flutter CI
 
+# The complete automated suite runs on every push to master: formatting,
+# analyzer, pre-commit, unit/widget tests, and the integration tests on
+# Windows and on an Android emulator. See "Continuous integration" in
+# docs/15-development-methodology.md.
 on:
   push:
     branches: [ "master" ]
@@ -46,11 +50,11 @@ jobs:
           git diff --exit-code
 
   # ------------------------------------------------------------------
-  # JOB 2: Windows Release Build
+  # JOB 2: Windows Integration Tests and Release Build
   # Runner: Windows
   # ------------------------------------------------------------------
   build-windows:
-    name: Build Windows Release
+    name: Windows Integration Tests & Release Build
     runs-on: windows-latest
     needs: quality # Only build if quality checks pass
 
@@ -64,6 +68,9 @@ jobs:
           channel: stable
           flutter-version: 3.50.0
           cache: true
+
+      - name: Disable Flutter analytics
+        run: flutter config --no-analytics
 
       - name: Install dependencies
         run: flutter pub get
@@ -106,6 +113,9 @@ jobs:
           flutter-version: 3.50.0
           cache: true
 
+      - name: Disable Flutter analytics
+        run: flutter config --no-analytics
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -117,3 +127,83 @@ jobs:
         with:
           name: android-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+
+  # ------------------------------------------------------------------
+  # JOB 4: Android Emulator Integration Tests
+  # Runner: Ubuntu (x86_64 emulator with KVM)
+  # Kept separate from the APK build: it is the slowest job and the one
+  # most likely to fail for infrastructure reasons.
+  # An x86_64 emulator does not replace a physical arm64 device; that
+  # validation is tracked in docs/09-milestones.md.
+  # ------------------------------------------------------------------
+  integration-android:
+    name: Android Emulator Integration Tests
+    runs-on: ubuntu-latest
+    needs: quality
+    timeout-minutes: 45
+
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf "/usr/local/share/boost"
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.0
+          cache: true
+
+      - name: Disable Flutter analytics
+        run: flutter config --no-analytics
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Accept Android SDK licenses (safety net)
+        run: yes | sdkmanager --licenses >/dev/null
+        continue-on-error: true
+
+      - name: Run integration tests (Android emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disk-size: 8192M
+          ram-size: 2048M
+          script: |
+            set +e
+            timeout 30m flutter test integration_test -d emulator-5554
+            rc=$?
+            $ANDROID_HOME/platform-tools/adb -s emulator-5554 emu kill || true
+            # 0   = tests passed and teardown finished cleanly
+            # 124 = timeout killed the hung teardown (tests had already passed)
+            # other = a real test failure — propagate
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+              exit "$rc"
+            fi

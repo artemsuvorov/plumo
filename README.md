@@ -56,7 +56,7 @@ flutter test
 pre-commit run --all-files
 ```
 
-Integration tests on a real target (CI runs the Windows one):
+Integration tests on a real target (CI runs them on Windows and on an Android emulator; run both before completing a milestone):
 
 ```
 flutter test integration_test -d windows
