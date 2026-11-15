@@ -115,6 +115,7 @@ Estimate: 2–3 weeks.
 Deliverables:
 - Evaluate `git2dart` and/or `git_dart`.
 - Local repository init/open, status, add/commit.
+- Resolve the git2dart status bug (untracked files missing from `Repository.status`; workaround `statusFile()`) and add its regression tests. Blocker for adopting git2dart; see `docs/spikes/M1-git2dart-android-smoke.md`.
 - Clone/fetch/push against private GitHub test repository.
 - HTTPS authentication callback integration test (may use temporary test credentials in a secure local environment, never commit them).
 - Non-fast-forward and merge-conflict experiments.
@@ -124,6 +125,7 @@ Deliverables:
 Acceptance:
 - A real note file can be committed, pushed, changed remotely, fetched, and integrated on both platforms.
 - Limitations and remaining work are documented.
+- Status reports untracked, modified, deleted, renamed, and staged changes correctly on both platforms (regression tests pass).
 
 Estimate: 1–3 weeks depending on library friction.
 

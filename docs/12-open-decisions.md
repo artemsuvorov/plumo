@@ -29,7 +29,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 **Candidates:** `git2dart` (libgit2 via FFI) and `git_dart` (pure Dart).
 
-**M1 result:** `git2dart` 0.5.6 passed a local init/add/commit/status/reopen smoke test in an Android release build on app-private storage; `Repository.status` omits untracked files. See `docs/spikes/M1-git2dart-android-smoke.md`.
+**M1 result:** `git2dart` 0.5.6 passed a local init/add/commit/status/reopen smoke test in an Android release build on app-private storage; `Repository.status` omits untracked files. **This is an M5 blocker**: git2dart cannot be adopted until status reports new files (workaround: `statusFile()`) and the regression tests pass. See "Status bug (M5 blocker)" in `docs/spikes/M1-git2dart-android-smoke.md`.
 
 **Next action:** perform the M5 proof of concept on Windows x64 and Android arm64. Record package version, license, release build size, Git interoperability, credential callback support, TLS behavior, merge/conflict APIs, performance, and maintenance health.
 

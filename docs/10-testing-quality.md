@@ -121,6 +121,7 @@ Use local bare repositories and multiple local clones to model multiple devices 
 - concurrent append at EOF from two branches, including deterministic result from either merge direction.
 - verify app-level safe-append policy is independent of Git's built-in `union` driver.
 - file add/rename/delete combinations.
+- working-tree status regression tests: untracked (including inside new folders), modified, deleted, renamed, staged, and clean. Every new note must be visible to sync (see the git2dart status bug in `docs/spikes/M1-git2dart-android-smoke.md`).
 - interrupted/failed operation recovery where testable.
 - repeated sync convergence and idempotency.
 - verify that note files are never silently discarded.
