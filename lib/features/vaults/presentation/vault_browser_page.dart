@@ -11,7 +11,7 @@ import 'vault_browser_view_model.dart';
 import 'vault_list_view_model.dart';
 
 /// One vault folder: its subfolders and Markdown notes, creating, renaming,
-/// and moving them, and opening a note in the editor.
+/// moving, and deleting them, and opening a note in the editor.
 class VaultBrowserPage extends StatefulWidget {
   const VaultBrowserPage({
     super.key,
@@ -127,6 +127,61 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     _report(await _viewModel.move(entry, destination));
   }
 
+  Future<void> _delete(VaultEntry entry) async {
+    final VaultActionResult<DeletionImpact> impact = await _viewModel
+        .deletionImpact(entry);
+    if (!mounted) {
+      return;
+    }
+    if (impact is! VaultActionDone<DeletionImpact>) {
+      _report(impact);
+      await _viewModel.load();
+      return;
+    }
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text('Delete "${_label(entry)}"?'),
+        content: Text(_deletionWarning(impact.value)),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    _report(await _viewModel.delete(entry));
+  }
+
+  static String _deletionWarning(DeletionImpact impact) {
+    final int items = impact.containedItems;
+    final int unsaved = impact.unsavedOpenNotes;
+    return <String>[
+      if (!impact.isFolder)
+        'This note will be permanently deleted.'
+      else if (items == 0)
+        'This empty folder will be permanently deleted.'
+      else
+        'This folder and everything in it ($items '
+            '${items == 1 ? 'item' : 'items'}, including files Plumo does '
+            'not show) will be permanently deleted.',
+      if (unsaved == 1)
+        'It includes an open note with unsaved changes, which will be lost.'
+      else if (unsaved > 1)
+        'It includes $unsaved open notes with unsaved changes, which will '
+            'be lost.',
+      'This cannot be undone.',
+    ].join(' ');
+  }
+
   /// A note is shown to the user by its title, a folder by its name.
   static String _label(VaultEntry entry) =>
       entry.isDirectory ? entry.path.name : noteTitleOf(entry.path);
@@ -202,6 +257,10 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                             PopupMenuItem<void>(
                               onTap: () => _move(entry),
                               child: const Text('Move'),
+                            ),
+                            PopupMenuItem<void>(
+                              onTap: () => _delete(entry),
+                              child: const Text('Delete'),
                             ),
                           ],
                     ),

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:plumo/features/notes/application/note_document.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/notes/presentation/note_editor_page.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
@@ -11,6 +12,7 @@ import '../../../support/vault_fakes.dart';
 
 void main() {
   late FakeVaultStorage storage;
+  late NoteService notes;
 
   setUp(() => storage = FakeVaultStorage());
 
@@ -19,7 +21,7 @@ void main() {
       MaterialApp(
         home: VaultBrowserPage(
           title: 'Personal',
-          notes: NoteService(SerializedVaultStorage(storage)),
+          notes: notes = NoteService(SerializedVaultStorage(storage)),
           directory: VaultPath.root,
         ),
       ),
@@ -30,6 +32,18 @@ void main() {
   Future<void> submitName(WidgetTester tester, String name) async {
     await tester.enterText(find.byType(TextField), name);
     await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+  }
+
+  /// Picks [action] from the menu of the entry named [name].
+  Future<void> chooseAction(
+    WidgetTester tester,
+    String name,
+    String action,
+  ) async {
+    await tester.tap(find.byTooltip('Actions for $name'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(action));
     await tester.pumpAndSettle();
   }
 
@@ -149,5 +163,104 @@ void main() {
 
     expect(find.textContaining('disk full'), findsOneWidget);
     expect(storage.files, isEmpty);
+  });
+
+  group('delete', () {
+    testWidgets('asks first and deletes a note only when confirmed', (
+      tester,
+    ) async {
+      storage
+        ..addFile('Idea.md', 'idea')
+        ..addFile('Plan.md', 'plan');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Idea.md', 'Delete');
+      expect(find.text('Delete "Idea"?'), findsOneWidget);
+      expect(
+        find.text(
+          'This note will be permanently deleted. This cannot be undone.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(storage.textOf('Idea.md'), 'idea');
+
+      await chooseAction(tester, 'Idea.md', 'Delete');
+      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(storage.textOf('Idea.md'), isNull);
+      expect(shownEntries(tester), <String>['Plan.md']);
+    });
+
+    testWidgets('says how much a folder contains, hidden files included', (
+      tester,
+    ) async {
+      storage
+        ..addFile('Projects/Plumo.md')
+        ..addFile('Projects/image.png')
+        ..addFile('Projects/Deep/Core.md');
+      await pumpBrowser(tester);
+
+      await chooseAction(tester, 'Projects', 'Delete');
+
+      expect(
+        find.text(
+          'This folder and everything in it (4 items, including files Plumo '
+          'does not show) will be permanently deleted. This cannot be undone.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(storage.files, isEmpty);
+      expect(storage.folders, isEmpty);
+      expect(find.text('No notes or folders here yet'), findsOneWidget);
+    });
+
+    testWidgets('warns about open notes with unsaved changes', (tester) async {
+      storage.addFile('Projects/Plumo.md', 'plumo');
+      await pumpBrowser(tester);
+      final NoteDocument open = await notes.open(
+        VaultPath.parse('Projects/Plumo.md'),
+      );
+      // Saves fail for now, so the edit is still unsaved when the dialog
+      // opens (menu animations outlast the autosave delay).
+      storage.failMutations = const StorageIoFailure(null, 'busy');
+      open.edit('plumo, unsaved');
+
+      await chooseAction(tester, 'Projects', 'Delete');
+      storage.failMutations = null;
+
+      expect(
+        find.textContaining(
+          'It includes an open note with unsaved changes, which will be lost.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(open.state, SaveState.gone);
+      await tester.pump(const Duration(seconds: 1));
+      expect(storage.files, isEmpty, reason: 'autosave must not recreate it');
+    });
+
+    testWidgets('a failed deletion is shown and the entry stays', (
+      tester,
+    ) async {
+      storage.addFile('Idea.md', 'idea');
+      await pumpBrowser(tester);
+      storage.failMutations = const StorageIoFailure(null, 'file in use');
+
+      await chooseAction(tester, 'Idea.md', 'Delete');
+      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('file in use'), findsOneWidget);
+      expect(shownEntries(tester), <String>['Idea.md']);
+    });
   });
 }

@@ -189,7 +189,7 @@ The following properties deserve explicit tests and should be treated as release
 8. Cancelling or interrupting a sync leaves the repository and working files recoverable.
 9. A credential failure does not prevent local reading or editing.
 10. External file changes are not silently overwritten by autosave or indexing.
-11. Destructive operations have clear confirmation/recovery behavior appropriate to their impact.
+11. Destructive operations have clear confirmation/recovery behavior appropriate to their impact. Until the M8 trash exists, deleting a note or folder is permanent: the confirmation must say so, state how much a folder contains (including files the browser does not show), and warn about open notes with unsaved changes.
 
 ## Test data and fixtures
 

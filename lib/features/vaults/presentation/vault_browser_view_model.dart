@@ -65,6 +65,24 @@ class VaultBrowserViewModel extends ChangeNotifier {
     VaultPath destination,
   ) => _act(() => notes.move(entry.path, destination));
 
+  /// What deleting [entry] would destroy, for the confirmation dialog.
+  /// Does not change this view model's state.
+  Future<VaultActionResult<DeletionImpact>> deletionImpact(
+    VaultEntry entry,
+  ) async {
+    try {
+      return VaultActionDone<DeletionImpact>(
+        await notes.deletionImpact(entry.path),
+      );
+    } on StorageFailure catch (failure) {
+      return VaultActionFailed<DeletionImpact>(failure.message);
+    }
+  }
+
+  /// Permanently deletes a note or folder shown in this folder.
+  Future<VaultActionResult<void>> delete(VaultEntry entry) =>
+      _act(() => notes.delete(entry.path));
+
   /// The visible folders directly inside [folder], for choosing a
   /// destination. Does not change this view model's state.
   Future<VaultActionResult<List<VaultPath>>> subfolders(

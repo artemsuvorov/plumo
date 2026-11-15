@@ -74,6 +74,7 @@ Scope decisions (owner, 2026-11-15); the rules are in `docs/05-domain-and-filesy
 - Autosave is the primary persistence mechanism; lifecycle flushes are best-effort ("Autosave").
 - Rename, move, and delete account for open notes ("Open notes and lifecycle operations").
 - External-change detection is best-effort, with Keep mine / Load from disk ("External changes").
+- Deleting a note or folder is permanent, after an explicit confirmation that states what will be destroyed. There is no trash in M2: an app-managed trash outside the vault needs copy-then-delete across drives for external Windows vaults. A recoverable trash is M8 work.
 - The editor is a plain text field; the editor package decision stays with M3 (D-06).
 
 Acceptance:
@@ -190,7 +191,7 @@ Deliverables:
 - Large vault performance review.
 - Keyboard/touch/accessibility polish.
 - Robust errors for permission loss, revoked auth, offline state, conflict, disk full.
-- Backups/recovery strategy for destructive operations and interrupted conflict resolution.
+- Backups/recovery strategy for destructive operations and interrupted conflict resolution, including a recoverable trash for deleted notes and folders (deletion is permanent until then).
 - Conservative concurrent-append auto-merge for the strict safe case described in `docs/16-conflict-resolution.md`.
 - Deterministic output regardless of which device initiates a merge.
 - Settings and theme polish.

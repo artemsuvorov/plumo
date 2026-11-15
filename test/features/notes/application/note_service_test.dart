@@ -402,4 +402,117 @@ void main() {
       expect(document.path, _p('Idea.md'));
     });
   });
+
+  group('delete', () {
+    setUp(() async {
+      await storage.createDirectory(_p('Projects'));
+      await storage.createDirectory(_p('Projects/Deep'));
+      await storage.writeText(_p('Idea.md'), 'idea');
+      await storage.writeText(_p('Projects/Plumo.md'), 'plumo');
+      await storage.writeText(_p('Projects/Deep/Core.md'), 'core');
+      await storage.writeText(_p('Projects/.hidden'), 'hidden');
+      await storage.writeText(_p('Projects/image.png'), 'png');
+    });
+
+    test('permanently deletes a note', () async {
+      await notes.delete(_p('Idea.md'));
+      expect(await names(), <String>['Projects']);
+      expect(File(p.join(root.path, 'Idea.md')).existsSync(), isFalse);
+    });
+
+    test('deletes a folder with everything in it', () async {
+      await notes.delete(_p('Projects'));
+      expect(await names(), <String>['Idea.md']);
+      expect(Directory(p.join(root.path, 'Projects')).existsSync(), isFalse);
+    });
+
+    test('a missing entry and the vault root are refused', () async {
+      await expectLater(
+        notes.delete(_p('Missing.md')),
+        throwsA(isA<EntryNotFound>()),
+      );
+      await expectLater(
+        notes.delete(VaultPath.root),
+        throwsA(isA<StorageFailure>()),
+      );
+      expect(await names(), <String>['Idea.md', 'Projects']);
+    });
+
+    test('the impact of deleting a note is just the note', () async {
+      final DeletionImpact impact = await notes.deletionImpact(_p('Idea.md'));
+      expect(impact.isFolder, isFalse);
+      expect(impact.containedItems, 0);
+      expect(impact.unsavedOpenNotes, 0);
+    });
+
+    test('the impact of a folder counts everything below it', () async {
+      final DeletionImpact impact = await notes.deletionImpact(_p('Projects'));
+      expect(impact.isFolder, isTrue);
+      // Plumo.md, Deep, Deep/Core.md, .hidden, image.png
+      expect(impact.containedItems, 5);
+    });
+
+    test('the impact counts open notes with unsaved changes', () async {
+      final NoteDocument edited = await notes.open(_p('Projects/Deep/Core.md'));
+      final NoteDocument untouched = await notes.open(_p('Projects/Plumo.md'));
+      final NoteDocument outside = await notes.open(_p('Idea.md'));
+      edited.edit('core, unsaved');
+      outside.edit('idea, unsaved');
+
+      expect((await notes.deletionImpact(_p('Projects'))).unsavedOpenNotes, 1);
+      expect(
+        (await notes.deletionImpact(_p('Projects/Deep/Core.md')))
+            .unsavedOpenNotes,
+        1,
+      );
+      expect(
+        (await notes.deletionImpact(_p('Projects/Plumo.md'))).unsavedOpenNotes,
+        0,
+      );
+
+      for (final NoteDocument d in <NoteDocument>[edited, untouched, outside]) {
+        await notes.close(d, discard: true);
+      }
+    });
+
+    test('an open note with unsaved edits is not recreated', () async {
+      final NoteDocument document = await notes.open(_p('Idea.md'));
+      document.edit('typed just before deleting');
+
+      await notes.delete(_p('Idea.md'));
+
+      expect(document.state, SaveState.gone);
+      expect(await document.flush(), isFalse);
+      await Future<void>.delayed(
+        NoteDocument.defaultSaveDelay + const Duration(milliseconds: 200),
+      );
+      expect(await storage.stat(_p('Idea.md')), isNull);
+    });
+
+    test('deleting a folder ends every open note below it', () async {
+      final NoteDocument top = await notes.open(_p('Projects/Plumo.md'));
+      final NoteDocument deep = await notes.open(_p('Projects/Deep/Core.md'));
+      final NoteDocument outside = await notes.open(_p('Idea.md'));
+      deep.edit('unsaved');
+
+      await notes.delete(_p('Projects'));
+
+      expect(top.state, SaveState.gone);
+      expect(deep.state, SaveState.gone);
+      expect(outside.state, SaveState.clean);
+      await notes.close(outside);
+    });
+
+    test('a note created again at a deleted path opens afresh', () async {
+      final NoteDocument old = await notes.open(_p('Idea.md'));
+      await notes.delete(_p('Idea.md'));
+
+      await notes.createNote(VaultPath.root, 'Idea');
+      final NoteDocument fresh = await notes.open(_p('Idea.md'));
+
+      expect(identical(fresh, old), isFalse);
+      expect(fresh.text, '');
+      await notes.close(fresh);
+    });
+  });
 }

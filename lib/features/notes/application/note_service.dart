@@ -15,6 +15,24 @@ final class NoteActionRejected implements Exception {
   String toString() => 'NoteActionRejected: $message';
 }
 
+/// What deleting a note or folder would destroy, for the confirmation.
+final class DeletionImpact {
+  const DeletionImpact({
+    required this.isFolder,
+    required this.containedItems,
+    required this.unsavedOpenNotes,
+  });
+
+  final bool isFolder;
+
+  /// Files and folders inside a folder, at any depth, including ones the
+  /// browser does not show. 0 for a note.
+  final int containedItems;
+
+  /// Open notes at or below the path whose latest edits are not on disk.
+  final int unsavedOpenNotes;
+}
+
 /// The lifecycle of notes and folders in one vault.
 ///
 /// There is one service per vault. Every operation that checks before it
@@ -62,6 +80,51 @@ class NoteService {
       throw const NoteActionRejected('A folder cannot be moved into itself.');
     }
     return _relocate(path, destinationFolder.child(path.name));
+  }
+
+  /// What [delete] of [path] would destroy. Ask this before confirming.
+  Future<DeletionImpact> deletionImpact(VaultPath path) async {
+    final VaultEntry? entry = path.isRoot ? null : await _storage.stat(path);
+    if (entry == null) {
+      throw EntryNotFound(path);
+    }
+    return DeletionImpact(
+      isFolder: entry.isDirectory,
+      containedItems: entry.isDirectory ? await _countBelow(path) : 0,
+      unsavedOpenNotes: _openWithin(path)
+          .where((NoteDocument d) => d.hasUnsavedChanges)
+          .length,
+    );
+  }
+
+  /// Permanently deletes the note or folder at [path], a folder with
+  /// everything in it. There is no trash (M2 decision; see
+  /// `docs/09-milestones.md`), so callers confirm with the user first.
+  ///
+  /// Open notes at or below [path] are ended and their unsaved edits and
+  /// pending saves dropped, so autosave cannot recreate a deleted file.
+  Future<void> delete(VaultPath path) async {
+    if (path.isRoot) {
+      throw EntryNotFound(path);
+    }
+    await _storage.barrier((VaultStorage inner) async {
+      await inner.delete(path, recursive: true);
+      for (final NoteDocument document in _openWithin(path)) {
+        document.markGone();
+        _open.remove(document);
+      }
+    });
+  }
+
+  Future<int> _countBelow(VaultPath folder) async {
+    int count = 0;
+    for (final VaultEntry entry in await _storage.list(folder)) {
+      count++;
+      if (entry.isDirectory) {
+        count += await _countBelow(entry.path);
+      }
+    }
+    return count;
   }
 
   Future<VaultPath> _relocate(VaultPath from, VaultPath to) async {
