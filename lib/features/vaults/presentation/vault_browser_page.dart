@@ -1,14 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../notes/application/note_service.dart';
+import '../../notes/presentation/note_editor_page.dart';
 import '../domain/vault_path.dart';
 import '../domain/vault_storage.dart';
 import 'name_dialog.dart';
 import 'vault_browser_view_model.dart';
 import 'vault_list_view_model.dart';
 
-/// One vault folder: its subfolders and Markdown notes, and creating new
-/// ones.
+/// One vault folder: its subfolders and Markdown notes, creating new ones,
+/// and opening a note in the editor.
 class VaultBrowserPage extends StatefulWidget {
   const VaultBrowserPage({
     super.key,
@@ -57,6 +58,16 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     await _viewModel.load();
   }
 
+  Future<void> _openNote(VaultPath note) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            NoteEditorPage(notes: widget.notes, path: note),
+      ),
+    );
+    await _viewModel.load();
+  }
+
   Future<void> _createNote() async {
     final String? title = await showNameDialog(
       context,
@@ -66,7 +77,13 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     if (title == null) {
       return;
     }
-    _report(await _viewModel.createNote(title));
+    final VaultActionResult<VaultPath> created = await _viewModel.createNote(
+      title,
+    );
+    _report(created);
+    if (created is VaultActionDone<VaultPath> && mounted) {
+      await _openNote(created.value);
+    }
   }
 
   Future<void> _createFolder() async {
@@ -138,7 +155,9 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                           : Icons.description_outlined,
                     ),
                     title: Text(entry.path.name),
-                    onTap: entry.isDirectory ? () => _openFolder(entry) : null,
+                    onTap: () => entry.isDirectory
+                        ? _openFolder(entry)
+                        : _openNote(entry.path),
                   );
                 },
               ),

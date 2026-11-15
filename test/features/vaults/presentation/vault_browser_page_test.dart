@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
+import 'package:plumo/features/notes/presentation/note_editor_page.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
@@ -45,8 +46,13 @@ void main() {
     await tester.pumpAndSettle();
     await submitName(tester, 'Welcome');
 
-    expect(shownEntries(tester), <String>['Welcome.md']);
+    // The new note opens in the editor straight away.
+    expect(find.byType(NoteEditorPage), findsOneWidget);
     expect(storage.textOf('Welcome.md'), '');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(shownEntries(tester), <String>['Welcome.md']);
   });
 
   testWidgets('New note creates a note in the shown folder', (tester) async {
@@ -56,6 +62,8 @@ void main() {
     await tester.tap(find.text('New note'));
     await tester.pumpAndSettle();
     await submitName(tester, 'Beta');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     expect(shownEntries(tester), <String>['Alpha.md', 'Beta.md']);
   });
@@ -78,6 +86,17 @@ void main() {
     await submitName(tester, 'Plumo');
 
     expect(storage.textOf('Projects/Plumo.md'), '');
+  });
+
+  testWidgets('tapping a note opens it in the editor', (tester) async {
+    storage.addFile('Alpha.md', 'alpha text');
+    await pumpBrowser(tester);
+
+    await tester.tap(find.text('Alpha.md'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NoteEditorPage), findsOneWidget);
+    expect(find.text('alpha text'), findsOneWidget);
   });
 
   testWidgets('a taken name is explained and nothing is replaced', (

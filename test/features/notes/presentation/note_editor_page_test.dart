@@ -1,0 +1,267 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plumo/features/notes/application/note_service.dart';
+import 'package:plumo/features/notes/presentation/note_editor_page.dart';
+import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
+import 'package:plumo/features/vaults/domain/vault_path.dart';
+import 'package:plumo/features/vaults/domain/vault_storage.dart';
+
+import '../../../support/vault_fakes.dart';
+
+/// Longer than the autosave delay, so a scheduled save has run.
+const Duration _afterAutosave = Duration(seconds: 1);
+
+void main() {
+  late FakeVaultStorage disk;
+
+  /// Shows a start page and opens `Idea.md` from it, so the editor can be
+  /// left with Back.
+  Future<void> openEditor(WidgetTester tester, {String content = ''}) async {
+    disk = FakeVaultStorage()..addFile('Idea.md', content);
+    final NoteService notes = NoteService(SerializedVaultStorage(disk));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (BuildContext context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => NoteEditorPage(
+                    notes: notes,
+                    path: VaultPath.parse('Idea.md'),
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> type(WidgetTester tester, String text) async {
+    await tester.enterText(find.byType(TextField), text);
+    await tester.pump();
+  }
+
+  String editorText(WidgetTester tester) =>
+      tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+  testWidgets('shows the note and writes nothing by opening it', (
+    tester,
+  ) async {
+    await openEditor(tester, content: '# Idea\n');
+
+    expect(find.text('Idea'), findsOneWidget, reason: 'title without .md');
+    expect(editorText(tester), '# Idea\n');
+    expect(find.text('Saved'), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(NoteEditorPage), findsNothing);
+    expect(disk.writeCount, 0);
+  });
+
+  testWidgets('typing is autosaved and the indicator follows', (tester) async {
+    await openEditor(tester);
+
+    await type(tester, 'Hello');
+    expect(find.text('Saving…'), findsOneWidget);
+    expect(disk.textOf('Idea.md'), '');
+
+    await tester.pump(_afterAutosave);
+    expect(find.text('Saved'), findsOneWidget);
+    expect(disk.textOf('Idea.md'), 'Hello');
+  });
+
+  testWidgets('leaving saves immediately', (tester) async {
+    await openEditor(tester);
+
+    await type(tester, 'Quick thought');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NoteEditorPage), findsNothing);
+    expect(disk.textOf('Idea.md'), 'Quick thought');
+  });
+
+  testWidgets('Ctrl+S saves immediately', (tester) async {
+    await openEditor(tester);
+
+    await type(tester, 'Now');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+
+    expect(disk.textOf('Idea.md'), 'Now');
+    expect(find.text('Saved'), findsOneWidget);
+  });
+
+  testWidgets('pausing the app saves immediately', (tester) async {
+    await openEditor(tester);
+
+    await type(tester, 'Before the call');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    expect(disk.textOf('Idea.md'), 'Before the call');
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+  });
+
+  testWidgets('a failed save is shown and can be retried', (tester) async {
+    await openEditor(tester);
+    disk.failMutations = const StorageIoFailure(null, 'disk full');
+
+    await type(tester, 'Precious');
+    await tester.pump(_afterAutosave);
+
+    expect(find.text('Save failed'), findsOneWidget);
+    expect(find.textContaining('disk full'), findsOneWidget);
+    expect(editorText(tester), 'Precious');
+
+    disk.failMutations = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(disk.textOf('Idea.md'), 'Precious');
+  });
+
+  testWidgets('leaving with an unsaveable note asks first', (tester) async {
+    await openEditor(tester, content: 'old');
+    disk.failMutations = const StorageIoFailure(null, 'disk full');
+    await type(tester, 'new');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Your changes are not saved'), findsOneWidget);
+
+    await tester.tap(find.text('Stay'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoteEditorPage), findsOneWidget);
+    expect(editorText(tester), 'new');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard changes'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoteEditorPage), findsNothing);
+
+    disk.failMutations = null;
+    await tester.pump(_afterAutosave);
+    expect(disk.textOf('Idea.md'), 'old', reason: 'discarded, not saved later');
+  });
+
+  group('a note changed outside the app', () {
+    Future<void> conflict(WidgetTester tester) async {
+      await openEditor(tester, content: 'old');
+      await type(tester, 'mine');
+      disk.addFile('Idea.md', 'theirs');
+      await tester.pump(_afterAutosave);
+    }
+
+    testWidgets('is not overwritten and offers both versions', (tester) async {
+      await conflict(tester);
+
+      expect(find.text('Not saved'), findsOneWidget);
+      expect(find.textContaining('changed outside Plumo'), findsOneWidget);
+      expect(disk.textOf('Idea.md'), 'theirs');
+      expect(editorText(tester), 'mine');
+    });
+
+    testWidgets('Keep mine writes the editor text', (tester) async {
+      await conflict(tester);
+
+      await tester.tap(find.text('Keep mine'));
+      await tester.pump();
+
+      expect(disk.textOf('Idea.md'), 'mine');
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Keep mine'), findsNothing);
+    });
+
+    testWidgets('Load from disk shows the file text', (tester) async {
+      await conflict(tester);
+
+      await tester.tap(find.text('Load from disk'));
+      await tester.pump();
+
+      expect(editorText(tester), 'theirs');
+      expect(find.text('Load from disk'), findsNothing);
+      expect(disk.writeCount, 0);
+    });
+
+    testWidgets('leaving while undecided asks first', (tester) async {
+      await conflict(tester);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Your changes are not saved'), findsOneWidget);
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+      expect(disk.textOf('Idea.md'), 'theirs');
+    });
+
+    testWidgets('a deleted note closes when its disk version is loaded', (
+      tester,
+    ) async {
+      await openEditor(tester, content: 'old');
+      await type(tester, 'mine');
+      disk.files.clear();
+      await tester.pump(_afterAutosave);
+      expect(find.textContaining('deleted outside Plumo'), findsOneWidget);
+
+      await tester.tap(find.text('Load from disk'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NoteEditorPage), findsNothing);
+      expect(disk.files, isEmpty);
+    });
+
+    testWidgets('is loaded on resume when nothing is unsaved', (tester) async {
+      await openEditor(tester, content: 'old');
+      disk.addFile('Idea.md', 'edited elsewhere');
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+
+      expect(editorText(tester), 'edited elsewhere');
+      expect(disk.writeCount, 0);
+    });
+  });
+
+  testWidgets('a file that is not UTF-8 text is refused with a message', (
+    tester,
+  ) async {
+    disk = FakeVaultStorage();
+    final Uint8List latin1 = Uint8List.fromList(<int>[0x63, 0x61, 0xE9]);
+    disk.files[VaultPath.parse('Idea.md')] = latin1;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NoteEditorPage(
+          notes: NoteService(SerializedVaultStorage(disk)),
+          path: VaultPath.parse('Idea.md'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('not valid UTF-8'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(disk.files[VaultPath.parse('Idea.md')], latin1);
+  });
+}
