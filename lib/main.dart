@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app/plumo_app.dart';
+import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/json_vault_registry.dart';
 import 'features/vaults/data/local_vault_locations.dart';
@@ -28,6 +29,7 @@ Future<void> main() async {
     PlumoApp(
       vaultService: vaultService,
       pickDirectory: Platform.isWindows ? getDirectoryPath : null,
+      openExternalLink: openInPlatformApp,
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '
