@@ -63,34 +63,6 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 **Next action:** the owner approves or rejects `markdown` and `url_launcher`; then the Markdown model slice. Do not implement a rich-text block editor.
 
-## D-14 — Live Preview engine
-
-**Status: recommendation made after the M3.0 spike (2026-11-16): option 1. Awaiting the owner's approval.** Results: `docs/spikes/M3-markdown-rendering-and-editing.md`.
-
-**Question:** How does the editor render formatting while the user types?
-
-**Options:**
-- 1. Styled source in the standard text field: a controller styles Markdown ranges and de-emphasizes markers. No new dependency; text styling only.
-- 2. Adopt `live_markdown_editor`: closest to the Obsidian behavior, including tables and checkboxes, but very young, with an unverified publisher, its own parser, and no author testing on Windows.
-- 3. Build our own editor widget: full control, months of work.
-
-**Spike outcome:**
-- Option 1 keeps the framework's input, selection, and key handling and never alters the text. Styling a whole large note is too slow (about 0.9 s per keystroke at 10,000 lines in profile mode); styling a window of lines around the caret is not (about 5 ms). Markers can be dimmed but not hidden, and blocks cannot render inside the field.
-- Option 2 is rejected for M3: it does not build for Windows as published, Home and End do nothing on either platform, the Windows process terminated in one check, and a 10,000-line note takes seconds to open. Its source preservation and composition handling were correct.
-- Option 3 is the only route to hidden markers and rendered blocks while editing. It is not M3 work and needs its own estimate.
-
-**Direction:** option 1, windowed. M3's Live Preview is inline styling with dimmed markers.
-
-**What the spike must show for option 2:** no lost or reordered input with Android IME composition and a hardware keyboard on Windows; undo/redo; selection and clipboard; a 10,000-line note; byte-identical round trip for LF, CRLF, mixed endings, and a byte-order mark; an integration path with `NoteDocument` autosave; agreement with the Reading renderer on the fixture set.
-
-## D-15 — Fonts and icons
-
-**Status: open; proposal in `docs/17-visual-design-and-workspace.md`, to decide at the start of M3.5.**
-
-**Question:** Bundle fonts and an icon set, or use platform defaults?
-
-**Proposal:** bundle Inter (interface and documents) and JetBrains Mono (code), both under the SIL Open Font License, so Windows and Android look the same; use an outline icon set with a consistent stroke. Bundled font files add a few megabytes to each build. An icon package is a dependency and needs approval like any other.
-
 ## D-07 — Metadata convention
 
 **Question:** YAML front matter, inline tags, or both?
@@ -138,6 +110,34 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 **Questions to settle with fixtures:** trailing newline behavior, LF/CRLF normalization, independently appended identical lines, timestamp skew, and whether commit time is acceptable as the first ordering heuristic.
 
 **Next action:** implement property/unit tests before the append rule. Compare outputs with the merge initiated from either side. Do not use Git's built-in `union` driver as the product policy because its documented line ordering may be random.
+
+## D-14 — Live Preview engine
+
+**Status: recommendation made after the M3.0 spike (2026-11-16): option 1. Awaiting the owner's approval.** Results: `docs/spikes/M3-markdown-rendering-and-editing.md`.
+
+**Question:** How does the editor render formatting while the user types?
+
+**Options:**
+- 1. Styled source in the standard text field: a controller styles Markdown ranges and de-emphasizes markers. No new dependency; text styling only.
+- 2. Adopt `live_markdown_editor`: closest to the Obsidian behavior, including tables and checkboxes, but very young, with an unverified publisher, its own parser, and no author testing on Windows.
+- 3. Build our own editor widget: full control, months of work.
+
+**Spike outcome:**
+- Option 1 keeps the framework's input, selection, and key handling and never alters the text. Styling a whole large note is too slow (about 0.9 s per keystroke at 10,000 lines in profile mode); styling a window of lines around the caret is not (about 5 ms). Markers can be dimmed but not hidden, and blocks cannot render inside the field.
+- Option 2 is rejected for M3: it does not build for Windows as published, Home and End do nothing on either platform, the Windows process terminated in one check, and a 10,000-line note takes seconds to open. Its source preservation and composition handling were correct.
+- Option 3 is the only route to hidden markers and rendered blocks while editing. It is not M3 work and needs its own estimate.
+
+**Direction:** option 1, windowed. M3's Live Preview is inline styling with dimmed markers.
+
+**What the spike must show for option 2:** no lost or reordered input with Android IME composition and a hardware keyboard on Windows; undo/redo; selection and clipboard; a 10,000-line note; byte-identical round trip for LF, CRLF, mixed endings, and a byte-order mark; an integration path with `NoteDocument` autosave; agreement with the Reading renderer on the fixture set.
+
+## D-15 — Fonts and icons
+
+**Status: open; proposal in `docs/17-visual-design-and-workspace.md`, to decide at the start of M3.5.**
+
+**Question:** Bundle fonts and an icon set, or use platform defaults?
+
+**Proposal:** bundle Inter (interface and documents) and JetBrains Mono (code), both under the SIL Open Font License, so Windows and Android look the same; use an outline icon set with a consistent stroke. Bundled font files add a few megabytes to each build. An icon package is a dependency and needs approval like any other.
 
 ## Decision process
 
