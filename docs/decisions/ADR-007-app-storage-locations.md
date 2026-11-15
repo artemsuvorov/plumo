@@ -19,7 +19,7 @@ The app also owns state that is not note content (vault registry, indexes, cache
 | User content: vaults and Markdown files | `getApplicationDocumentsDirectory()` | the user's Documents folder | app-private `app_flutter/` |
 | App-managed state: vault registry, indexes, caches, future sync/conflict metadata | `getApplicationSupportDirectory()` | `%APPDATA%\io.github.artemsuvorov\Plumo` | app-private `files/` |
 
-- New vaults are created as `<documents>/Plumo/<vault folder>/`. The folder name comes from the vault name given at creation and is validated as one safe path segment. It does not change if the vault's display name changes later.
+- New vaults are created as `<documents>/Plumo/<vault folder>/`. The folder name comes from the vault name given at creation and is validated as one safe path segment. It does not change if the vault's display name changes later. ID, folder name, display name, and collision rules are defined in "Vault identity and naming" in `docs/05-domain-and-filesystem.md`.
 - On Windows the user may also register an existing folder anywhere through a directory picker.
 - Android has no folder picker. User-selected SAF folders are not a vault location.
 - The app never creates files or folders inside a vault tree for its own use. All app-managed state is in the support directory, keyed by the app-generated vault ID.
