@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import '../../notes/application/note_service.dart';
 import '../domain/vault_path.dart';
 import '../domain/vault_storage.dart';
+import 'vault_list_view_model.dart';
 
 sealed class VaultBrowserState {
   const VaultBrowserState();
@@ -24,11 +26,11 @@ final class VaultBrowserFailed extends VaultBrowserState {
   final String message;
 }
 
-/// Read-only listing of one folder in a vault.
+/// Listing of one folder in a vault, and the actions on its entries.
 class VaultBrowserViewModel extends ChangeNotifier {
-  VaultBrowserViewModel(this.storage, this.directory);
+  VaultBrowserViewModel(this.notes, this.directory);
 
-  final VaultStorage storage;
+  final NoteService notes;
   final VaultPath directory;
 
   VaultBrowserState _state = const VaultBrowserLoading();
@@ -38,11 +40,34 @@ class VaultBrowserViewModel extends ChangeNotifier {
 
   Future<void> load() async {
     try {
-      final List<VaultEntry> entries = await storage.list(directory);
+      final List<VaultEntry> entries = await notes.storage.list(directory);
       _setState(VaultBrowserLoaded(visibleEntries(entries)));
     } on StorageFailure catch (failure) {
       _setState(VaultBrowserFailed(failure.message));
     }
+  }
+
+  /// Creates an empty note in this folder.
+  Future<VaultActionResult<VaultPath>> createNote(String title) =>
+      _act(() => notes.createNote(directory, title));
+
+  /// Creates an empty folder in this folder.
+  Future<VaultActionResult<VaultPath>> createFolder(String name) =>
+      _act(() => notes.createFolder(directory, name));
+
+  /// Runs [action], turns its failures into a message, and reloads the
+  /// listing either way so it shows what is really on disk.
+  Future<VaultActionResult<T>> _act<T>(Future<T> Function() action) async {
+    VaultActionResult<T> result;
+    try {
+      result = VaultActionDone<T>(await action());
+    } on NoteActionRejected catch (error) {
+      result = VaultActionFailed<T>(error.message);
+    } on StorageFailure catch (error) {
+      result = VaultActionFailed<T>(error.message);
+    }
+    await load();
+    return result;
   }
 
   /// The entries the browser shows: folders and `.md` files. Hidden entries

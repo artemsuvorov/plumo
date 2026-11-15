@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../notes/application/note_service.dart';
 import '../application/serialized_vault_storage.dart';
 import '../application/vault_service.dart';
 import '../domain/vault.dart';
@@ -48,6 +49,7 @@ class VaultListViewModel extends ChangeNotifier {
   VaultListViewModel(this._service);
 
   final VaultService _service;
+  final Expando<NoteService> _noteServices = Expando<NoteService>();
 
   VaultListState _state = const VaultListLoading();
   VaultListState get state => _state;
@@ -76,9 +78,15 @@ class VaultListViewModel extends ChangeNotifier {
   Future<VaultActionResult<void>> removeVault(VaultId id) =>
       _act(() => _service.removeVault(id));
 
-  /// Opens a vault for browsing. Does not change the list state.
-  Future<VaultActionResult<SerializedVaultStorage>> openVault(VaultId id) =>
-      _act(() => _service.openVault(id), reload: false);
+  /// Opens a vault for browsing and editing. Does not change the list
+  /// state. A vault always gets the same [NoteService], because the vault
+  /// service hands out one storage per vault.
+  Future<VaultActionResult<NoteService>> openVault(VaultId id) {
+    return _act(() async {
+      final SerializedVaultStorage storage = await _service.openVault(id);
+      return _noteServices[storage] ??= NoteService(storage);
+    }, reload: false);
+  }
 
   Future<VaultActionResult<T>> _act<T>(
     Future<T> Function() action, {

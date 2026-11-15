@@ -1,21 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../notes/application/note_service.dart';
 import '../domain/vault_path.dart';
 import '../domain/vault_storage.dart';
+import 'name_dialog.dart';
 import 'vault_browser_view_model.dart';
+import 'vault_list_view_model.dart';
 
-/// Read-only view of one vault folder: its subfolders and Markdown notes.
-/// Opening and editing notes arrives in M2.
+/// One vault folder: its subfolders and Markdown notes, and creating new
+/// ones.
 class VaultBrowserPage extends StatefulWidget {
   const VaultBrowserPage({
     super.key,
     required this.title,
-    required this.storage,
+    required this.notes,
     required this.directory,
   });
 
   final String title;
-  final VaultStorage storage;
+  final NoteService notes;
   final VaultPath directory;
 
   @override
@@ -24,7 +27,7 @@ class VaultBrowserPage extends StatefulWidget {
 
 class _VaultBrowserPageState extends State<VaultBrowserPage> {
   late final VaultBrowserViewModel _viewModel = VaultBrowserViewModel(
-    widget.storage,
+    widget.notes,
     widget.directory,
   );
 
@@ -40,35 +43,76 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     super.dispose();
   }
 
-  void _openFolder(VaultEntry folder) {
-    Navigator.of(context).push(
+  Future<void> _openFolder(VaultEntry folder) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => VaultBrowserPage(
           title: folder.path.name,
-          storage: widget.storage,
+          notes: widget.notes,
           directory: folder.path,
         ),
       ),
     );
+    // Entries may have changed while the subfolder was shown.
+    await _viewModel.load();
+  }
+
+  Future<void> _createNote() async {
+    final String? title = await showNameDialog(
+      context,
+      title: 'New note',
+      confirmLabel: 'Create',
+    );
+    if (title == null) {
+      return;
+    }
+    _report(await _viewModel.createNote(title));
+  }
+
+  Future<void> _createFolder() async {
+    final String? name = await showNameDialog(
+      context,
+      title: 'New folder',
+      confirmLabel: 'Create',
+    );
+    if (name == null) {
+      return;
+    }
+    _report(await _viewModel.createFolder(name));
+  }
+
+  void _report(VaultActionResult<Object?> result) {
+    if (result is VaultActionFailed<Object?> && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        actions: <Widget>[
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: _viewModel.load,
-            icon: const Icon(Icons.refresh),
+    return ListenableBuilder(
+      listenable: _viewModel,
+      builder: (BuildContext context, Widget? _) {
+        final VaultBrowserState state = _viewModel.state;
+        final bool loaded = state is VaultBrowserLoaded;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(widget.title),
+            actions: <Widget>[
+              if (loaded)
+                IconButton(
+                  tooltip: 'New folder',
+                  onPressed: _createFolder,
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                ),
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: _viewModel.load,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
           ),
-        ],
-      ),
-      body: ListenableBuilder(
-        listenable: _viewModel,
-        builder: (BuildContext context, Widget? _) {
-          return switch (_viewModel.state) {
+          body: switch (state) {
             VaultBrowserLoading() => const Center(
               child: CircularProgressIndicator(),
             ),
@@ -80,9 +124,10 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
             ),
             VaultBrowserLoaded(:final List<VaultEntry> entries)
                 when entries.isEmpty =>
-              const Center(child: Text('No notes or folders here yet')),
+              _EmptyFolder(onCreateNote: _createNote),
             VaultBrowserLoaded(:final List<VaultEntry> entries) =>
               ListView.builder(
+                padding: const EdgeInsets.only(bottom: 88),
                 itemCount: entries.length,
                 itemBuilder: (BuildContext context, int index) {
                   final VaultEntry entry = entries[index];
@@ -97,8 +142,41 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                   );
                 },
               ),
-          };
-        },
+          },
+          floatingActionButton: loaded
+              ? FloatingActionButton.extended(
+                  onPressed: _createNote,
+                  icon: const Icon(Icons.add),
+                  label: const Text('New note'),
+                )
+              : null,
+        );
+      },
+    );
+  }
+}
+
+class _EmptyFolder extends StatelessWidget {
+  const _EmptyFolder({required this.onCreateNote});
+
+  final VoidCallback onCreateNote;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text('No notes or folders here yet'),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: onCreateNote,
+              child: const Text('Create your first note'),
+            ),
+          ],
+        ),
       ),
     );
   }

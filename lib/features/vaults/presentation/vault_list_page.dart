@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../application/serialized_vault_storage.dart';
+import '../../notes/application/note_service.dart';
 import '../application/vault_service.dart';
 import '../domain/vault.dart';
 import '../domain/vault_path.dart';
@@ -148,23 +148,24 @@ class VaultListPage extends StatelessWidget {
       );
       return;
     }
-    final VaultActionResult<SerializedVaultStorage> result = await viewModel
-        .openVault(summary.vault.id);
+    final VaultActionResult<NoteService> result = await viewModel.openVault(
+      summary.vault.id,
+    );
     if (!context.mounted) {
       return;
     }
     switch (result) {
-      case VaultActionDone<SerializedVaultStorage>(:final value):
+      case VaultActionDone<NoteService>(:final NoteService value):
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (BuildContext context) => VaultBrowserPage(
               title: summary.vault.name,
-              storage: value,
+              notes: value,
               directory: VaultPath.root,
             ),
           ),
         );
-      case VaultActionFailed<SerializedVaultStorage>(:final String message):
+      case VaultActionFailed<NoteService>(:final String message):
         _showMessage(context, message);
     }
   }

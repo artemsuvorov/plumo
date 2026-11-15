@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
 import 'package:plumo/features/vaults/domain/vault_locations.dart';
@@ -24,22 +27,77 @@ class InMemoryVaultRegistry implements VaultRegistry {
   }
 }
 
-/// A vault folder held in memory: just enough for listing in widget tests.
+/// A vault folder held in memory, for widget tests where real file I/O
+/// cannot run. It follows the main rules of the real adapter (missing
+/// parents, existing targets, non-empty folders) but not filesystem details
+/// such as case-insensitivity or links; those are covered by the storage
+/// contract and by service tests on real folders.
 class FakeVaultStorage implements VaultStorage {
-  final List<VaultEntry> entries = <VaultEntry>[];
+  final Map<VaultPath, Uint8List> files = <VaultPath, Uint8List>{};
+  final Set<VaultPath> folders = <VaultPath>{};
   bool available = true;
 
-  void addFile(String path) => _add(path, VaultEntryKind.file);
-  void addFolder(String path) => _add(path, VaultEntryKind.directory);
+  /// When set, every write, move, and delete fails with this.
+  StorageFailure? failMutations;
 
-  void _add(String path, VaultEntryKind kind) {
-    entries.add(
-      VaultEntry(
-        path: VaultPath.parse(path),
-        kind: kind,
-        size: 0,
-        modified: DateTime(2026),
-      ),
+  /// Number of file writes that succeeded.
+  int writeCount = 0;
+
+  /// Adds a file and any missing parent folders.
+  void addFile(String path, [String text = '']) {
+    final VaultPath file = VaultPath.parse(path);
+    _addParents(file);
+    files[file] = Uint8List.fromList(utf8.encode(text));
+  }
+
+  /// Adds a folder and any missing parent folders.
+  void addFolder(String path) {
+    final VaultPath folder = VaultPath.parse(path);
+    _addParents(folder);
+    folders.add(folder);
+  }
+
+  /// The text of a file, or null when it does not exist.
+  String? textOf(String path) {
+    final Uint8List? bytes = files[VaultPath.parse(path)];
+    return bytes == null ? null : utf8.decode(bytes);
+  }
+
+  void _addParents(VaultPath path) {
+    for (VaultPath p = path.parent; !p.isRoot; p = p.parent) {
+      folders.add(p);
+    }
+  }
+
+  bool _isFolder(VaultPath path) => path.isRoot || folders.contains(path);
+
+  bool _exists(VaultPath path) => _isFolder(path) || files.containsKey(path);
+
+  void _requireFolder(VaultPath path) {
+    if (!_isFolder(path)) {
+      throw files.containsKey(path)
+          ? WrongEntryKind(path, VaultEntryKind.directory)
+          : EntryNotFound(path);
+    }
+  }
+
+  void _beforeMutation() {
+    if (!available) {
+      throw const VaultUnavailable();
+    }
+    final StorageFailure? failure = failMutations;
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  VaultEntry _entry(VaultPath path) {
+    final Uint8List? bytes = files[path];
+    return VaultEntry(
+      path: path,
+      kind: bytes == null ? VaultEntryKind.directory : VaultEntryKind.file,
+      size: bytes?.length ?? 0,
+      modified: DateTime(2026),
     );
   }
 
@@ -53,11 +111,122 @@ class FakeVaultStorage implements VaultStorage {
   @override
   Future<List<VaultEntry>> list(VaultPath directory) async {
     await checkAccess();
-    return entries.where((VaultEntry e) => e.path.parent == directory).toList();
+    _requireFolder(directory);
+    return <VaultEntry>[
+      for (final VaultPath path in <VaultPath>[...folders, ...files.keys])
+        if (path.parent == directory) _entry(path),
+    ];
   }
 
   @override
-  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Future<VaultEntry?> stat(VaultPath path) async {
+    await checkAccess();
+    return _exists(path) ? _entry(path) : null;
+  }
+
+  @override
+  Future<Uint8List> readBytes(VaultPath file) async {
+    await checkAccess();
+    final Uint8List? bytes = files[file];
+    if (bytes == null) {
+      throw _isFolder(file)
+          ? WrongEntryKind(file, VaultEntryKind.file)
+          : EntryNotFound(file);
+    }
+    return bytes;
+  }
+
+  @override
+  Future<String> readText(VaultPath file) async {
+    try {
+      return utf8.decode(await readBytes(file));
+    } on FormatException {
+      throw InvalidTextEncoding(file);
+    }
+  }
+
+  @override
+  Future<void> writeBytes(
+    VaultPath file,
+    List<int> bytes, {
+    bool overwrite = true,
+  }) async {
+    _beforeMutation();
+    _requireFolder(file.parent);
+    if (_isFolder(file)) {
+      throw WrongEntryKind(file, VaultEntryKind.file);
+    }
+    if (!overwrite && files.containsKey(file)) {
+      throw EntryAlreadyExists(file);
+    }
+    files[file] = Uint8List.fromList(bytes);
+    writeCount++;
+  }
+
+  @override
+  Future<void> writeText(VaultPath file, String text, {bool overwrite = true}) {
+    return writeBytes(file, utf8.encode(text), overwrite: overwrite);
+  }
+
+  @override
+  Future<void> createDirectory(VaultPath directory) async {
+    _beforeMutation();
+    _requireFolder(directory.parent);
+    if (_exists(directory)) {
+      throw EntryAlreadyExists(directory);
+    }
+    folders.add(directory);
+  }
+
+  @override
+  Future<void> move(VaultPath from, VaultPath to) async {
+    _beforeMutation();
+    if (!_exists(from) || from.isRoot) {
+      throw EntryNotFound(from);
+    }
+    _requireFolder(to.parent);
+    if (to.isWithin(from) && to != from) {
+      throw InvalidOperation(from, 'a folder cannot move into itself');
+    }
+    if (_exists(to) && to != from) {
+      throw EntryAlreadyExists(to);
+    }
+    VaultPath moved(VaultPath path) => VaultPath.parse(
+      <String>[
+        ...to.segments,
+        ...path.segments.sublist(from.segments.length),
+      ].join('/'),
+    );
+    final Map<VaultPath, Uint8List> movedFiles = <VaultPath, Uint8List>{
+      for (final MapEntry<VaultPath, Uint8List> file in files.entries)
+        if (file.key.isWithin(from)) moved(file.key): file.value,
+    };
+    final Set<VaultPath> movedFolders = <VaultPath>{
+      for (final VaultPath folder in folders)
+        if (folder.isWithin(from)) moved(folder),
+    };
+    files.removeWhere((VaultPath path, _) => path.isWithin(from));
+    folders.removeWhere((VaultPath path) => path.isWithin(from));
+    files.addAll(movedFiles);
+    folders.addAll(movedFolders);
+  }
+
+  @override
+  Future<void> delete(VaultPath path, {bool recursive = false}) async {
+    _beforeMutation();
+    if (!_exists(path) || path.isRoot) {
+      throw EntryNotFound(path);
+    }
+    final bool hasChildren = <VaultPath>[
+      ...folders,
+      ...files.keys,
+    ].any((VaultPath other) => other != path && other.isWithin(path));
+    if (hasChildren && !recursive) {
+      throw DirectoryNotEmpty(path);
+    }
+    files.removeWhere((VaultPath other, _) => other.isWithin(path));
+    folders.removeWhere((VaultPath other) => other.isWithin(path));
+  }
 }
 
 /// Locations backed by [FakeVaultStorage]s, keyed by folder name or path.
