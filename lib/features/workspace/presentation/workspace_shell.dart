@@ -536,28 +536,33 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             child: Semantics(
               button: true,
               selected: _showSettings,
-              child: InkWell(
-                onTap: () => unawaited(_openSettings()),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: PlumoDensity.of(context).statusBarHeight,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Space.m),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          PlumoIcons.settings,
-                          color: _showSettings ? colors.text : null,
-                        ),
-                        const SizedBox(width: Space.s),
-                        Text(
-                          'Settings',
-                          style: _showSettings
-                              ? TextStyle(color: colors.text)
-                              : null,
-                        ),
-                      ],
+              // A transparent Material above the strip's tone, so hover and
+              // press are drawn on top of it rather than underneath.
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: () => unawaited(_openSettings()),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: PlumoDensity.of(context).statusBarHeight,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            PlumoIcons.settings,
+                            color: _showSettings ? colors.text : null,
+                          ),
+                          const SizedBox(width: Space.s),
+                          Text(
+                            'Settings',
+                            style: _showSettings
+                                ? TextStyle(color: colors.text)
+                                : null,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -765,8 +770,10 @@ class _VaultSwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     final PlumoDensity density = PlumoDensity.of(context);
     final VaultSummary? current = this.current;
-    return SizedBox(
+    // Same side margins as the files row below, so the icons line up.
+    return Container(
       height: density.barHeight,
+      padding: const EdgeInsets.symmetric(horizontal: Space.xs),
       child: Row(
         children: <Widget>[
           Expanded(

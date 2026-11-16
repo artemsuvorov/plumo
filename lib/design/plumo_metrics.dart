@@ -96,11 +96,12 @@ final class PlumoDensity extends ThemeExtension<PlumoDensity> {
     required this.rowPadding,
   });
 
-  /// Windows: rows and buttons 28, tabs 32, icons 16.
+  /// Windows: rows, buttons, and tabs 32 (comfortable for a mouse),
+  /// icons 16.
   static const PlumoDensity compact = PlumoDensity._(
     isTouch: false,
-    rowHeight: 28,
-    controlHeight: 28,
+    rowHeight: 32,
+    controlHeight: 32,
     barHeight: 44,
     tabHeight: 32,
     statusBarHeight: 32,

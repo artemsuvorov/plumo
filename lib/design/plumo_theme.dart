@@ -164,6 +164,8 @@ ThemeData buildPlumoTheme(PlumoColors c, {required PlumoDensity density}) {
       toolbarHeight: density.barHeight,
       titleSpacing: touch ? Space.l : Space.m,
       titleTextStyle: title,
+      // Icons at the end of a bar keep a margin from the edge.
+      actionsPadding: const EdgeInsets.only(right: Space.xs),
       iconTheme: IconThemeData(color: c.text, size: density.iconSize + 4),
       actionsIconTheme: IconThemeData(
         color: c.textMuted,

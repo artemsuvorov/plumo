@@ -471,6 +471,18 @@ void main() {
       find.ancestor(of: find.text('Settings'), matching: find.byType(InkWell)),
     );
     expect(settings.height, greaterThanOrEqualTo(density.statusBarHeight));
+    // Hover ink needs a Material inside the strip; under the strip's own
+    // tone it would never show.
+    expect(
+      find.descendant(
+        of: find.byType(BarStrip),
+        matching: find.ancestor(
+          of: find.text('Settings'),
+          matching: find.byType(Material),
+        ),
+      ),
+      findsWidgets,
+    );
     expect(settings.width, greaterThan(200), reason: 'the whole strip');
 
     final Rect title = tester.getRect(

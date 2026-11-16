@@ -85,7 +85,7 @@ Changes from the first proposal, made when measuring: the light `warning` was da
 
 - **Spacing scale:** 2, 4, 8, 12, 16, 24, 32, 48. Nothing in between.
 - **Radii:** 4 (rows, chips, inline code), 6 (buttons, inputs, tabs), 8 (menus, code blocks), 12 (dialogs, palette, sheets). "Slightly rounded": nothing is a pill except toggles.
-- **Control heights:** desktop 28 (rows, buttons, tabs 32); touch 48 for rows and at least 44 for any target.
+- **Control heights:** desktop 32 for rows, buttons, menu rows, and tabs (28 in the first proposal; raised in the slice 3 review for mouse targets); touch 48 for rows and at least 44 for any target.
 - **Borders:** 1 px `border`. Focus ring: 2 px `accent` with a 1 px gap, always visible for keyboard focus.
 - **Elevation:** two levels only. Flat for everything in the layout; one soft shadow for floating surfaces.
 - **Motion:** 120 ms for hover and selection, 180 ms for panels and sheets, standard easing. No motion when the system asks for reduced motion.
