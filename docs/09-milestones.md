@@ -96,7 +96,7 @@ Estimate: 1–2 weeks.
 
 **Goal:** make notes pleasant to read and to write, in three modes over the same unchanged Markdown source.
 
-Status: **implemented (2026-11-16); awaiting the owner's acceptance.** Decisions are recorded in ADR-008; the spike results are in `docs/spikes/M3-markdown-rendering-and-editing.md`.
+Status: **accepted by the owner (2026-11-16).** Decisions are recorded in ADR-008; the spike results are in `docs/spikes/M3-markdown-rendering-and-editing.md`.
 
 Modes (definitions in "Editor modes" in `docs/07-ui-ux.md`):
 - **Source:** raw Markdown editing, with light syntax styling.
@@ -153,7 +153,17 @@ Estimate: 2–4 weeks after the spike, which removed the largest uncertainty by 
 
 **Goal:** give the app its own look and a workspace that uses the screen well, on top of working M3 features.
 
-Status: **planned; not started.** Scope, tokens, and the initial concept are in `docs/17-visual-design-and-workspace.md`; a static concept prototype is in `docs/design/workspace-concept.html`. The concept is a starting point for iteration, not a specification.
+Status: **in progress (plan approved 2026-11-16).** Scope, tokens, and the initial concept are in `docs/17-visual-design-and-workspace.md`; a static concept prototype is in `docs/design/workspace-concept.html`. The concept is a starting point for iteration, not a specification.
+
+Adjustments the owner made when approving the plan (2026-11-16):
+- **Branch:** all of M3.5 is built on one `m35-workspace` branch, with incremental commits per slice.
+- **Icons and fonts:** `material_ui` does not ship Material Symbols (verified in 1.11.0: only the classic `MaterialIcons` font with its outlined variants), so the existing outlined icons are used, all reached through one `PlumoIcons` class so the set can be swapped later without touching features. Inter and JetBrains Mono are bundled together with their licenses (D-15).
+- **Split view:** before choosing, prototype `multi_split_view` against a custom split widget. Compare nested horizontal and vertical splits, resizing, keyboard accessibility, persistence, and behavior on Windows and Android. The package is added only if the prototype favors it.
+- **Document lifecycle:** one shared `NoteDocument` per note, handed out as reference-counted leases; every pane has its own text controller. The last release flushes before disposal, and a failed save keeps the document (and its unsaved text) alive instead of disposing it.
+- **Layout persistence:** versioned JSON written atomically. A corrupt file or a newer version than the app understands falls back to a default layout without overwriting or losing the file silently.
+- **Review checkpoints:** a visual checkpoint for the owner after each of slices 1, 2, and 3. WCAG AA contrast and 200% text scaling are tested, not only checked by eye.
+- **Priority:** tabs, basic splits, resizing, and persistence come first. Advanced drag-and-drop and drag-to-split are optional.
+- **Android** stays adapted to touch and a phone screen; it does not get the desktop workspace.
 
 M3.5 is deliberately separate from M3: M3 changes what the editor can do, M3.5 changes how the whole app looks and how its panes are arranged. Neither blocks M4 technically; the owner chooses the order after M3.
 
@@ -162,16 +172,16 @@ Slices, in order:
 1. **Design tokens and themes.** Color roles, typography scale, spacing, radii, elevation, and icon set as one token layer over `material_ui` theming; light and dark themes; follow the system setting with a manual override. Existing screens are restyled with no behavior change.
 2. **Document typography.** Reading and Live Preview use the document type scale, a readable measure, and the code font. Markdown styles come from the tokens.
 3. **Responsive shell.** Windows: collapsible sidebar with vault switcher, folder tree, and note list; main area; status bar. Android: single-column navigation with system back, an editing toolbar reachable above the keyboard, and the edit/read switch.
-4. **Tabs.** Open notes as tabs on Windows; reorder, close, reopen; one document per note shared by all its tabs (the M2 rule that a path opens one document stays).
-5. **Splits and resizable panels.** Horizontal and vertical splits, tab groups, drag handles with keyboard-accessible resizing; source beside preview for one note; layout restored on restart.
-6. **Context menus, drag-and-drop, shortcuts.** Right-click and long-press menus for notes, folders, and tabs; drag a note to a folder or to a pane; a documented shortcut map and a command palette.
+4. **Tabs.** Open notes as tabs on Windows; reorder, close, reopen; one document per note shared by all its tabs through reference-counted leases (the M2 rule that a path opens one document stays).
+5. **Splits and resizable panels.** Horizontal and vertical splits, tab groups, drag handles with keyboard-accessible resizing; source beside preview for one note; layout restored on restart from versioned JSON. Starts with the split-view prototype comparison.
+6. **Context menus, shortcuts, and drag-and-drop.** Right-click and long-press menus for notes, folders, and tabs; a documented shortcut map and a command palette. Drag a note to a folder or a tab to a pane is optional.
 7. **Search panel shell.** The panel, its placement, and its keyboard flow. The search engine itself is M4; before M4 the panel filters note titles only.
 
 Deliverables:
 - A token-based design system with light and dark themes, documented in `docs/17-visual-design-and-workspace.md`.
 - The responsive shell, tabs, splits, and resizable panels on Windows.
 - Android navigation and editing UX suited to touch and the soft keyboard.
-- Context menus, drag-and-drop for notes and tabs, and the shortcut map.
+- Context menus and the shortcut map; drag-and-drop for notes and tabs if time allows.
 - Layout state persisted in app support storage, never in a vault.
 
 Acceptance:

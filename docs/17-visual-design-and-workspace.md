@@ -115,8 +115,9 @@ Outline icons with one stroke weight (1.5 px at 16 px), 16 px on desktop and 20â
 
 Rules that protect M2 behavior:
 - One `NoteDocument` per note path. Two tabs or panes on the same note share it, so edits appear in both and there is one autosave.
+- Panes hold the document through reference-counted leases. Each pane has its own text controller, so caret, selection, and scroll are per pane while the text is shared. Releasing the last lease flushes the document; if that save fails, the document stays open with its unsaved text and the failure is shown, it is not disposed.
 - Rename, move, and delete retarget or close every tab showing the affected notes, with the same unsaved-changes warnings as in M2.
-- Layout (splits, tabs, sizes, active tab) is persisted per vault in app support storage, never in the vault. A note that no longer exists is dropped from the restored layout without an error.
+- Layout (splits, tabs, sizes, active tab) is persisted per vault in app support storage, never in the vault, as versioned JSON written atomically. A note that no longer exists is dropped from the restored layout without an error. A corrupt file, or one written by a newer version of the app, is not overwritten silently: the app starts with a default layout and keeps the unreadable file aside.
 - Divider resizing and tab switching are available from the keyboard.
 
 Narrow windows (under about 720 px wide): the sidebar becomes an overlay and splits collapse to the active tab group.
