@@ -68,6 +68,87 @@ void main() {
     expect(disk.writeCount, 0);
   });
 
+  group('keyboard', () {
+    TextField field(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField));
+
+    Future<void> focusAt(WidgetTester tester, int offset) async {
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      field(tester).controller!.selection = TextSelection.collapsed(
+        offset: offset,
+      );
+      // Past the undo history's 500 ms throttle, as a person would be.
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    testWidgets('Tab indents in a code block and keeps focus in the editor', (
+      tester,
+    ) async {
+      const String code = '```\nif (x) {\nreturn;\n}\n```\n';
+      await openEditor(tester, content: code);
+      await focusAt(tester, code.indexOf('return'));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+
+      expect(editorText(tester), '```\nif (x) {\n    return;\n}\n```\n');
+      expect(field(tester).focusNode!.hasFocus, isTrue);
+      expect(
+        field(tester).controller!.selection,
+        TextSelection.collapsed(offset: code.indexOf('return') + 4),
+      );
+    });
+
+    testWidgets('Space after Tab presses no control', (tester) async {
+      // Before the fix, Tab moved focus to the next control and Space then
+      // activated it: here, the note title would open for renaming.
+      await openEditor(tester, content: 'text\n');
+      await focusAt(tester, 4);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Note title'), findsNothing);
+      expect(find.byTooltip('Read'), findsOne, reason: 'still editing');
+      expect(field(tester).focusNode!.hasFocus, isTrue);
+    });
+
+    testWidgets('Shift+Tab outdents every selected line', (tester) async {
+      await openEditor(tester, content: '\tone\n\ttwo\n');
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      field(tester).controller!.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 9,
+      );
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+
+      expect(editorText(tester), 'one\ntwo\n');
+      expect(field(tester).focusNode!.hasFocus, isTrue);
+    });
+
+    testWidgets('an indent is saved and can be undone', (tester) async {
+      await openEditor(tester, content: 'item\n');
+      await focusAt(tester, 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump(_afterAutosave);
+      await tester.pumpAndSettle();
+      expect(disk.textOf('Idea.md'), '    item\n');
+
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pump();
+      expect(editorText(tester), 'item\n');
+    });
+  });
+
   group('formatting toolbar', () {
     TextField field(WidgetTester tester) =>
         tester.widget<TextField>(find.byType(TextField));

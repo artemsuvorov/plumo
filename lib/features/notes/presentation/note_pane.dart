@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
+import '../../markdown/application/markdown_formatting.dart';
 import '../../markdown/application/markdown_parser.dart';
 import '../../markdown/domain/markdown_document.dart';
 import '../../markdown/presentation/external_links.dart';
@@ -366,7 +367,38 @@ class NotePaneState extends State<NotePane> {
     );
   }
 
+  /// Applies an edit made by a key or a button rather than by typing: to
+  /// the field (where the undo history records it) and to the note.
+  void _applyEdit(NoteDocument document, TextEditingValue value) {
+    _controller.value = value;
+    document.edit(value.text);
+  }
+
   Widget _field(NoteDocument document, MarkdownStyle look, double inset) {
+    // Tab indents instead of moving focus out of the editor. Before, Tab
+    // left the field, and a Space typed next pressed whatever control had
+    // taken focus (the title, a mode button) instead of typing a space,
+    // which showed most in indented code blocks.
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.tab): _IndentIntent(),
+        SingleActivator(LogicalKeyboardKey.tab, shift: true): _OutdentIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          _IndentIntent: CallbackAction<_IndentIntent>(
+            onInvoke: (_) => _applyEdit(document, indent(_controller.value)),
+          ),
+          _OutdentIntent: CallbackAction<_OutdentIntent>(
+            onInvoke: (_) => _applyEdit(document, outdent(_controller.value)),
+          ),
+        },
+        child: _textField(document, look, inset),
+      ),
+    );
+  }
+
+  Widget _textField(NoteDocument document, MarkdownStyle look, double inset) {
     return TextField(
       controller: _controller,
       undoController: _undo,
@@ -490,10 +522,8 @@ class NotePaneState extends State<NotePane> {
                         MarkdownToolbar(
                           controller: _controller,
                           undo: _undo,
-                          onEdit: (TextEditingValue value) {
-                            _controller.value = value;
-                            document.edit(value.text);
-                          },
+                          onEdit: (TextEditingValue value) =>
+                              _applyEdit(document, value),
                         ),
                     ],
                   ),
@@ -736,4 +766,12 @@ class _Notice extends StatelessWidget {
       _ => const SizedBox.shrink(),
     };
   }
+}
+
+class _IndentIntent extends Intent {
+  const _IndentIntent();
+}
+
+class _OutdentIntent extends Intent {
+  const _OutdentIntent();
 }

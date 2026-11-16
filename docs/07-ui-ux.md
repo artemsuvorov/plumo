@@ -68,6 +68,7 @@ Rules:
 - Both platforms have the same controls in M3: a Read/Edit button in the app bar, a view menu with the three modes, and Ctrl+E where there is a keyboard. Edit returns to the editing mode used last. Source beside Reading for the same note is done with a split panel (M3.5).
 - Android: the note screen is either the editing screen (Source or Live Preview) or the Reading screen, switched with the Read/Edit button.
 - Syntax that Reading or Live Preview does not support is shown as literal text.
+- In Source and Live Preview, Tab inserts four spaces at the caret or indents every selected line, and Shift+Tab removes one level (a tab or up to four spaces). Spaces, not tab characters: Flutter's text layout has no tab stops and draws a tab about one space wide. Tab never moves focus out of the editor. These edits, like the touch formatting buttons, are part of the normal undo history.
 
 Preserve the source exactly unless the user edits it. Rendering should not rewrite the note. Ensure text selection, cursor behavior, soft keyboard behavior, undo/redo, and large-note performance are tested.
 

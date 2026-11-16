@@ -99,4 +99,55 @@ void main() {
       expect(show(insertLink(v('see | now'))), 'see [|]() now');
     });
   });
+
+  group('indent', () {
+    test('inserts four spaces at the caret', () {
+      expect(show(indent(v('a|b'))), 'a    |b');
+    });
+
+    test('replaces a selection within one line', () {
+      expect(show(indent(v('a[bc]d'))), 'a    |d');
+    });
+
+    test('indents every selected line of a code block', () {
+      expect(
+        show(indent(v('```\n[one\n  two]\n```'))),
+        '```\n[    one\n      two]\n```',
+      );
+    });
+
+    test('a selection ending at a line start leaves that line alone', () {
+      expect(show(indent(v('[one\n]two'))), '[    one]\ntwo');
+    });
+
+    test('Shift+Tab undoes what Tab did', () {
+      expect(show(outdent(indent(v('|abc')))), '|abc');
+    });
+  });
+
+  group('outdent', () {
+    test('removes a tab before the caret line', () {
+      expect(show(outdent(v('\tab|c'))), 'ab|c');
+    });
+
+    test('removes up to four spaces', () {
+      expect(show(outdent(v('      x|'))), '  x|');
+      expect(show(outdent(v('  x|'))), 'x|');
+    });
+
+    test('keeps the caret on its line when it was in the indent', () {
+      expect(show(outdent(v('a\n\t|b'))), 'a\n|b');
+    });
+
+    test('outdents every selected line and leaves others alone', () {
+      expect(
+        show(outdent(v('[\tone\n    two\nthree]\n\tfour'))),
+        '[one\ntwo\nthree]\n\tfour',
+      );
+    });
+
+    test('a line without indent is unchanged', () {
+      expect(show(outdent(v('x|y'))), 'x|y');
+    });
+  });
 }
