@@ -421,6 +421,36 @@ void main() {
     expect(title.width, greaterThan(300), reason: 'the whole title area');
   }, variant: desktop);
 
+  testWidgets('shortcuts still work after the focused editor goes away', (
+    tester,
+  ) async {
+    (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    await tester.tap(editor());
+    await tester.pumpAndSettle();
+
+    // Settings replace the focused editor; Escape must still reach the
+    // workspace.
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Theme'), findsNothing);
+
+    // Closing the note: Ctrl+B still toggles the sidebar.
+    await tester.tap(editor());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close note'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('New note'), findsNothing);
+  }, variant: desktop);
+
   testWidgets('Settings opens in the main area and closes', (tester) async {
     await givenVault(tester, 'Work');
     await pumpWorkspace(tester);

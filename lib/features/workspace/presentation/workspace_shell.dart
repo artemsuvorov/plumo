@@ -49,6 +49,11 @@ class WorkspaceShell extends StatefulWidget {
 
 class _WorkspaceShellState extends State<WorkspaceShell> {
   final GlobalKey<ScaffoldState> _scaffold = GlobalKey<ScaffoldState>();
+
+  /// Holds keyboard focus when nothing inside does. When the main area
+  /// changes, the control that had focus (often the editor) goes away;
+  /// focus is taken back here so the shortcuts keep working.
+  final FocusNode _shellFocus = FocusNode(debugLabel: 'workspace');
   GlobalKey<NotePaneState> _pane = GlobalKey<NotePaneState>();
 
   VaultSummary? _vault;
@@ -74,6 +79,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   @override
   void dispose() {
+    _shellFocus.dispose();
     _vaults.removeListener(_onVaults);
     _tree?.dispose();
     super.dispose();
@@ -259,6 +265,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
     if (mounted) {
       setState(() => _openNote = null);
+      _shellFocus.requestFocus();
     }
   }
 
@@ -389,6 +396,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       return;
     }
     setState(() => _showSettings = true);
+    _shellFocus.requestFocus();
     if (_narrow) {
       _scaffold.currentState?.closeDrawer();
     }
@@ -417,6 +425,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       // Holds focus when nothing inside does, so the shortcuts work from
       // the start.
       child: Focus(
+        focusNode: _shellFocus,
         autofocus: true,
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
@@ -592,7 +601,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         notes: notes,
         path: note,
         leading: _sidebarButton(),
-        onGone: () => setState(() => _openNote = null),
+        onGone: () {
+          setState(() => _openNote = null);
+          _shellFocus.requestFocus();
+        },
         onCloseRequested: () => unawaited(_closeNote()),
         onPathChanged: (VaultPath path) {
           setState(() => _openNote = path);
