@@ -6,6 +6,7 @@ import '../../notes/presentation/note_editor_page.dart';
 import '../domain/vault_path.dart';
 import '../../notes/domain/entry_name.dart';
 import '../domain/vault_storage.dart';
+import 'deletion_dialog.dart';
 import 'folder_picker_dialog.dart';
 import 'vault_browser_view_model.dart';
 import 'vault_list_view_model.dart';
@@ -135,48 +136,15 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
       await _viewModel.load();
       return;
     }
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text('Delete "${_label(entry)}"?'),
-        content: Text(_deletionWarning(impact.value)),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final bool confirmed = await confirmDeletion(
+      context,
+      label: _label(entry),
+      impact: impact.value,
     );
-    if (confirmed != true) {
+    if (!confirmed) {
       return;
     }
     _report(await _viewModel.delete(entry));
-  }
-
-  static String _deletionWarning(DeletionImpact impact) {
-    final int items = impact.containedItems;
-    final int unsaved = impact.unsavedOpenNotes;
-    return <String>[
-      if (!impact.isFolder)
-        'This note will be permanently deleted.'
-      else if (items == 0)
-        'This empty folder will be permanently deleted.'
-      else
-        'This folder and everything in it ($items '
-            '${items == 1 ? 'item' : 'items'}, including files Plumo does '
-            'not show) will be permanently deleted.',
-      if (unsaved == 1)
-        'It includes an open note with unsaved changes, which will be lost.'
-      else if (unsaved > 1)
-        'It includes $unsaved open notes with unsaved changes, which will '
-            'be lost.',
-      'This cannot be undone.',
-    ].join(' ');
   }
 
   /// A note is shown to the user by its title, a folder by its name.

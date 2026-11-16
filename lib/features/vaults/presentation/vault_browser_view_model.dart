@@ -115,8 +115,8 @@ class VaultBrowserViewModel extends ChangeNotifier {
   }
 
   /// The entries the browser shows: folders and `.md` files. Hidden entries
-  /// (starting with `.`) are left out.
-  @visibleForTesting
+  /// (starting with `.`) are left out. The workspace tree uses the same
+  /// rule.
   static List<VaultEntry> visibleEntries(List<VaultEntry> entries) {
     final List<VaultEntry> visible = entries
         .where(

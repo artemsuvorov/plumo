@@ -4,6 +4,9 @@ import 'plumo_colors.dart';
 import 'plumo_metrics.dart';
 import 'plumo_typography.dart';
 
+/// Width of a floating message on desktop.
+const double _snackBarWidth = 480;
+
 /// Builds the app theme from the tokens.
 ///
 /// The tokens are attached as theme extensions for our own widgets, and the
@@ -222,7 +225,12 @@ ThemeData buildPlumoTheme(PlumoColors c, {required PlumoDensity density}) {
       ),
       waitDuration: const Duration(milliseconds: 500),
     ),
+    // Floating, so a message never covers controls along the bottom edge
+    // such as the sidebar's Settings; narrow on desktop.
     snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      width: touch ? null : _snackBarWidth,
+      shape: const RoundedRectangleBorder(borderRadius: Radii.controlRadius),
       backgroundColor: c.text,
       contentTextStyle: body.copyWith(color: c.canvas),
       actionTextColor: c.canvas,

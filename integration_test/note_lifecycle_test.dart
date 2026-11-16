@@ -65,13 +65,13 @@ void main() {
     await app.start();
     await app.createVault('Work');
 
-    await app.createFolder('Projects');
     await app.createNote('Draft');
     await tester.enterText(app.editorField(), 'draft text');
     await app.leaveNote('Draft.md');
+    await app.createFolder('Projects');
 
     await app.renameEntry('Draft.md', 'Plan');
-    await app.pumpUntilFound(find.text('Plan.md'));
+    await app.pumpUntilFound(app.entry('Plan.md'));
     expect(app.noteFile('Work/Draft.md').existsSync(), isFalse);
 
     await app.chooseAction('Plan.md', 'Move');
@@ -86,12 +86,17 @@ void main() {
       app.noteFile('Work/Projects/Plan.md').readAsStringSync(),
       'draft text',
     );
-    expect(find.text('Plan.md'), findsNothing);
+    if (app.workspace) {
+      // The tree reveals the note in its new folder.
+      await app.pumpUntilFound(app.entry('Plan.md'));
+    } else {
+      await app.pumpUntilGone(app.entry('Plan.md'));
+    }
 
     await app.chooseAction('Projects', 'Delete');
     await app.pumpUntilFound(find.textContaining('1 item'));
     await app.tapWhenShown(find.widgetWithText(TextButton, 'Delete'));
-    await app.pumpUntilFound(find.text('No notes or folders here yet'));
+    await app.pumpUntilFound(app.emptyFolder());
     expect(
       Directory(p.join(documents.path, 'Plumo', 'Work', 'Projects'))
           .existsSync(),

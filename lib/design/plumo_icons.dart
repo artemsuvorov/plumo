@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 /// variants. Swapping the set means changing this file only.
 abstract final class PlumoIcons {
   static const IconData add = Icons.add;
+  static const IconData chevronRight = Icons.chevron_right;
+  static const IconData close = Icons.close;
   static const IconData appearance = Icons.contrast_outlined;
   static const IconData edit = Icons.edit_outlined;
   static const IconData error = Icons.error_outline;
@@ -23,6 +25,7 @@ abstract final class PlumoIcons {
   static const IconData refresh = Icons.refresh;
   static const IconData saved = Icons.check;
   static const IconData saving = Icons.sync;
+  static const IconData sidebar = Icons.view_sidebar_outlined;
   static const IconData settings = Icons.settings_outlined;
   static const IconData taskDone = Icons.check_box_outlined;
   static const IconData taskOpen = Icons.check_box_outline_blank;

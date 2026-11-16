@@ -8,10 +8,13 @@ import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/design/design.dart';
 import 'package:plumo/features/markdown/domain/link_target.dart';
 import 'package:plumo/features/markdown/presentation/markdown_editing_controller.dart';
+import 'package:plumo/features/notes/domain/entry_name.dart';
 import 'package:plumo/features/notes/presentation/note_pane.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/data/json_vault_registry.dart';
 import 'package:plumo/features/vaults/data/local_vault_locations.dart';
+import 'package:plumo/features/vaults/domain/vault_path.dart';
+import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
 
 /// Drives the whole app over real storage through its UI, in the steps a
 /// person takes. The end-to-end tests describe what to do; this knows how
@@ -22,6 +25,28 @@ class AppDriver {
   final WidgetTester tester;
   final Directory documents;
   final Directory support;
+
+  /// Windows has the workspace (sidebar tree, note beside it); Android has
+  /// separate screens with Back between them.
+  final bool workspace = Platform.isWindows;
+
+  /// Where a vault's notes and folders are listed.
+  Finder get _listing =>
+      workspace ? find.byType(FolderTreeView) : find.byType(Scaffold).last;
+
+  /// The entry [fileName] of the folder shown: by file name in the browser,
+  /// by title (notes) in the workspace tree.
+  Finder entry(String fileName) {
+    final String shown = workspace && fileName.endsWith(noteExtension)
+        ? noteTitleOf(VaultPath.parse(fileName))
+        : fileName;
+    return find.descendant(of: _listing, matching: find.text(shown));
+  }
+
+  /// What an empty folder (or vault) says.
+  Finder emptyFolder() => find.text(
+    workspace ? 'This vault is empty.' : 'No notes or folders here yet',
+  );
 
   /// Temporary app directories. Android: the app-private locations real
   /// vaults use (ADR-007). Desktop: temp folders, so the user's Documents
@@ -111,6 +136,17 @@ class AppDriver {
 
   /// Creates a vault named [name] and opens it.
   Future<void> createVault(String name) async {
+    if (workspace) {
+      if (find.text('Create a vault').evaluate().isNotEmpty) {
+        await tapWhenShown(find.text('Create a vault'));
+      } else {
+        await tapWhenShown(find.byTooltip('Switch vault'));
+        await tapWhenShown(find.text('New vault'));
+      }
+      await typeName(name);
+      await pumpUntilFound(find.byType(FolderTreeView));
+      return;
+    }
     await tapWhenShown(find.text('New vault'));
     await typeName(name);
     await tapWhenShown(find.text(name));
@@ -124,6 +160,7 @@ class AppDriver {
     await tapWhenShown(find.byTooltip('Rename note'));
     await typeName(title);
     await pumpUntilFound(find.text(title));
+    await tester.pumpAndSettle();
   }
 
   /// Creates a folder in the folder shown and names it [name].
@@ -135,17 +172,23 @@ class AppDriver {
 
   /// Opens the note listed as [fileName] in the folder shown.
   Future<void> openNote(String fileName) async {
-    await tapWhenShown(find.text(fileName));
+    await tapWhenShown(entry(fileName));
     await pumpUntilFound(editorField());
   }
 
   /// Leaves the open note and waits until its document is closed, so that
   /// a file written next is not mistaken for a change to an open note.
+  /// The workspace closes the note; a screen is left with Back.
   Future<void> leaveNote(String fileName) async {
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await pumpUntilGone(find.byType(NotePane));
-    await pumpUntilFound(find.text(fileName));
+    if (workspace) {
+      await tapWhenShown(find.byTooltip('Close note'));
+      await pumpUntilGone(find.byType(NotePane));
+    } else {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await pumpUntilGone(find.byType(NotePane));
+    }
+    await pumpUntilFound(entry(fileName));
     await tester.pump(const Duration(milliseconds: 300));
   }
 

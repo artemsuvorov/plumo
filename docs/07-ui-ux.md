@@ -48,7 +48,7 @@ On larger Android screens/tablets, adaptive multi-pane layouts can be considered
 5. **Backlinks / outline:** contextual navigation around the current note.
 6. **Settings:** appearance, editor behavior, vault settings, account and sync configuration.
 
-Do not implement all panes immediately. The workspace shell (sidebar, tabs, splits, resizable panels) is M3.5 work; until then the M2 push navigation stays.
+Do not implement all panes immediately. Since M3.5 slice 3, Windows uses one persistent workspace (sidebar with vault switcher and folder tree, the note beside it) and Android keeps separate screens, opening straight into the vault used last. Tabs and splits follow in later M3.5 slices.
 
 ## Editor experience
 

@@ -1,0 +1,351 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plumo/app/plumo_app.dart';
+import 'package:plumo/design/design.dart';
+import 'package:plumo/features/notes/presentation/note_pane.dart';
+import 'package:plumo/features/vaults/application/vault_service.dart';
+import 'package:plumo/features/vaults/domain/vault.dart';
+import 'package:plumo/features/vaults/domain/vault_storage.dart';
+
+import '../../../support/vault_fakes.dart';
+
+void main() {
+  // Built lazily inside each test body: futures created in setUp belong to
+  // a zone the widget tester's fake async does not drive.
+  ({
+    VaultService service,
+    InMemoryVaultRegistry registry,
+    FakeVaultLocations locations,
+  })?
+  current;
+  ({
+    VaultService service,
+    InMemoryVaultRegistry registry,
+    FakeVaultLocations locations,
+  })
+  fakes() => current ??= fakeVaultService();
+
+  // Desktop density and the workspace, as on Windows.
+  final TargetPlatformVariant desktop = TargetPlatformVariant.only(
+    TargetPlatform.windows,
+  );
+
+  /// Creates a vault (opened before, so the workspace reopens it) and
+  /// returns its storage to put files in.
+  Future<FakeVaultStorage> givenVault(
+    WidgetTester tester,
+    String name, {
+    bool opened = true,
+  }) async {
+    final Vault vault = await fakes().service.createVault(name);
+    if (opened) {
+      await fakes().service.openVault(vault.id);
+    }
+    return fakes().locations.folder(vault.location);
+  }
+
+  Future<void> pumpWorkspace(
+    WidgetTester tester, {
+    Size size = const Size(1280, 800),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      PlumoApp(vaultService: fakes().service, layout: AppLayout.workspace),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Finder nameField() => find.descendant(
+    of: find.byType(InlineNameField),
+    matching: find.byType(EditableText),
+  );
+
+  Future<void> typeName(WidgetTester tester, String name) async {
+    await tester.enterText(nameField(), name);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  Finder editor() => find.descendant(
+    of: find.byType(NotePane),
+    matching: find.byType(EditableText),
+  );
+
+  Future<void> chooseAction(
+    WidgetTester tester,
+    String fileName,
+    String action,
+  ) async {
+    await tester.tap(find.byTooltip('Actions for $fileName'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(action));
+    await tester.pumpAndSettle();
+  }
+
+  setUp(() => current = null);
+
+  testWidgets('without a vault, one is created in place and opened', (
+    tester,
+  ) async {
+    await pumpWorkspace(tester);
+    expect(find.text('Open a vault to start, or create one.'), findsOne);
+
+    await tester.tap(find.text('Create a vault'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await typeName(tester, 'Personal');
+
+    expect(find.text('Personal'), findsOne);
+    expect(find.text('This vault is empty.'), findsOne);
+    expect(find.text('No note is open'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('starts in the vault used last, with its tree', (tester) async {
+    (await givenVault(tester, 'Old', opened: false)).addFile('old.md');
+    (await givenVault(tester, 'Work')).addFile('Projects/Plan.md');
+    await pumpWorkspace(tester);
+
+    expect(find.text('Work'), findsOne);
+    expect(find.text('Projects'), findsOne);
+    expect(find.text('Plan'), findsNothing, reason: 'folders start closed');
+
+    await tester.tap(find.text('Projects'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plan'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('New note opens Untitled beside the tree, with no dialog', (
+    tester,
+  ) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    await pumpWorkspace(tester);
+
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(NotePane), findsOne);
+    expect(storage.textOf('Untitled.md'), '');
+    expect(find.text('Untitled'), findsNWidgets(2), reason: 'tree and title');
+    expect(find.text('0 words'), findsOne, reason: 'status bar');
+
+    await tester.enterText(editor(), 'Three little words');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('3 words'), findsOne);
+    expect(find.text('Saved'), findsOne);
+    expect(storage.textOf('Untitled.md'), 'Three little words');
+  }, variant: desktop);
+
+  testWidgets('the title renames the note and the tree follows', (
+    tester,
+  ) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Rename note'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Ideas');
+
+    expect(storage.textOf('Ideas.md'), '');
+    expect(find.text('Ideas'), findsNWidgets(2));
+    expect(find.text('Untitled'), findsNothing);
+  }, variant: desktop);
+
+  testWidgets('clicking notes in the tree switches the note shown', (
+    tester,
+  ) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage
+      ..addFile('a.md', 'alpha')
+      ..addFile('b.md', 'beta');
+    await pumpWorkspace(tester);
+
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsOne);
+    await tester.enterText(editor(), 'alpha edited');
+
+    await tester.tap(find.text('b'));
+    await tester.pumpAndSettle();
+    expect(find.text('beta'), findsOne);
+    expect(storage.textOf('a.md'), 'alpha edited', reason: 'saved on switch');
+  }, variant: desktop);
+
+  testWidgets('a note that cannot be saved is not left without asking', (
+    tester,
+  ) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage
+      ..addFile('a.md', 'alpha')
+      ..addFile('b.md', 'beta');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    storage.failMutations = const StorageIoFailure(null, 'disk full');
+    await tester.enterText(editor(), 'unsaved');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('b'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your changes are not saved'), findsOne);
+    await tester.tap(find.text('Stay'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('unsaved'), findsOne);
+    expect(find.text('beta'), findsNothing);
+  }, variant: desktop);
+
+  testWidgets('opening Settings does not drop unsaved edits', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage.addFile('a.md', 'alpha');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    storage.failMutations = const StorageIoFailure(null, 'disk full');
+    await tester.enterText(editor(), 'unsaved');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your changes are not saved'), findsOne);
+    await tester.tap(find.text('Stay'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('unsaved'), findsOne);
+    expect(find.text('Theme'), findsNothing);
+  }, variant: desktop);
+
+  testWidgets('Close note saves and closes it; Ctrl+W does the same', (
+    tester,
+  ) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage.addFile('a.md', 'alpha');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    await tester.enterText(editor(), 'typed just now');
+
+    await tester.tap(find.byTooltip('Close note'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotePane), findsNothing);
+    expect(storage.textOf('a.md'), 'typed just now');
+
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(NotePane), findsNothing);
+    expect(find.text('No note is open'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('New folder is named in the tree; notes go into it', (
+    tester,
+  ) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    await pumpWorkspace(tester);
+
+    await tester.tap(find.byTooltip('New folder'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Projects');
+    expect(find.text('Projects'), findsOne);
+
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+    expect(storage.textOf('Projects/Untitled.md'), '');
+  }, variant: desktop);
+
+  testWidgets('entries are renamed in place from their menu', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage.addFile('Old.md', 'text');
+    await pumpWorkspace(tester);
+
+    await chooseAction(tester, 'Old.md', 'Rename');
+    expect(find.byType(AlertDialog), findsNothing);
+    await typeName(tester, 'New');
+
+    expect(storage.textOf('New.md'), 'text');
+    expect(find.text('New'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('deleting the open note closes it', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage.addFile('Gone.md', 'bye');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('Gone'));
+    await tester.pumpAndSettle();
+
+    await chooseAction(tester, 'Gone.md', 'Delete');
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(storage.textOf('Gone.md'), isNull);
+    expect(find.byType(NotePane), findsNothing);
+    expect(find.text('No note is open'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('the switcher opens another vault', (tester) async {
+    (await givenVault(tester, 'Home', opened: false)).addFile('home.md');
+    await givenVault(tester, 'Work');
+    await pumpWorkspace(tester);
+
+    await tester.tap(find.byTooltip('Switch vault'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('home'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('Ctrl+B hides and shows the sidebar', (tester) async {
+    await givenVault(tester, 'Work');
+    await pumpWorkspace(tester);
+    expect(find.text('New note'), findsOne);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('New note'), findsNothing);
+
+    await tester.tap(find.byTooltip('Show sidebar'));
+    await tester.pumpAndSettle();
+    expect(find.text('New note'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('on a narrow window the sidebar is an overlay', (tester) async {
+    (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+    await pumpWorkspace(tester, size: const Size(600, 800));
+    expect(find.text('New note'), findsNothing);
+
+    await tester.tap(find.byTooltip('Show sidebar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('alpha'), findsOne);
+    expect(find.text('New note'), findsNothing, reason: 'overlay closed');
+  }, variant: desktop);
+
+  testWidgets('Settings opens in the main area and closes', (tester) async {
+    await givenVault(tester, 'Work');
+    await pumpWorkspace(tester);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Theme'), findsOne);
+
+    await tester.tap(find.byTooltip('Close settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Theme'), findsNothing);
+  }, variant: desktop);
+}

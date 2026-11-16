@@ -117,7 +117,8 @@ Outline icons, 16 px on desktop and 20–24 px on touch, colored `textMuted` and
 - **Tabs:** 32 px high, title plus a dot when unsaved; close on hover or middle click; reorder by dragging; drag to another group or to a pane edge to create a split.
 - **Note pane:** a thin header (breadcrumb path, mode switch, overflow menu) and the document. No toolbar row per pane beyond that.
 - **Side panel** (optional, right, resizable): outline in M3.5; backlinks arrive with M4.
-- **Status bar** (24 px): save state in words with an icon, sync state later, word count, mode.
+- **Status bar** (24 px): save state in words with an icon, sync state later, word count, mode. Until tabs and splits it sits under the note, which is the only pane.
+- **Slice 3 as built:** the sidebar is 260 px by default and resizes between 220 and 360 by dragging its edge or with the arrow keys when the edge has focus; Ctrl+B hides it. The note header has a Close button. Switching notes or vaults, opening Settings, and closing the note all save first and ask before dropping edits that cannot be saved. Settings open in the main area. Layout state is not persisted yet (slice 5).
 - **Command palette** and **quick open** are centered floating surfaces; the search panel occupies the sidebar.
 
 Rules that protect M2 behavior:
@@ -127,7 +128,7 @@ Rules that protect M2 behavior:
 - Layout (splits, tabs, sizes, active tab) is persisted per vault in app support storage, never in the vault, as versioned JSON written atomically. A note that no longer exists is dropped from the restored layout without an error. A corrupt file, or one written by a newer version of the app, is not overwritten silently: the app starts with a default layout and keeps the unreadable file aside.
 - Divider resizing and tab switching are available from the keyboard.
 
-Narrow windows (under about 720 px wide): the sidebar becomes an overlay and splits collapse to the active tab group.
+Narrow windows (under about 720 px wide): the sidebar becomes an overlay (a drawer that closes when a note is chosen) and splits collapse to the active tab group.
 
 ## Android
 
@@ -150,7 +151,7 @@ Android keeps single-column navigation. It gets the same tokens and components a
 | Quick open | `Ctrl+O` or `Ctrl+P`, floating | The search screen |
 | Shortcuts | Documented map, shown in menus | Hardware keyboard gets the same map where it applies |
 
-Initial shortcut map (Windows): `Ctrl+N` new note, `Ctrl+O` quick open, `Ctrl+W` close tab, `Ctrl+Tab` next tab, `Ctrl+E` toggle edit and read, `Ctrl+\` split right, `Ctrl+B` toggle sidebar, `Ctrl+Shift+P` command palette, `Ctrl+S` save now, `F2` rename. Final bindings are settled during M3.5.
+Initial shortcut map (Windows). Working since slice 3: `Ctrl+N` new note, `Ctrl+Shift+N` new folder, `Ctrl+W` close note, `Ctrl+B` toggle sidebar, `F2` rename, `Ctrl+E` toggle edit and read, `Ctrl+S` save now. The full proposed map: `Ctrl+N` new note, `Ctrl+O` quick open, `Ctrl+W` close tab, `Ctrl+Tab` next tab, `Ctrl+E` toggle edit and read, `Ctrl+\` split right, `Ctrl+B` toggle sidebar, `Ctrl+Shift+P` command palette, `Ctrl+S` save now, `F2` rename. Final bindings are settled during M3.5.
 
 ## Implementation notes
 

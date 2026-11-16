@@ -9,7 +9,26 @@ import '../features/settings/domain/app_settings.dart';
 import '../features/vaults/application/vault_service.dart';
 import '../features/vaults/presentation/vault_list_page.dart';
 import '../features/vaults/presentation/vault_list_view_model.dart';
+import '../features/workspace/presentation/workspace_shell.dart';
 import 'app_shell.dart';
+
+/// How the app arranges vaults and notes.
+enum AppLayout {
+  /// One persistent screen: sidebar with vault switcher and folder tree,
+  /// the selected note beside it (Windows).
+  workspace,
+
+  /// Separate screens for vaults, a folder, and a note, with Back between
+  /// them (Android).
+  screens;
+
+  static AppLayout forPlatform(TargetPlatform platform) => switch (platform) {
+    TargetPlatform.windows ||
+    TargetPlatform.linux ||
+    TargetPlatform.macOS => workspace,
+    _ => screens,
+  };
+}
 
 class PlumoApp extends StatefulWidget {
   const PlumoApp({
@@ -19,6 +38,7 @@ class PlumoApp extends StatefulWidget {
     this.storageNotice,
     this.openExternalLink,
     this.settingsStore,
+    this.layout,
   });
 
   final VaultService vaultService;
@@ -31,6 +51,10 @@ class PlumoApp extends StatefulWidget {
 
   /// Where app settings are kept. Without it they last for the session.
   final AppSettingsStore? settingsStore;
+
+  /// How the app is arranged; by default the workspace on desktop
+  /// platforms and separate screens on phones.
+  final AppLayout? layout;
 
   @override
   State<PlumoApp> createState() => _PlumoAppState();
@@ -87,15 +111,23 @@ class _PlumoAppState extends State<PlumoApp> {
         themeMode: _modeOf(_settings.settings.theme),
         home: home,
       ),
-      child: AppShell(
-        settings: _settings,
-        home: VaultListPage(
-          viewModel: _vaults,
+      child: switch (widget.layout ??
+          AppLayout.forPlatform(defaultTargetPlatform)) {
+        AppLayout.workspace => WorkspaceShell(
+          vaults: _vaults,
+          settings: _settings,
           pickDirectory: widget.pickDirectory,
-          storageNotice: widget.storageNotice,
-          openLastVault: true,
         ),
-      ),
+        AppLayout.screens => AppShell(
+          settings: _settings,
+          home: VaultListPage(
+            viewModel: _vaults,
+            pickDirectory: widget.pickDirectory,
+            storageNotice: widget.storageNotice,
+            openLastVault: true,
+          ),
+        ),
+      },
     );
     return openExternalLink == null
         ? app

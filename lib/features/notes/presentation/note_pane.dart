@@ -60,6 +60,8 @@ class NotePane extends StatefulWidget {
     this.leading,
     this.primary = false,
     this.onGone,
+    this.onPathChanged,
+    this.onCloseRequested,
   });
 
   final NoteService notes;
@@ -81,6 +83,14 @@ class NotePane extends StatefulWidget {
   /// Called once when the note no longer exists (deleted in the app), so
   /// the owner can close the pane.
   final VoidCallback? onGone;
+
+  /// Called when the note is renamed or moved while it is open, with its
+  /// new path, so the owner can follow it.
+  final ValueChanged<VaultPath>? onPathChanged;
+
+  /// Offered as a Close button in the header when set (the workspace;
+  /// a screen is left with Back instead).
+  final VoidCallback? onCloseRequested;
 
   @override
   State<NotePane> createState() => NotePaneState();
@@ -110,6 +120,9 @@ class NotePaneState extends State<NotePane> {
   StreamSubscription<void>? _documentChanges;
   String? _loadError;
   bool _goneReported = false;
+
+  /// The path last reported through [NotePane.onPathChanged].
+  late VaultPath _reportedPath = widget.path;
 
   /// Whether the title is being edited in place to rename the note.
   bool _renaming = false;
@@ -253,6 +266,11 @@ class NotePaneState extends State<NotePane> {
       _close();
       return;
     }
+    if (document.path != _reportedPath) {
+      // Renamed or moved, here or from the vault browser or tree.
+      _reportedPath = document.path;
+      widget.onPathChanged?.call(document.path);
+    }
     if (_controller.text != document.text) {
       // The text was replaced from disk; keep the cursor where it fits.
       final int offset = _controller.selection.baseOffset.clamp(
@@ -363,6 +381,7 @@ class NotePaneState extends State<NotePane> {
 
   @override
   Widget build(BuildContext context) {
+    final bool touch = PlumoDensity.of(context).isTouch;
     final NoteDocument? document = _document;
     final String? loadError = _loadError;
     return CallbackShortcuts(
@@ -384,7 +403,9 @@ class NotePaneState extends State<NotePane> {
                 leading: widget.leading,
                 title: _title(document),
                 actions: <Widget>[
-                  if (document != null) _SaveIndicator(state: document.state),
+                  // On desktop the save state is in the status bar.
+                  if (document != null && touch)
+                    _SaveIndicator(state: document.state),
                   if (document != null) ...<Widget>[
                     IconButton(
                       onPressed: _toggleReading,
@@ -408,6 +429,12 @@ class NotePaneState extends State<NotePane> {
                           ],
                     ),
                   ],
+                  if (widget.onCloseRequested case final VoidCallback close)
+                    IconButton(
+                      tooltip: 'Close note',
+                      icon: const Icon(PlumoIcons.close),
+                      onPressed: close,
+                    ),
                 ],
               ),
               Expanded(
@@ -447,9 +474,58 @@ class NotePaneState extends State<NotePane> {
                   ),
                 },
               ),
+              if (document != null && !touch)
+                _StatusBar(
+                  state: document.state,
+                  words: _wordCount(_controller.text),
+                  mode: _mode,
+                ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+final RegExp _word = RegExp(r'\S+');
+
+int _wordCount(String text) => _word.allMatches(text).length;
+
+/// The strip under a note on desktop: save state in words, word count,
+/// and the mode. Quiet chrome; nothing in it needs a click.
+class _StatusBar extends StatelessWidget {
+  const _StatusBar({
+    required this.state,
+    required this.words,
+    required this.mode,
+  });
+
+  final SaveState state;
+  final int words;
+  final EditorMode mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final PlumoColors colors = PlumoColors.of(context);
+    final PlumoDensity density = PlumoDensity.of(context);
+    final TextStyle text = PlumoTypography.of(context).small
+        .copyWith(color: colors.textMuted);
+    return Container(
+      constraints: BoxConstraints(minHeight: density.statusBarHeight),
+      padding: const EdgeInsets.symmetric(horizontal: Space.m),
+      decoration: BoxDecoration(
+        color: colors.chrome,
+        border: Border(top: BorderSide(color: colors.border)),
+      ),
+      child: Row(
+        children: <Widget>[
+          _SaveIndicator(state: state, compact: true),
+          const Spacer(),
+          Text(words == 1 ? '1 word' : '$words words', style: text),
+          const SizedBox(width: Space.l),
+          Text(mode.label, style: text),
+        ],
       ),
     );
   }
@@ -558,9 +634,12 @@ class _ReadingPaneState extends State<_ReadingPane> {
 
 /// Save state as an icon plus words, so it does not depend on color.
 class _SaveIndicator extends StatelessWidget {
-  const _SaveIndicator({required this.state});
+  const _SaveIndicator({required this.state, this.compact = false});
 
   final SaveState state;
+
+  /// In the status bar: no side padding.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -581,7 +660,7 @@ class _SaveIndicator extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.m),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 0 : Space.m),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
