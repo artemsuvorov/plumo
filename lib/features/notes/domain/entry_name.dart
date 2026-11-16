@@ -3,6 +3,12 @@ import '../../vaults/domain/vault_path.dart';
 /// Extension of every note file.
 const String noteExtension = '.md';
 
+/// Title of a note created without asking for one.
+const String untitledNoteTitle = 'Untitled';
+
+/// Name of a folder created without asking for one.
+const String untitledFolderName = 'New folder';
+
 /// A name the user typed that cannot be used for a note or folder.
 final class InvalidEntryName implements Exception {
   const InvalidEntryName(this.message);

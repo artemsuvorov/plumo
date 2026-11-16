@@ -109,6 +109,61 @@ void main() {
     });
   });
 
+  group('createUntitledNote', () {
+    test('creates an empty Untitled.md without asking for a name', () async {
+      final VaultPath note = await notes.createUntitledNote(VaultPath.root);
+
+      expect(note, _p('Untitled.md'));
+      expect(File(p.join(root.path, 'Untitled.md')).readAsBytesSync(), isEmpty);
+    });
+
+    test('numbers the name when Untitled is taken', () async {
+      await storage.writeBytes(_p('untitled.md'), <int>[1]);
+      await storage.writeBytes(_p('Untitled 2.md'), <int>[2]);
+      await storage.createDirectory(_p('Untitled 3.md'));
+
+      final VaultPath note = await notes.createUntitledNote(VaultPath.root);
+
+      expect(note, _p('Untitled 4.md'));
+      expect(File(p.join(root.path, 'untitled.md')).readAsBytesSync(), <int>[
+        1,
+      ], reason: 'an existing note is never replaced');
+    });
+
+    test('creates in the given folder', () async {
+      await storage.createDirectory(_p('Projects'));
+      await notes.createUntitledNote(_p('Projects'));
+      await notes.createUntitledNote(_p('Projects'));
+
+      expect(await names('Projects'), <String>['Untitled 2.md', 'Untitled.md']);
+    });
+
+    test('concurrent creations get different names', () async {
+      final List<VaultPath> created = await Future.wait(<Future<VaultPath>>[
+        notes.createUntitledNote(VaultPath.root),
+        notes.createUntitledNote(VaultPath.root),
+        notes.createUntitledNote(VaultPath.root),
+      ]);
+
+      expect(created.toSet(), hasLength(3));
+      expect(await names(), hasLength(3));
+    });
+  });
+
+  group('createUntitledFolder', () {
+    test('creates "New folder", then numbered ones', () async {
+      expect(
+        await notes.createUntitledFolder(VaultPath.root),
+        _p('New folder'),
+      );
+      expect(
+        await notes.createUntitledFolder(VaultPath.root),
+        _p('New folder 2'),
+      );
+      expect(await names(), <String>['New folder', 'New folder 2']);
+    });
+  });
+
   group('createFolder', () {
     test('creates an empty folder and returns its path', () async {
       final VaultPath folder = await notes.createFolder(

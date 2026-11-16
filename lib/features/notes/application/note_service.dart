@@ -219,6 +219,57 @@ class NoteService {
     });
   }
 
+  /// Creates an empty note in [folder] without asking for a title:
+  /// `Untitled.md`, or `Untitled 2.md` and so on when that is taken.
+  /// Returns its path. The user renames it later if they want to.
+  Future<VaultPath> createUntitledNote(VaultPath folder) {
+    return _storage.barrier((VaultStorage inner) async {
+      final String name = await _freeName(
+        inner,
+        folder,
+        (int n) => noteFileNameFor(
+          n == 1 ? untitledNoteTitle : '$untitledNoteTitle $n',
+        ),
+      );
+      final VaultPath note = folder.child(name);
+      await inner.writeBytes(note, const <int>[], overwrite: false);
+      return note;
+    });
+  }
+
+  /// Creates an empty folder in [parent] without asking for a name:
+  /// `New folder`, or `New folder 2` and so on. Returns its path.
+  Future<VaultPath> createUntitledFolder(VaultPath parent) {
+    return _storage.barrier((VaultStorage inner) async {
+      final String name = await _freeName(
+        inner,
+        parent,
+        (int n) => n == 1 ? untitledFolderName : '$untitledFolderName $n',
+      );
+      final VaultPath folder = parent.child(name);
+      await inner.createDirectory(folder);
+      return folder;
+    });
+  }
+
+  /// The first [candidate] name, numbered from 1, that no entry of
+  /// [folder] uses in any letter case.
+  static Future<String> _freeName(
+    VaultStorage storage,
+    VaultPath folder,
+    String Function(int n) candidate,
+  ) async {
+    final List<VaultEntry> entries = await storage.list(folder);
+    for (int n = 1; ; n++) {
+      final String name = candidate(n);
+      if (!entries.any(
+        (VaultEntry e) => sameNameIgnoringCase(e.path.name, name),
+      )) {
+        return name;
+      }
+    }
+  }
+
   /// Creates an empty folder named [name] in [parent] and returns its path.
   Future<VaultPath> createFolder(VaultPath parent, String name) async {
     final String folderName = _validated(() => folderNameFor(name));
