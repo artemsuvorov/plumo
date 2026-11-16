@@ -9,6 +9,13 @@ abstract final class PlumoIcons {
   static const IconData add = Icons.add;
   static const IconData chevronRight = Icons.chevron_right;
   static const IconData close = Icons.close;
+  static const IconData bold = Icons.format_bold;
+  static const IconData bulletList = Icons.format_list_bulleted;
+  static const IconData heading = Icons.title;
+  static const IconData italic = Icons.format_italic;
+  static const IconData link = Icons.link;
+  static const IconData redo = Icons.redo;
+  static const IconData undo = Icons.undo;
   static const IconData appearance = Icons.contrast_outlined;
   static const IconData edit = Icons.edit_outlined;
   static const IconData error = Icons.error_outline;

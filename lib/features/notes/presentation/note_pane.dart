@@ -9,6 +9,7 @@ import '../../markdown/application/markdown_parser.dart';
 import '../../markdown/domain/markdown_document.dart';
 import '../../markdown/presentation/external_links.dart';
 import '../../markdown/presentation/markdown_editing_controller.dart';
+import '../../markdown/presentation/markdown_toolbar.dart';
 import '../../markdown/presentation/markdown_view.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
@@ -100,6 +101,9 @@ class NotePaneState extends State<NotePane> {
   final MarkdownEditingController _controller = MarkdownEditingController();
   final ScrollController _editorScroll = ScrollController();
   final FocusNode _editorFocus = FocusNode();
+
+  /// The editor's undo history, shared with the toolbar's Undo and Redo.
+  final UndoHistoryController _undo = UndoHistoryController();
 
   /// Holds keyboard focus while reading, so that shortcuts keep working
   /// when the text field does not have it.
@@ -234,6 +238,7 @@ class NotePaneState extends State<NotePane> {
     _controller.dispose();
     _editorScroll.dispose();
     _editorFocus.dispose();
+    _undo.dispose();
     _pageFocus.dispose();
     super.dispose();
   }
@@ -355,6 +360,7 @@ class NotePaneState extends State<NotePane> {
   Widget _field(NoteDocument document, MarkdownStyle look, double inset) {
     return TextField(
       controller: _controller,
+      undoController: _undo,
       focusNode: _editorFocus,
       scrollController: _editorScroll,
       onChanged: document.edit,
@@ -470,6 +476,16 @@ class NotePaneState extends State<NotePane> {
                           ],
                         ),
                       ),
+                      // On touch, formatting buttons above the keyboard.
+                      if (touch && _mode.isEditing)
+                        MarkdownToolbar(
+                          controller: _controller,
+                          undo: _undo,
+                          onEdit: (TextEditingValue value) {
+                            _controller.value = value;
+                            document.edit(value.text);
+                          },
+                        ),
                     ],
                   ),
                 },

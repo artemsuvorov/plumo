@@ -68,6 +68,66 @@ void main() {
     expect(disk.writeCount, 0);
   });
 
+  group('formatting toolbar', () {
+    TextField field(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField));
+
+    testWidgets('formats the selection, keeps focus, and is saved', (
+      tester,
+    ) async {
+      await openEditor(tester, content: 'make this bold\n');
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      field(tester).controller!.selection = const TextSelection(
+        baseOffset: 5,
+        extentOffset: 9,
+      );
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('Bold'));
+      await tester.pump();
+
+      expect(editorText(tester), 'make **this** bold\n');
+      expect(field(tester).focusNode!.hasFocus, isTrue, reason: 'keyboard up');
+      await tester.pump(_afterAutosave);
+      await tester.pumpAndSettle();
+      expect(disk.textOf('Idea.md'), 'make **this** bold\n');
+    });
+
+    testWidgets('Undo and Redo step through button edits', (tester) async {
+      await openEditor(tester, content: 'item\n');
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      field(tester).controller!.selection = const TextSelection.collapsed(
+        offset: 2,
+      );
+      // The undo history records on a 500 ms throttle; a person's next
+      // tap comes later than that.
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tester.tap(find.byTooltip('List'));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(editorText(tester), '- item\n');
+
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pump();
+      expect(editorText(tester), 'item\n');
+      await tester.tap(find.byTooltip('Redo'));
+      await tester.pump();
+      expect(editorText(tester), '- item\n');
+    });
+
+    testWidgets('is not shown while reading', (tester) async {
+      await openEditor(tester, content: 'text\n');
+      expect(find.byTooltip('Bold'), findsOne);
+
+      await tester.tap(find.byTooltip('Read'));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Bold'), findsNothing);
+    });
+  });
+
   testWidgets('typing is autosaved and the indicator follows', (tester) async {
     await openEditor(tester);
 
