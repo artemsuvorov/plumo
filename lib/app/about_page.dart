@@ -7,7 +7,20 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('About Plumo')),
-      body: const Center(child: Text('Local-first Markdown notes.')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text('Local-first Markdown notes.'),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: () =>
+                  showLicensePage(context: context, applicationName: 'Plumo'),
+              child: const Text('Licenses'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app/plumo_app.dart';
+import 'design/font_licenses.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/json_vault_registry.dart';
@@ -15,6 +16,7 @@ import 'features/vaults/data/local_vault_locations.dart';
 /// (ADR-007): vaults under app documents, app metadata under app support.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerFontLicenses();
   final Directory documents = await getApplicationDocumentsDirectory();
   final Directory support = await getApplicationSupportDirectory();
 
