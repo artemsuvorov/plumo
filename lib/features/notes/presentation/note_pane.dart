@@ -158,12 +158,21 @@ class NotePaneState extends State<NotePane> {
     }
     return Tooltip(
       message: 'Rename note',
+      // The whole title area is the target, not only the letters: a short
+      // title is otherwise hard to hit.
       child: InkWell(
         onTap: () => setState(() => _renaming = true),
         borderRadius: Radii.controlRadius,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: Space.xs),
-          child: Text(title, overflow: TextOverflow.ellipsis),
+        child: SizedBox(
+          width: double.infinity,
+          height: PlumoDensity.of(context).controlHeight + Space.s,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+              child: Text(title, overflow: TextOverflow.ellipsis),
+            ),
+          ),
         ),
       ),
     );
@@ -523,24 +532,14 @@ class _StatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final PlumoColors colors = PlumoColors.of(context);
-    final PlumoDensity density = PlumoDensity.of(context);
-    final TextStyle text = PlumoTypography.of(context).small
-        .copyWith(color: colors.textMuted);
-    return Container(
-      constraints: BoxConstraints(minHeight: density.statusBarHeight),
-      padding: const EdgeInsets.symmetric(horizontal: Space.m),
-      decoration: BoxDecoration(
-        color: colors.chrome,
-        border: Border(top: BorderSide(color: colors.border)),
-      ),
+    return BarStrip(
       child: Row(
         children: <Widget>[
           _SaveIndicator(state: state, compact: true),
           const Spacer(),
-          Text(words == 1 ? '1 word' : '$words words', style: text),
+          Text(words == 1 ? '1 word' : '$words words'),
           const SizedBox(width: Space.l),
-          Text(mode.label, style: text),
+          Text(mode.label),
         ],
       ),
     );

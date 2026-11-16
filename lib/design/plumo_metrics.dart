@@ -98,7 +98,7 @@ final class PlumoDensity extends ThemeExtension<PlumoDensity> {
     controlHeight: 28,
     barHeight: 44,
     tabHeight: 32,
-    statusBarHeight: 24,
+    statusBarHeight: 32,
     iconSize: 16,
     rowPadding: Space.m,
   );

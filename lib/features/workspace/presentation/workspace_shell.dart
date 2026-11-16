@@ -512,22 +512,38 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     onRenameDone: () => setState(() => _renaming = null),
                   ),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: colors.border)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(Space.s),
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: _showSettings
-                      ? colors.text
-                      : colors.textMuted,
-                  alignment: Alignment.centerLeft,
+          // Same strip as the note's status bar beside it; the whole strip
+          // is the Settings button.
+          BarStrip(
+            padded: false,
+            child: Semantics(
+              button: true,
+              selected: _showSettings,
+              child: InkWell(
+                onTap: () => unawaited(_openSettings()),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: PlumoDensity.of(context).statusBarHeight,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          PlumoIcons.settings,
+                          color: _showSettings ? colors.text : null,
+                        ),
+                        const SizedBox(width: Space.s),
+                        Text(
+                          'Settings',
+                          style: _showSettings
+                              ? TextStyle(color: colors.text)
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                onPressed: () => unawaited(_openSettings()),
-                icon: const Icon(PlumoIcons.settings),
-                label: const Text('Settings'),
               ),
             ),
           ),

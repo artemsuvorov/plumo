@@ -381,6 +381,46 @@ void main() {
     expect(find.byTooltip('New note'), findsNothing, reason: 'overlay closed');
   }, variant: desktop);
 
+  testWidgets('the Settings strip and the status bar line up', (tester) async {
+    (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+
+    final List<Rect> strips = tester
+        .widgetList<BarStrip>(find.byType(BarStrip))
+        .map((BarStrip s) => tester.getRect(find.byWidget(s)))
+        .toList();
+    expect(strips, hasLength(2));
+    expect(strips[0].top, strips[1].top);
+    expect(strips[0].height, strips[1].height);
+  }, variant: desktop);
+
+  testWidgets('Settings and the note title are large targets', (tester) async {
+    (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    final PlumoDensity density = PlumoDensity.compact;
+
+    final Rect settings = tester.getRect(
+      find.ancestor(of: find.text('Settings'), matching: find.byType(InkWell)),
+    );
+    expect(settings.height, greaterThanOrEqualTo(density.statusBarHeight));
+    expect(settings.width, greaterThan(200), reason: 'the whole strip');
+
+    final Rect title = tester.getRect(
+      find
+          .ancestor(
+            of: find.byTooltip('Rename note'),
+            matching: find.byType(Tooltip),
+          )
+          .first,
+    );
+    expect(title.height, greaterThanOrEqualTo(density.controlHeight));
+    expect(title.width, greaterThan(300), reason: 'the whole title area');
+  }, variant: desktop);
+
   testWidgets('Settings opens in the main area and closes', (tester) async {
     await givenVault(tester, 'Work');
     await pumpWorkspace(tester);
