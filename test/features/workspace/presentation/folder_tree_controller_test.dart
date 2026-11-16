@@ -92,6 +92,28 @@ void main() {
     },
   );
 
+  test('deselecting sends new entries to the vault root', () async {
+    storage.addFile('A/n.md');
+    await tree.refresh();
+    await tree.select(_p('A/n.md'));
+    expect(tree.targetFolder, _p('A'));
+
+    tree.clearSelection();
+
+    expect(tree.selected, isNull);
+    expect(tree.targetFolder, VaultPath.root);
+  });
+
+  test('collapseAll closes every folder', () async {
+    storage.addFile('A/B/n.md');
+    await tree.refresh();
+    await tree.expand(_p('A/B'));
+
+    tree.collapseAll();
+
+    expect(shown(), <String>['A']);
+  });
+
   test('a refused rename is reported and changes nothing', () async {
     storage
       ..addFile('a.md')

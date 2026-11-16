@@ -72,8 +72,10 @@ class FolderTreeController extends ChangeNotifier {
     return rows;
   }
 
-  /// The folder new notes and folders go into: the selected folder, the
-  /// folder of the selected note, or the vault root.
+  /// The folder new notes and folders go into. The rule is explicit and
+  /// the selection is always highlighted, so the destination is visible:
+  /// a selected folder takes them inside, a selected note puts them
+  /// beside it, and with nothing selected they go to the vault root.
   VaultPath get targetFolder {
     final VaultPath? selected = _selected;
     if (selected == null) {
@@ -138,6 +140,22 @@ class FolderTreeController extends ChangeNotifier {
       _expanded.add(f);
     }
     _notify();
+  }
+
+  /// Deselects, so new notes and folders go to the vault root.
+  void clearSelection() {
+    if (_selected != null) {
+      _selected = null;
+      _notify();
+    }
+  }
+
+  /// Closes every folder.
+  void collapseAll() {
+    if (_expanded.isNotEmpty) {
+      _expanded.clear();
+      _notify();
+    }
   }
 
   /// Selects [path] and reveals it by expanding the folders above it.

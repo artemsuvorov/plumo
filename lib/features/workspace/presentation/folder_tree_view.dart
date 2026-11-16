@@ -64,26 +64,35 @@ class FolderTreeView extends StatelessWidget {
             ),
           );
         }
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(
-            horizontal: Space.s,
-            vertical: Space.xs,
+        // A click on the empty space below the rows deselects, so the
+        // next new note goes to the vault root.
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: tree.clearSelection,
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.s,
+              vertical: Space.xs,
+            ),
+            itemCount: rows.length,
+            itemBuilder: (BuildContext context, int index) {
+              final TreeRow row = rows[index];
+              return _TreeRowView(
+                key: ValueKey<VaultPath>(row.path),
+                row: row,
+                // The highlight is the selection, which is also where new
+                // notes and folders go; the open note is marked by weight.
+                selected: row.path == tree.selected,
+                open: row.path == openNote,
+                renaming: row.path == renaming,
+                onTap: () =>
+                    row.isFolder ? _tapFolder(row.path) : onOpenNote(row.path),
+                onAction: (TreeAction action) => onAction(row, action),
+                onRename: (String name) => onRename(row.path, name),
+                onRenameDone: onRenameDone,
+              );
+            },
           ),
-          itemCount: rows.length,
-          itemBuilder: (BuildContext context, int index) {
-            final TreeRow row = rows[index];
-            return _TreeRowView(
-              key: ValueKey<VaultPath>(row.path),
-              row: row,
-              selected: row.path == (openNote ?? tree.selected),
-              renaming: row.path == renaming,
-              onTap: () =>
-                  row.isFolder ? _tapFolder(row.path) : onOpenNote(row.path),
-              onAction: (TreeAction action) => onAction(row, action),
-              onRename: (String name) => onRename(row.path, name),
-              onRenameDone: onRenameDone,
-            );
-          },
         );
       },
     );
@@ -100,6 +109,7 @@ class _TreeRowView extends StatefulWidget {
     super.key,
     required this.row,
     required this.selected,
+    required this.open,
     required this.renaming,
     required this.onTap,
     required this.onAction,
@@ -109,6 +119,9 @@ class _TreeRowView extends StatefulWidget {
 
   final TreeRow row;
   final bool selected;
+
+  /// Whether this note is the one shown in the main area.
+  final bool open;
   final bool renaming;
   final VoidCallback onTap;
   final ValueChanged<TreeAction> onAction;
@@ -174,7 +187,7 @@ class _TreeRowViewState extends State<_TreeRowView> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: colors.text,
-              fontWeight: widget.selected ? FontWeight.w500 : null,
+              fontWeight: widget.open ? FontWeight.w600 : null,
             ),
           );
     final bool showMore = _hovered || _focused || widget.selected;

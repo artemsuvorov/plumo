@@ -7,6 +7,7 @@ import 'package:plumo/features/notes/presentation/note_pane.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
+import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
 
 import '../../../support/vault_fakes.dart';
 
@@ -262,6 +263,39 @@ void main() {
     await tester.tap(find.text('New note'));
     await tester.pumpAndSettle();
     expect(storage.textOf('Projects/Untitled.md'), '');
+  }, variant: desktop);
+
+  testWidgets('the highlighted row is where new notes go', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage
+      ..addFile('Projects/plan.md', 'plan')
+      ..addFolder('Archive');
+    await pumpWorkspace(tester);
+
+    // A selected note: the new note goes beside it.
+    await tester.tap(find.text('Projects'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+    expect(storage.textOf('Projects/Untitled.md'), '');
+
+    // A selected folder: inside it, even with a note open elsewhere.
+    await tester.tap(find.text('Archive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+    expect(storage.textOf('Archive/Untitled.md'), '');
+
+    // Nothing selected (click below the rows): the vault root.
+    await tester.tapAt(
+      tester.getBottomLeft(find.byType(FolderTreeView)) + const Offset(40, -40),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+    expect(storage.textOf('Untitled.md'), '');
   }, variant: desktop);
 
   testWidgets('entries are renamed in place from their menu', (tester) async {
