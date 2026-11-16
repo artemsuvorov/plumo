@@ -10,7 +10,7 @@ References (`docs/refs/`), each for one quality only:
 
 | Reference | Take | Leave |
 |---|---|---|
-| Obsidian (`obsidian.jpg`) | Workspace architecture: tabs, tab groups, horizontal and vertical splits, panes the user arranges. | Its density of chrome: a toolbar row per pane, an icon ribbon, saturated accent borders. |
+| Obsidian (`obsidian.jpg`, `obsidian2.jpg` for tabs) | Workspace architecture: tabs, tab groups, horizontal and vertical splits, panes the user arranges. | Its density of chrome: a toolbar row per pane, an icon ribbon, saturated accent borders. |
 | Linear (`linear.jpg`) | Polish and compactness: quiet sidebar, tight rows, small controls, one accent, hairline separators. | Issue-tracker metaphors. |
 | Craft (`setapp.jpg`) | Document presentation: generous type, a readable measure, calm page. | Decorative backdrops, cover images, per-document styling. |
 
@@ -115,6 +115,7 @@ Outline icons, 16 px on desktop and 20–24 px on touch, colored `textMuted` and
 - **Creating and naming:** New note creates `Untitled.md` (or the next free `Untitled N.md`) in the current folder and opens it at once; there is no name dialog. Notes and folders are renamed inline in the tree (F2, or the context menu). New folder appears in the tree with an inline name field. Modal dialogs are kept for decisions that cannot be undone.
 - **Main area:** a tree of splits whose leaves are tab groups. A split is horizontal or vertical and has a draggable divider. A tab group shows one note at a time.
 - **Tabs:** 32 px high, title plus a dot when unsaved; close on hover or middle click; reorder by dragging; drag to another group or to a pane edge to create a split.
+- **Tab strip (owner direction for slice 4, 2026-11-17; reference `obsidian2.jpg`):** the tab strip replaces the note-title header; there is no separate title row above or below the tabs. Tabs are not boxed: the active tab is marked by a subtle tone (and its close button), inactive tabs by muted text, with at most a faint separator between them, and one hairline under the whole strip. With no tabs open, the strip and its divider are hidden. The mode controls and Close move into the strip's trailing end; renaming the note stays reachable from the tab (inline).
 - **Note pane:** a thin header (breadcrumb path, mode switch, overflow menu) and the document. No toolbar row per pane beyond that.
 - **Side panel** (optional, right, resizable): outline in M3.5; backlinks arrive with M4.
 - **Status bar** (32 px, the same `BarStrip` as the sidebar's Settings footer, so the two line up): save state in words with an icon, sync state later, word count, mode. Until tabs and splits it sits under the note, which is the only pane.
