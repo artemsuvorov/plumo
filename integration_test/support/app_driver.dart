@@ -147,7 +147,7 @@ class AppDriver {
       await pumpUntilFound(find.byType(FolderTreeView));
       return;
     }
-    await tapWhenShown(find.text('New vault'));
+    await tapWhenShown(find.byTooltip('New vault'));
     await typeName(name);
     await tapWhenShown(find.text(name));
   }
@@ -158,7 +158,7 @@ class AppDriver {
     await tapWhenShown(
       workspace
           ? find.byTooltip(RegExp('^New note in '))
-          : find.text('New note'),
+          : find.byTooltip('New note'),
     );
     await pumpUntilFound(editorField());
     await tapWhenShown(find.byTooltip('Rename note'));
@@ -172,7 +172,7 @@ class AppDriver {
     await tapWhenShown(
       workspace
           ? find.byTooltip(RegExp('^New folder in '))
-          : find.text('New folder'),
+          : find.byTooltip('New folder'),
     );
     await typeName(name);
     await pumpUntilFound(find.text(name));

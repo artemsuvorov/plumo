@@ -99,7 +99,17 @@ class _VaultListPageState extends State<VaultListPage> {
         final bool loaded = _viewModel.state is VaultListLoaded;
         final DirectoryPicker? picker = widget.pickDirectory;
         return Scaffold(
-          appBar: AppBar(title: const Text('Vaults')),
+          appBar: AppBar(
+            title: const Text('Vaults'),
+            actions: <Widget>[
+              if (loaded && picker != null)
+                IconButton(
+                  tooltip: 'Open folder',
+                  onPressed: () => _addFolder(picker),
+                  icon: const Icon(PlumoIcons.folderOpen),
+                ),
+            ],
+          ),
           body: switch (_viewModel.state) {
             VaultListLoading() => const Center(
               child: CircularProgressIndicator(),
@@ -112,21 +122,11 @@ class _VaultListPageState extends State<VaultListPage> {
               vaults,
             ),
           },
-          bottomNavigationBar: loaded
-              ? BottomActionBar(
-                  children: <Widget>[
-                    if (picker != null)
-                      OutlinedButton.icon(
-                        onPressed: () => _addFolder(picker),
-                        icon: const Icon(PlumoIcons.folderOpen),
-                        label: const Text('Open folder'),
-                      ),
-                    FilledButton.icon(
-                      onPressed: () => setState(() => _creating = true),
-                      icon: const Icon(PlumoIcons.add),
-                      label: const Text('New vault'),
-                    ),
-                  ],
+          floatingActionButton: loaded
+              ? FloatingActionButton(
+                  tooltip: 'New vault',
+                  onPressed: () => setState(() => _creating = true),
+                  child: const Icon(PlumoIcons.add),
                 )
               : null,
         );
@@ -138,7 +138,7 @@ class _VaultListPageState extends State<VaultListPage> {
     final String? notice = widget.storageNotice;
     final PlumoDensity density = PlumoDensity.of(context);
     return ListView(
-      padding: const EdgeInsets.only(bottom: Space.l),
+      padding: const EdgeInsets.only(bottom: floatingActionClearance),
       children: <Widget>[
         if (notice != null)
           NoticeBar(tone: NoticeTone.warning, message: notice),

@@ -169,6 +169,12 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           appBar: AppBar(
             title: _title(),
             actions: <Widget>[
+              if (loaded)
+                IconButton(
+                  tooltip: 'New folder',
+                  onPressed: _createFolder,
+                  icon: const Icon(PlumoIcons.newFolder),
+                ),
               IconButton(
                 tooltip: 'Refresh',
                 onPressed: _viewModel.load,
@@ -191,7 +197,11 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
               const _EmptyFolder(),
             VaultBrowserLoaded(:final List<VaultEntry> entries) =>
               ListView.builder(
-                padding: const EdgeInsets.symmetric(vertical: Space.xs),
+                // Room under the last row for the floating button.
+                padding: const EdgeInsets.only(
+                  top: Space.xs,
+                  bottom: floatingActionClearance,
+                ),
                 itemCount: entries.length,
                 itemBuilder: (BuildContext context, int index) {
                   final VaultEntry entry = entries[index];
@@ -235,20 +245,13 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                 },
               ),
           },
-          bottomNavigationBar: loaded
-              ? BottomActionBar(
-                  children: <Widget>[
-                    OutlinedButton.icon(
-                      onPressed: _createFolder,
-                      icon: const Icon(PlumoIcons.newFolder),
-                      label: const Text('New folder'),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _createNote,
-                      icon: const Icon(PlumoIcons.add),
-                      label: const Text('New note'),
-                    ),
-                  ],
+          // One primary action, floating; New folder is contextual, in
+          // the app bar, and acts on the folder shown.
+          floatingActionButton: loaded
+              ? FloatingActionButton(
+                  tooltip: 'New note',
+                  onPressed: _createNote,
+                  child: const Icon(PlumoIcons.newNote),
                 )
               : null,
         );
@@ -299,7 +302,7 @@ class _EmptyFolder extends StatelessWidget {
             const Text('No notes or folders here yet'),
             const SizedBox(height: Space.xs),
             Text(
-              'Use New note below to start one.',
+              'Use the New note button to start one.',
               textAlign: TextAlign.center,
               style: TextStyle(color: PlumoColors.of(context).textMuted),
             ),

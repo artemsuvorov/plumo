@@ -49,7 +49,7 @@ void main() {
 
   /// Names a new vault in the field that New vault shows in the list.
   Future<void> createInPlace(WidgetTester tester, String name) async {
-    await tester.tap(find.text('New vault'));
+    await tester.tap(find.byTooltip('New vault'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.descendant(
@@ -65,8 +65,8 @@ void main() {
   testWidgets('empty state offers to create a vault', (tester) async {
     await pumpPage(tester);
     expect(find.text('No vaults yet'), findsOneWidget);
-    expect(find.text('New vault'), findsOneWidget);
-    expect(find.text('Open folder'), findsNothing);
+    expect(find.byTooltip('New vault'), findsOneWidget);
+    expect(find.byTooltip('Open folder'), findsNothing);
   });
 
   testWidgets('creating a vault adds it to the list', (tester) async {
@@ -94,7 +94,7 @@ void main() {
 
   testWidgets('Escape gives up on a new vault', (tester) async {
     await pumpPage(tester);
-    await tester.tap(find.text('New vault'));
+    await tester.tap(find.byTooltip('New vault'));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -156,7 +156,7 @@ void main() {
 
   testWidgets('Open folder registers the picked folder', (tester) async {
     await pumpPage(tester, pickDirectory: () async => 'D:/Notes/Work');
-    await tester.tap(find.text('Open folder'));
+    await tester.tap(find.byTooltip('Open folder'));
     await tester.pumpAndSettle();
 
     expect(find.text('Work'), findsOneWidget);
@@ -168,7 +168,7 @@ void main() {
 
   testWidgets('a cancelled folder picker changes nothing', (tester) async {
     await pumpPage(tester, pickDirectory: () async => null);
-    await tester.tap(find.text('Open folder'));
+    await tester.tap(find.byTooltip('Open folder'));
     await tester.pumpAndSettle();
     expect(registry().saved, isEmpty);
   });
@@ -226,7 +226,7 @@ void main() {
 
     expect(find.textContaining('could not be read'), findsOneWidget);
     expect(find.text('No vaults yet'), findsNothing);
-    expect(find.text('New vault'), findsNothing);
+    expect(find.byTooltip('New vault'), findsNothing);
   });
 
   testWidgets('shows the storage notice when given', (tester) async {

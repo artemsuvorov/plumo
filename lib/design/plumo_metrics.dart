@@ -15,6 +15,11 @@ abstract final class Space {
 /// The widest a line of document text may be, for readability.
 const double documentMeasure = 720;
 
+/// Room under the last row of a list that has a floating action button,
+/// so the button never covers it. The button is an icon and does not grow
+/// with the text scale.
+const double floatingActionClearance = Space.xxxl + Space.xxl;
+
 /// Corner radii: slightly rounded, nothing is a pill except toggles.
 abstract final class Radii {
   /// Rows, chips, inline code.

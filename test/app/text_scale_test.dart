@@ -46,7 +46,7 @@ void main() {
       expect(find.text('No vaults yet'), findsOne);
 
       // A vault, named in place, with a refused name explained first.
-      await tester.tap(find.text('New vault'));
+      await tester.tap(find.byTooltip('New vault'));
       await tester.pumpAndSettle();
       await _typeName(tester, 'a/b');
       expect(find.byType(InlineNameField), findsOne);
@@ -64,10 +64,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Personal'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('New folder'));
+      await tester.tap(find.byTooltip('New folder'));
       await tester.pumpAndSettle();
       await _typeName(tester, 'Projects');
-      await tester.tap(find.text('New note'));
+      await tester.tap(find.byTooltip('New note'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Rename note'));
       await tester.pumpAndSettle();

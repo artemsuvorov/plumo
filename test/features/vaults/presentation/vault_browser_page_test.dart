@@ -66,7 +66,7 @@ void main() {
     await pumpBrowser(tester);
     expect(find.text('No notes or folders here yet'), findsOneWidget);
 
-    await tester.tap(find.text('New note'));
+    await tester.tap(find.byTooltip('New note'));
     await tester.pumpAndSettle();
 
     // No name is asked for: the note opens in the editor straight away.
@@ -86,7 +86,7 @@ void main() {
     await pumpBrowser(tester);
 
     for (int i = 0; i < 2; i++) {
-      await tester.tap(find.text('New note'));
+      await tester.tap(find.byTooltip('New note'));
       await tester.pumpAndSettle();
       expect(find.byType(NoteEditorPage), findsOneWidget);
       await tester.pageBack();
@@ -104,7 +104,7 @@ void main() {
     tester,
   ) async {
     await pumpBrowser(tester);
-    await tester.tap(find.text('New note'));
+    await tester.tap(find.byTooltip('New note'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Rename note'));
@@ -125,7 +125,7 @@ void main() {
     storage.addFile('Alpha.md');
     await pumpBrowser(tester);
 
-    await tester.tap(find.text('New folder'));
+    await tester.tap(find.byTooltip('New folder'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(
@@ -137,7 +137,7 @@ void main() {
 
     await tester.tap(find.text('Projects'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('New note'));
+    await tester.tap(find.byTooltip('New note'));
     await tester.pumpAndSettle();
 
     expect(storage.textOf('Projects/Untitled.md'), '');
@@ -146,7 +146,7 @@ void main() {
   testWidgets('Escape keeps the default folder name', (tester) async {
     await pumpBrowser(tester);
 
-    await tester.tap(find.text('New folder'));
+    await tester.tap(find.byTooltip('New folder'));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -181,7 +181,7 @@ void main() {
   testWidgets('an invalid name is explained', (tester) async {
     await pumpBrowser(tester);
 
-    await tester.tap(find.text('New folder'));
+    await tester.tap(find.byTooltip('New folder'));
     await tester.pumpAndSettle();
     await typeName(tester, 'CON');
 
@@ -193,7 +193,7 @@ void main() {
     await pumpBrowser(tester);
     storage.failMutations = const StorageIoFailure(null, 'disk full');
 
-    await tester.tap(find.text('New note'));
+    await tester.tap(find.byTooltip('New note'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('disk full'), findsOneWidget);
