@@ -19,6 +19,7 @@ abstract final class PlumoIcons {
   static const IconData redo = Icons.redo;
   static const IconData undo = Icons.undo;
   static const IconData appearance = Icons.contrast_outlined;
+  static const IconData delete = Icons.delete_outline;
   static const IconData edit = Icons.edit_outlined;
   static const IconData error = Icons.error_outline;
   static const IconData expand = Icons.expand_more;
@@ -28,11 +29,13 @@ abstract final class PlumoIcons {
   static const IconData home = Icons.home_outlined;
   static const IconData info = Icons.info_outline;
   static const IconData more = Icons.more_horiz;
+  static const IconData move = Icons.drive_file_move_outlined;
   static const IconData newFolder = Icons.create_new_folder_outlined;
   static const IconData newNote = Icons.note_add_outlined;
   static const IconData note = Icons.description_outlined;
   static const IconData read = Icons.menu_book_outlined;
   static const IconData refresh = Icons.refresh;
+  static const IconData rename = Icons.drive_file_rename_outline;
   static const IconData removeFromList = Icons.playlist_remove;
   static const IconData saved = Icons.check;
   static const IconData saving = Icons.sync;

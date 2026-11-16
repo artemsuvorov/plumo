@@ -222,24 +222,27 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                         : () => entry.isDirectory
                               ? _openFolder(entry)
                               : _openNote(entry.path),
-                    trailing: PopupMenuButton<void>(
+                    trailing: ContextMenuButton(
                       tooltip: 'Actions for ${entry.path.name}',
-                      icon: const Icon(PlumoIcons.more),
-                      itemBuilder: (BuildContext context) =>
-                          <PopupMenuEntry<void>>[
-                            PopupMenuItem<void>(
-                              onTap: () => _rename(entry),
-                              child: const Text('Rename'),
-                            ),
-                            PopupMenuItem<void>(
-                              onTap: () => _move(entry),
-                              child: const Text('Move'),
-                            ),
-                            PopupMenuItem<void>(
-                              onTap: () => _delete(entry),
-                              child: const Text('Delete'),
-                            ),
-                          ],
+                      entries: () => <ContextMenuEntry>[
+                        ContextMenuAction(
+                          label: 'Rename',
+                          icon: PlumoIcons.rename,
+                          onSelected: () => _rename(entry),
+                        ),
+                        ContextMenuAction(
+                          label: 'Move',
+                          icon: PlumoIcons.move,
+                          onSelected: () => _move(entry),
+                        ),
+                        const ContextMenuDivider(),
+                        ContextMenuAction(
+                          label: 'Delete',
+                          icon: PlumoIcons.delete,
+                          destructive: true,
+                          onSelected: () => _delete(entry),
+                        ),
+                      ],
                     ),
                   );
                 },

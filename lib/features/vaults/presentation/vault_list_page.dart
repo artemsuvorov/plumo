@@ -293,13 +293,13 @@ class _VaultTile extends StatelessWidget {
             : 'Folder not found: ${summary.locationLabel}',
       ),
       onTap: onOpen,
-      trailing: PopupMenuButton<void>(
+      trailing: ContextMenuButton(
         tooltip: 'Actions for ${summary.vault.name}',
-        icon: const Icon(PlumoIcons.more),
-        itemBuilder: (BuildContext context) => <PopupMenuEntry<void>>[
-          PopupMenuItem<void>(
-            onTap: onRemove,
-            child: const Text('Remove from list'),
+        entries: () => <ContextMenuEntry>[
+          ContextMenuAction(
+            label: 'Remove from list',
+            icon: PlumoIcons.removeFromList,
+            onSelected: onRemove,
           ),
         ],
       ),

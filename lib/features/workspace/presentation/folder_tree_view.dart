@@ -140,33 +140,44 @@ class _TreeRowViewState extends State<_TreeRowView> {
 
   String get _label => _row.isFolder ? _row.path.name : noteTitleOf(_row.path);
 
-  List<TreeAction> get _actions => <TreeAction>[
-    if (_row.isFolder) ...<TreeAction>[
-      TreeAction.newNote,
-      TreeAction.newFolder,
+  /// Whether this row's menu is open; its "more" button stays visible
+  /// until the menu closes, even though the pointer has left the row.
+  bool _menuOpen = false;
+
+  void _setMenuOpen(bool open) {
+    if (mounted && _menuOpen != open) {
+      setState(() => _menuOpen = open);
+    }
+  }
+
+  ContextMenuAction _action(
+    TreeAction action,
+    IconData icon, {
+    bool destructive = false,
+  }) => ContextMenuAction(
+    label: action.label,
+    icon: icon,
+    destructive: destructive,
+    onSelected: () => widget.onAction(action),
+  );
+
+  /// The row's actions in groups: create inside (folders), change, delete.
+  List<ContextMenuEntry> _entries() => <ContextMenuEntry>[
+    if (_row.isFolder) ...<ContextMenuEntry>[
+      _action(TreeAction.newNote, PlumoIcons.newNote),
+      _action(TreeAction.newFolder, PlumoIcons.newFolder),
+      const ContextMenuDivider(),
     ],
-    TreeAction.rename,
-    TreeAction.move,
-    TreeAction.delete,
+    _action(TreeAction.rename, PlumoIcons.rename),
+    _action(TreeAction.move, PlumoIcons.move),
+    const ContextMenuDivider(),
+    _action(TreeAction.delete, PlumoIcons.delete, destructive: true),
   ];
 
   Future<void> _showMenu(Offset position) async {
-    final RenderBox overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final TreeAction? chosen = await showMenu<TreeAction>(
-      context: context,
-      position: RelativeRect.fromRect(
-        position & Size.zero,
-        Offset.zero & overlay.size,
-      ),
-      items: <PopupMenuEntry<TreeAction>>[
-        for (final TreeAction action in _actions)
-          PopupMenuItem<TreeAction>(value: action, child: Text(action.label)),
-      ],
-    );
-    if (chosen != null) {
-      widget.onAction(chosen);
-    }
+    _setMenuOpen(true);
+    await showContextMenu(context, position: position, entries: _entries());
+    _setMenuOpen(false);
   }
 
   @override
@@ -190,7 +201,7 @@ class _TreeRowViewState extends State<_TreeRowView> {
               fontWeight: widget.open ? FontWeight.w600 : null,
             ),
           );
-    final bool showMore = _hovered || _focused || widget.selected;
+    final bool showMore = _hovered || _focused || _menuOpen || widget.selected;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -229,20 +240,10 @@ class _TreeRowViewState extends State<_TreeRowView> {
                     Expanded(child: label),
                     Opacity(
                       opacity: showMore ? 1 : 0,
-                      child: Builder(
-                        builder: (BuildContext context) => IconButton(
-                          tooltip: 'Actions for ${_row.path.name}',
-                          icon: const Icon(PlumoIcons.more),
-                          onPressed: () {
-                            final RenderBox box =
-                                context.findRenderObject()! as RenderBox;
-                            _showMenu(
-                              box.localToGlobal(
-                                box.size.bottomLeft(Offset.zero),
-                              ),
-                            );
-                          },
-                        ),
+                      child: ContextMenuButton(
+                        tooltip: 'Actions for ${_row.path.name}',
+                        entries: _entries,
+                        onOpenChanged: _setMenuOpen,
                       ),
                     ),
                   ],

@@ -4,6 +4,9 @@ import 'plumo_colors.dart';
 import 'plumo_metrics.dart';
 import 'plumo_typography.dart';
 
+/// The narrowest a menu is, so short labels still make a target.
+const double _menuMinWidth = 180;
+
 /// Width of a floating message on desktop.
 const double _snackBarWidth = 480;
 
@@ -215,6 +218,41 @@ ThemeData buildPlumoTheme(PlumoColors c, {required PlumoDensity density}) {
       labelTextStyle: WidgetStatePropertyAll<TextStyle>(body),
       iconColor: c.textMuted,
       iconSize: density.iconSize,
+    ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll<Color>(c.raised),
+        surfaceTintColor: const WidgetStatePropertyAll<Color>(
+          Colors.transparent,
+        ),
+        elevation: const WidgetStatePropertyAll<double>(Space.xs),
+        shadowColor: WidgetStatePropertyAll<Color>(c.shadow),
+        padding: const WidgetStatePropertyAll<EdgeInsets>(
+          EdgeInsets.symmetric(vertical: Space.xs),
+        ),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+          RoundedRectangleBorder(
+            borderRadius: Radii.menuRadius,
+            side: hairline,
+          ),
+        ),
+      ),
+    ),
+    menuButtonTheme: MenuButtonThemeData(
+      style: ButtonStyle(
+        textStyle: WidgetStatePropertyAll<TextStyle>(body),
+        foregroundColor: WidgetStatePropertyAll<Color>(c.text),
+        iconColor: WidgetStatePropertyAll<Color>(c.textMuted),
+        iconSize: WidgetStatePropertyAll<double>(density.iconSize),
+        overlayColor: overlay(),
+        minimumSize: WidgetStatePropertyAll<Size>(
+          Size(_menuMinWidth, density.rowHeight),
+        ),
+        padding: const WidgetStatePropertyAll<EdgeInsets>(
+          EdgeInsets.symmetric(horizontal: Space.m),
+        ),
+        splashFactory: NoSplash.splashFactory,
+      ),
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(color: c.text, borderRadius: Radii.rowRadius),

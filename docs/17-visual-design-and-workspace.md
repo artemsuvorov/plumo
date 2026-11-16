@@ -148,6 +148,7 @@ Android keeps single-column navigation. It gets the same tokens and components a
 | Area | Windows | Android |
 |---|---|---|
 | Context menu | Right-click on notes, folders, tabs, and the editor | Long-press, bottom sheet |
+| Menu look | One `ContextMenu` component: interface text (`ui.body`), an icon per action, dividers between groups (create, change, delete), compact rows (row height), Delete in the danger color with its word and icon. Menus from the vault switcher share the row look through the menu theme. | The same component at touch density |
 | Drag-and-drop | Note to folder; tab reorder; tab to split | Not in M3.5 |
 | Search panel | In the sidebar, `Ctrl+Shift+F`; titles only until M4 | Full-screen search from the top bar |
 | Quick open | `Ctrl+O` or `Ctrl+P`, floating | The search screen |

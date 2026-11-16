@@ -322,6 +322,57 @@ void main() {
     expect(storage.textOf('Untitled.md'), '');
   }, variant: desktop);
 
+  testWidgets('row menus have icons, groups, and compact rows', (tester) async {
+    (await givenVault(tester, 'Work')).addFolder('Projects');
+    await pumpWorkspace(tester);
+
+    await tester.tap(find.byTooltip('Actions for Projects'));
+    await tester.pumpAndSettle();
+
+    for (final IconData icon in <IconData>[
+      PlumoIcons.newNote,
+      PlumoIcons.newFolder,
+      PlumoIcons.rename,
+      PlumoIcons.move,
+      PlumoIcons.delete,
+    ]) {
+      expect(find.byIcon(icon), findsWidgets);
+    }
+    expect(find.byType(PopupMenuDivider), findsNWidgets(2));
+    final double rowHeight = tester
+        .getSize(
+          find
+              .ancestor(of: find.text('Rename'), matching: find.byType(InkWell))
+              .first,
+        )
+        .height;
+    expect(rowHeight, PlumoDensity.compact.rowHeight);
+  }, variant: desktop);
+
+  testWidgets('the more button of a row stays while its menu is open', (
+    tester,
+  ) async {
+    (await givenVault(tester, 'Work')).addFolder('Projects');
+    await pumpWorkspace(tester);
+    double opacity() => tester
+        .widget<Opacity>(
+          find.ancestor(
+            of: find.byTooltip('Actions for Projects'),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .opacity;
+    expect(opacity(), 0, reason: 'hidden until hovered or selected');
+
+    await tester.tap(find.byTooltip('Actions for Projects'));
+    await tester.pumpAndSettle();
+    expect(opacity(), 1);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(opacity(), 0);
+  }, variant: desktop);
+
   testWidgets('entries are renamed in place from their menu', (tester) async {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
     storage.addFile('Old.md', 'text');

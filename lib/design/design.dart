@@ -11,5 +11,6 @@ export 'plumo_theme.dart';
 export 'plumo_typography.dart';
 export 'section_label.dart';
 export 'bar_strip.dart';
+export 'context_menu.dart';
 export 'inline_name_field.dart';
 export 'notice_bar.dart';
