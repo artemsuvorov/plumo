@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../design/design.dart';
+
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
@@ -8,17 +10,20 @@ class AboutPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('About Plumo')),
       body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Text('Local-first Markdown notes.'),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () =>
-                  showLicensePage(context: context, applicationName: 'Plumo'),
-              child: const Text('Licenses'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(Space.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Text('Local-first Markdown notes.'),
+              const SizedBox(height: Space.l),
+              OutlinedButton(
+                onPressed: () =>
+                    showLicensePage(context: context, applicationName: 'Plumo'),
+                child: const Text('Licenses'),
+              ),
+            ],
+          ),
         ),
       ),
     );

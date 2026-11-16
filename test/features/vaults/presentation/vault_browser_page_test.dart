@@ -9,6 +9,7 @@ import 'package:plumo/features/vaults/domain/vault_storage.dart';
 import 'package:plumo/features/vaults/presentation/vault_browser_page.dart';
 
 import '../../../support/vault_fakes.dart';
+import '../../../support/plumo_test_theme.dart';
 
 void main() {
   late FakeVaultStorage storage;
@@ -19,6 +20,7 @@ void main() {
   Future<void> pumpBrowser(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: plumoTestTheme,
         home: VaultBrowserPage(
           title: 'Personal',
           notes: notes = NoteService(SerializedVaultStorage(storage)),

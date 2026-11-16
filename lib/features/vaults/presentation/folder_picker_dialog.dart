@@ -1,7 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../design/design.dart';
 import '../domain/vault_path.dart';
 import 'vault_list_view_model.dart';
+
+/// Size of the folder list; dialogs do not size themselves to a list.
+const double _pickerWidth = 360;
+const double _pickerHeight = 320;
 
 /// Lists the folders directly inside a folder, for [showFolderPicker].
 typedef SubfolderLister = Future<VaultActionResult<List<VaultPath>>> Function(
@@ -88,21 +93,21 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
     final String? error = _error;
     return AlertDialog(
       title: Text(widget.title),
-      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(vertical: Space.m),
       content: SizedBox(
-        width: 360,
-        height: 320,
+        width: _pickerWidth,
+        height: _pickerHeight,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: const EdgeInsets.symmetric(horizontal: Space.xl),
               child: Text(
                 _folder.isRoot ? 'In: vault root' : 'In: $_folder',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.s),
             Expanded(
               child: error != null
                   ? Center(child: Text(error, textAlign: TextAlign.center))
@@ -112,13 +117,13 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
                       children: <Widget>[
                         if (!_folder.isRoot)
                           ListTile(
-                            leading: const Icon(Icons.arrow_upward),
+                            leading: const Icon(PlumoIcons.folderUp),
                             title: const Text('Up one level'),
                             onTap: () => _show(_folder.parent),
                           ),
                         for (final VaultPath folder in subfolders)
                           ListTile(
-                            leading: const Icon(Icons.folder_outlined),
+                            leading: const Icon(PlumoIcons.folder),
                             title: Text(folder.name),
                             onTap: () => _show(folder),
                           ),

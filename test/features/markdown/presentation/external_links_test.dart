@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:plumo/features/markdown/domain/link_target.dart';
 import 'package:plumo/features/markdown/presentation/external_links.dart';
 
+import '../../../support/plumo_test_theme.dart';
+
 void main() {
   late List<Uri> opened;
 
@@ -23,6 +25,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
+        theme: plumoTestTheme,
         home: provide
             ? ExternalLinks(
                 open:

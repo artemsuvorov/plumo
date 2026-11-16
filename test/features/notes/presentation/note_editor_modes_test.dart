@@ -15,6 +15,7 @@ import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
 
 import '../../../support/vault_fakes.dart';
+import '../../../support/plumo_test_theme.dart';
 
 /// Longer than the autosave delay, so a scheduled save has run.
 const Duration _afterAutosave = Duration(seconds: 1);
@@ -71,6 +72,7 @@ void main() {
           return true;
         },
         child: MaterialApp(
+          theme: plumoTestTheme,
           home: Builder(
             builder: (BuildContext context) => Scaffold(
               body: TextButton(

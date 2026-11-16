@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../design/design.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/presentation/note_editor_page.dart';
 import '../domain/vault_path.dart';
@@ -208,12 +209,12 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                 IconButton(
                   tooltip: 'New folder',
                   onPressed: _createFolder,
-                  icon: const Icon(Icons.create_new_folder_outlined),
+                  icon: const Icon(PlumoIcons.newFolder),
                 ),
               IconButton(
                 tooltip: 'Refresh',
                 onPressed: _viewModel.load,
-                icon: const Icon(Icons.refresh),
+                icon: const Icon(PlumoIcons.refresh),
               ),
             ],
           ),
@@ -223,7 +224,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
             ),
             VaultBrowserFailed(:final String message) => Center(
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(Space.xl),
                 child: Text(message, textAlign: TextAlign.center),
               ),
             ),
@@ -232,15 +233,16 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
               _EmptyFolder(onCreateNote: _createNote),
             VaultBrowserLoaded(:final List<VaultEntry> entries) =>
               ListView.builder(
-                padding: const EdgeInsets.only(bottom: 88),
+                padding: EdgeInsets.only(
+                  top: Space.xs,
+                  bottom: floatingActionsClearance(context),
+                ),
                 itemCount: entries.length,
                 itemBuilder: (BuildContext context, int index) {
                   final VaultEntry entry = entries[index];
                   return ListTile(
                     leading: Icon(
-                      entry.isDirectory
-                          ? Icons.folder_outlined
-                          : Icons.description_outlined,
+                      entry.isDirectory ? PlumoIcons.folder : PlumoIcons.note,
                     ),
                     title: Text(entry.path.name),
                     onTap: () => entry.isDirectory
@@ -248,6 +250,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                         : _openNote(entry.path),
                     trailing: PopupMenuButton<void>(
                       tooltip: 'Actions for ${entry.path.name}',
+                      icon: const Icon(PlumoIcons.more),
                       itemBuilder: (BuildContext context) =>
                           <PopupMenuEntry<void>>[
                             PopupMenuItem<void>(
@@ -271,7 +274,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           floatingActionButton: loaded
               ? FloatingActionButton.extended(
                   onPressed: _createNote,
-                  icon: const Icon(Icons.add),
+                  icon: const Icon(PlumoIcons.add),
                   label: const Text('New note'),
                 )
               : null,
@@ -290,12 +293,12 @@ class _EmptyFolder extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             const Text('No notes or folders here yet'),
-            const SizedBox(height: 12),
+            const SizedBox(height: Space.m),
             FilledButton(
               onPressed: onCreateNote,
               child: const Text('Create your first note'),

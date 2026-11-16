@@ -1,0 +1,32 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Every icon the app shows, by meaning.
+///
+/// One family, outline style (D-15). `material_ui` ships the classic
+/// Material Icons font, not Material Symbols, so these are its outlined
+/// variants. Swapping the set means changing this file only.
+abstract final class PlumoIcons {
+  static const IconData add = Icons.add;
+  static const IconData appearance = Icons.contrast_outlined;
+  static const IconData edit = Icons.edit_outlined;
+  static const IconData error = Icons.error_outline;
+  static const IconData folder = Icons.folder_outlined;
+  static const IconData folderOpen = Icons.folder_open_outlined;
+  static const IconData folderUp = Icons.arrow_upward;
+  static const IconData home = Icons.home_outlined;
+  static const IconData info = Icons.info_outline;
+  static const IconData more = Icons.more_horiz;
+  static const IconData newFolder = Icons.create_new_folder_outlined;
+  static const IconData note = Icons.description_outlined;
+  static const IconData read = Icons.menu_book_outlined;
+  static const IconData refresh = Icons.refresh;
+  static const IconData saved = Icons.check;
+  static const IconData saving = Icons.sync;
+  static const IconData settings = Icons.settings_outlined;
+  static const IconData taskDone = Icons.check_box_outlined;
+  static const IconData taskOpen = Icons.check_box_outline_blank;
+  static const IconData vault = Icons.book_outlined;
+  static const IconData vaultMissing = Icons.report_problem_outlined;
+  static const IconData viewMode = Icons.visibility_outlined;
+  static const IconData warning = Icons.warning_amber_outlined;
+}

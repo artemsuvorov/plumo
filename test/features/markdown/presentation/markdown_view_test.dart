@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:plumo/design/design.dart';
 import 'package:plumo/features/markdown/data/markdown_package_parser.dart';
 import 'package:plumo/features/markdown/presentation/markdown_view.dart';
 
 import '../../../support/markdown_outline.dart';
+import '../../../support/plumo_test_theme.dart';
 
 void main() {
   late List<String> followed;
@@ -20,7 +22,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
-        theme: theme,
+        theme: theme ?? plumoTestTheme,
         home: Scaffold(
           body: MarkdownView(
             document: parseMarkdown(source),
@@ -180,15 +182,18 @@ void main() {
     expect(find.text('This note is empty.'), findsOne);
   });
 
-  testWidgets('colors come from the theme', (tester) async {
-    final ThemeData dark = ThemeData(brightness: Brightness.dark);
+  testWidgets('colors come from the design tokens', (tester) async {
+    final ThemeData dark = buildPlumoTheme(
+      PlumoColors.dark,
+      density: PlumoDensity.compact,
+    );
     await show(tester, 'Plain and [a link](https://example.com).', theme: dark);
 
     final RichText paragraph = tester
         .widgetList<RichText>(find.byType(RichText))
         .firstWhere((RichText r) => r.text.toPlainText().startsWith('Plain'));
-    expect(paragraph.text.style!.color, dark.textTheme.bodyLarge!.color);
-    expect(styleOf(tester, 'a link').color, dark.colorScheme.primary);
+    expect(paragraph.text.style!.color, PlumoColors.dark.text);
+    expect(styleOf(tester, 'a link').color, PlumoColors.dark.accent);
   });
 
   testWidgets('a large note builds only the blocks near the viewport', (

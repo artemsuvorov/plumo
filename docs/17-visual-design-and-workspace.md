@@ -29,7 +29,7 @@ Avoid: stacks of cards, gradients, heavy shadows, stock Material look (floating 
 
 ## Design tokens (initial concept)
 
-Tokens are semantic roles. The values are the first proposal.
+Tokens are semantic roles. They are implemented in `lib/design/` (slice 1); the tables below match the code.
 
 ### Color roles
 
@@ -40,19 +40,23 @@ Tokens are semantic roles. The values are the first proposal.
 | `raised` | `#FFFFFF` | `#232328` | Menus, dialogs, palette |
 | `hover` | `#ECECE9` | `#26262C` | Row and control hover |
 | `selected` | `#E6E4F5` | `#2D2A3D` | Selected row, active item |
-| `border` | `#E4E4E0` | `#2B2B31` | Hairlines and control outlines |
+| `border` | `#E4E4E0` | `#2B2B31` | Hairlines between areas (decorative) |
+| `controlBorder` | `#85858D` | `#76767F` | Outlines that identify a control, such as a text field |
 | `text` | `#1E1E22` | `#E7E7EA` | Primary text |
 | `textMuted` | `#63636B` | `#A0A0AA` | Secondary text, inactive tabs |
 | `textFaint` | `#8E8E96` | `#6F6F7A` | Hints, syntax markers, metadata |
 | `accent` | `#6A4BC4` | `#B49CF2` | Links, focus ring, active marker |
+| `onAccent` | `#FCFCFB` | `#17171A` | Text on an accent fill (filled buttons) |
 | `danger` | `#C0392B` | `#F0857A` | Destructive actions, failed saves |
-| `warning` | `#9A6700` | `#E3B341` | Changed on disk, conflicts |
+| `warning` | `#8F6000` | `#E3B341` | Changed on disk, conflicts |
 | `success` | `#2E7D4F` | `#6CC495` | Saved, up to date |
 | `codeBg` | `#F1F1EE` | `#202025` | Code blocks and inline code |
 
 The accent is a muted plum, a nod to the name. It is the only hue in the interface besides the three status colors, which always appear with an icon or a word.
 
-Contrast: `text` on `canvas` and `textMuted` on `chrome` must meet WCAG AA (4.5:1); `textFaint` is for non-essential text only. Verify the final values with a contrast checker during M3.5; the table above has not been measured.
+Contrast is measured by `test/design/contrast_test.dart` for both themes. Every pair the app draws meets WCAG AA: `text` and `textMuted` on every background (4.5:1); `accent` and the three status colors on `canvas`, `chrome`, and `raised` (4.5:1); `onAccent` on `accent`; and `controlBorder` and the focus ring against the backgrounds (3:1 for non-text). `textFaint` (about 3:1) is for non-essential text only; hints and placeholders use `textMuted`.
+
+Changes from the first proposal, made when measuring: the light `warning` was darkened from `#9A6700` (4.46:1 on `chrome`) to `#8F6000`; `controlBorder` was added because the hairline `border` (about 1.3:1) cannot identify a control; `onAccent` names the text color on filled accent buttons.
 
 ### Typography
 
@@ -62,10 +66,11 @@ Contrast: `text` on `canvas` and `textMuted` on `chrome` must meet WCAG AA (4.5:
 | `ui.body` | Inter | 13 / 20 | 400 | Rows, tabs, menus (desktop) |
 | `ui.bodyTouch` | Inter | 15 / 22 | 400 | Rows and menus (Android) |
 | `ui.label` | Inter | 11 / 16, wide tracking | 600 | Section labels |
-| `ui.title` | Inter | 14 / 20 | 600 | Dialog and panel titles |
+| `ui.title` | Inter | 14 / 20 | 600 | Dialog, panel, and bar titles (desktop) |
+| `ui.titleTouch` | Inter | 17 / 24 | 600 | The same on Android |
 | `doc.body` | Inter | 16 / 26 | 400 | Document text |
 | `doc.h1` | Inter | 28 / 36 | 700 | |
-| `doc.h2` | Inter | 22 / 30 | 650 | |
+| `doc.h2` | Inter | 22 / 30 | 600 | 650 in the concept; the bundled static fonts step by 100 |
 | `doc.h3` | Inter | 18 / 26 | 600 | |
 | `doc.h4`–`h6` | Inter | 16 / 26 | 600 | h5 and h6 use `textMuted` |
 | `doc.code` | JetBrains Mono | 14 / 22 | 400 | Code blocks, inline code, Source mode |
@@ -73,7 +78,7 @@ Contrast: `text` on `canvas` and `textMuted` on `chrome` must meet WCAG AA (4.5:
 - Document measure: at most 720 logical pixels wide, centered in its pane, with 24 px side padding on narrow panes.
 - Paragraph spacing 12; a heading has 28 above and 8 below; list items 4 apart.
 - Respect the system text scale; sizes above are at scale 1.0.
-- Font choice is D-15 in `docs/12-open-decisions.md`: bundling fonts makes Windows and Android identical at the cost of a few megabytes. A serif document font is a possible later option, not part of the first pass.
+- Fonts are bundled (D-15, ADR-009): Inter 4.1 in regular, italic, medium, semibold, bold, and bold italic, and JetBrains Mono 2.304 in regular, italic, and bold; about 3.3 MB. Their SIL Open Font License texts are bundled beside them and shown on the licenses page (Settings, About, Licenses). A serif document font is a possible later option, not part of the first pass.
 
 ### Spacing, shape, elevation, motion
 
@@ -86,7 +91,7 @@ Contrast: `text` on `canvas` and `textMuted` on `chrome` must meet WCAG AA (4.5:
 
 ### Icons
 
-Outline icons with one stroke weight (1.5 px at 16 px), 16 px on desktop and 20–24 px on touch, colored `textMuted` and `text` when active. One icon family for the whole app (D-15).
+Outline icons, 16 px on desktop and 20–24 px on touch, colored `textMuted` and `text` when active. One icon family for the whole app (D-15, ADR-009): the outlined variants of the Material Icons font that `material_ui` ships, reached only through `PlumoIcons`, so the set can be replaced in one file. Their stroke is not exactly the 1.5 px of the concept.
 
 ## Workspace model (Windows)
 
@@ -147,7 +152,10 @@ Initial shortcut map (Windows): `Ctrl+N` new note, `Ctrl+O` quick open, `Ctrl+W`
 
 ## Implementation notes
 
-- Tokens are a small set of immutable Dart classes exposed through theme extensions, with `material_ui`'s theme configured from them, so existing Material widgets pick up the look and custom widgets read tokens directly.
+- Tokens live in `lib/design/`: `PlumoColors`, `PlumoTypography`, and `PlumoDensity` are theme extensions; `Space`, `Radii`, `Strokes`, and `PlumoMotion` are constants; `buildPlumoTheme` configures `material_ui`'s component themes from them, so stock widgets pick up the look and custom widgets read tokens directly. Ripples are off; hover and press are tints, and keyboard focus draws a ring.
+- Density follows the platform: compact on Windows, touch on Android.
+- `test/design/token_usage_test.dart` fails when a file outside `lib/design/` writes a color, font size, radius, spacing value, or icon of its own. Files not yet converted are listed in the test with the slice that converts them.
+- The theme choice (System, Light, Dark) is in Settings and stored in `settings.json` in app support storage: versioned JSON written atomically. A damaged file is renamed aside and the defaults are used; a file from a newer version is left untouched and changes are not saved for the session.
 - Custom widgets are expected for the tab bar, split view, tree rows, and status bar. Dialogs, menus, text fields, and scrolling keep using `material_ui` widgets, restyled.
 - Before writing a split view, check whether a maintained package fits; a dependency needs the owner's approval as usual.
 - Golden tests are optional and limited to a few token-driven components; behavior is covered by widget tests.

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../design/design.dart';
 import '../../notes/application/note_service.dart';
 import '../application/vault_service.dart';
 import '../domain/vault.dart';
@@ -39,7 +40,7 @@ class VaultListPage extends StatelessWidget {
               child: CircularProgressIndicator(),
             ),
             VaultListFailed(:final String message) => _Message(
-              icon: Icons.error_outline,
+              icon: PlumoIcons.error,
               text: message,
             ),
             VaultListLoaded(:final List<VaultSummary> vaults) => _buildList(
@@ -58,23 +59,22 @@ class VaultListPage extends StatelessWidget {
   Widget _buildList(BuildContext context, List<VaultSummary> vaults) {
     final String? notice = storageNotice;
     return ListView(
-      padding: const EdgeInsets.only(bottom: 88),
+      padding: EdgeInsets.only(
+        bottom: floatingActionsClearance(
+          context,
+          buttons: pickDirectory == null ? 1 : 2,
+        ),
+      ),
       children: <Widget>[
         if (notice != null)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Card(
-              child: ListTile(
-                leading: const Icon(Icons.warning_amber_outlined),
-                title: Text(notice),
-              ),
-            ),
-          ),
+          NoticeBar(tone: NoticeTone.warning, message: notice),
         if (vaults.isEmpty)
           const Padding(
-            padding: EdgeInsets.all(32),
+            padding: EdgeInsets.all(Space.xxl),
             child: Center(child: Text('No vaults yet')),
-          ),
+          )
+        else
+          const SectionLabel('Vaults'),
         for (final VaultSummary summary in vaults)
           _VaultTile(
             summary: summary,
@@ -95,15 +95,15 @@ class VaultListPage extends StatelessWidget {
           FloatingActionButton.extended(
             heroTag: 'open-folder',
             onPressed: () => _addFolder(context, picker),
-            icon: const Icon(Icons.folder_open),
+            icon: const Icon(PlumoIcons.folderOpen),
             label: const Text('Open folder'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.m),
         ],
         FloatingActionButton.extended(
           heroTag: 'new-vault',
           onPressed: () => _create(context),
-          icon: const Icon(Icons.add),
+          icon: const Icon(PlumoIcons.add),
           label: const Text('New vault'),
         ),
       ],
@@ -231,7 +231,8 @@ class _VaultTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       leading: Icon(
-        summary.available ? Icons.book_outlined : Icons.report_problem_outlined,
+        summary.available ? PlumoIcons.vault : PlumoIcons.vaultMissing,
+        color: summary.available ? null : PlumoColors.of(context).warning,
       ),
       title: Text(summary.vault.name),
       subtitle: Text(
@@ -242,6 +243,7 @@ class _VaultTile extends StatelessWidget {
       onTap: onOpen,
       trailing: PopupMenuButton<void>(
         tooltip: 'Vault actions',
+        icon: const Icon(PlumoIcons.more),
         itemBuilder: (BuildContext context) => <PopupMenuEntry<void>>[
           PopupMenuItem<void>(
             onTap: onRemove,
@@ -302,12 +304,12 @@ class _Message extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Space.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(icon, size: 40),
-            const SizedBox(height: 12),
+            Icon(icon, size: Space.xxl),
+            const SizedBox(height: Space.m),
             Text(text, textAlign: TextAlign.center),
           ],
         ),

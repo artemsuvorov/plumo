@@ -4,6 +4,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../design/design.dart';
 import '../../markdown/application/markdown_parser.dart';
 import '../../markdown/domain/markdown_document.dart';
 import '../../markdown/presentation/external_links.dart';
@@ -275,8 +276,12 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
       textAlignVertical: TextAlignVertical.top,
       style: _editingMode == EditorMode.source ? look.code : look.body,
       decoration: const InputDecoration(
+        // The editor is the page, not a field: no outline in any state,
+        // which the theme's field borders would otherwise draw.
         border: InputBorder.none,
-        contentPadding: EdgeInsets.all(16),
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: EdgeInsets.all(Space.l),
         hintText: 'Start writing',
       ),
     );
@@ -312,13 +317,12 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
                     onPressed: _toggleReading,
                     tooltip: _mode.isEditing ? 'Read' : 'Edit',
                     icon: Icon(
-                      _mode.isEditing
-                          ? Icons.menu_book_outlined
-                          : Icons.edit_outlined,
+                      _mode.isEditing ? PlumoIcons.read : PlumoIcons.edit,
                     ),
                   ),
                   PopupMenuButton<EditorMode>(
                     tooltip: 'View mode',
+                    icon: const Icon(PlumoIcons.more),
                     onSelected: _setMode,
                     itemBuilder: (BuildContext context) =>
                         <PopupMenuEntry<EditorMode>>[
@@ -336,7 +340,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             body: switch ((document, loadError)) {
               (_, final String message?) => Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(Space.xl),
                   child: Text(message, textAlign: TextAlign.center),
                 ),
               ),
@@ -456,7 +460,7 @@ class _ReadingPaneState extends State<_ReadingPane> {
     if (_failed) {
       return const Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: EdgeInsets.all(Space.xl),
           child: Text(
             'This note could not be shown as formatted text. '
             'Switch to Source to see it.',
@@ -484,24 +488,38 @@ class _SaveIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (IconData icon, String label)? shown = switch (state) {
+    final PlumoColors colors = PlumoColors.of(context);
+    final (IconData icon, String label, Color tint)? shown = switch (state) {
       SaveState.clean || SaveState.gone => null,
-      SaveState.dirty || SaveState.saving => (Icons.sync, 'Saving…'),
-      SaveState.saved => (Icons.check, 'Saved'),
-      SaveState.failed => (Icons.error_outline, 'Save failed'),
-      SaveState.changedOnDisk => (Icons.warning_amber_outlined, 'Not saved'),
+      SaveState.dirty ||
+      SaveState.saving => (PlumoIcons.saving, 'Saving…', colors.textMuted),
+      SaveState.saved => (PlumoIcons.saved, 'Saved', colors.success),
+      SaveState.failed => (PlumoIcons.error, 'Save failed', colors.danger),
+      SaveState.changedOnDisk => (
+        PlumoIcons.warning,
+        'Not saved',
+        colors.warning,
+      ),
     };
     if (shown == null) {
       return const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: Space.m),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(shown.$1, size: 18),
-          const SizedBox(width: 6),
-          Text(shown.$2),
+          Icon(
+            shown.$1,
+            size: PlumoDensity.of(context).iconSize,
+            color: shown.$3,
+          ),
+          const SizedBox(width: Space.xs),
+          Text(
+            shown.$2,
+            style: PlumoTypography.of(context).small
+                .copyWith(color: colors.textMuted),
+          ),
         ],
       ),
     );
@@ -517,22 +535,24 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String? detail = document.failureMessage;
-    final (String text, List<Widget> actions) = switch (document.state) {
-      SaveState.failed => (
-        'This note could not be saved. ${detail ?? ''}',
-        <Widget>[
+    return switch (document.state) {
+      SaveState.failed => NoticeBar(
+        tone: NoticeTone.danger,
+        message: 'This note could not be saved. ${detail ?? ''}',
+        actions: <Widget>[
           TextButton(onPressed: document.flush, child: const Text('Retry')),
         ],
       ),
-      SaveState.changedOnDisk => (
-        <String>[
+      SaveState.changedOnDisk => NoticeBar(
+        tone: NoticeTone.warning,
+        message: <String>[
           document.diskVersionMissing
               ? 'This note was deleted outside Plumo.'
               : 'This note was changed outside Plumo.',
           'Your edits are not saved.',
           ?detail,
         ].join(' '),
-        <Widget>[
+        actions: <Widget>[
           TextButton(
             onPressed: document.keepMine,
             child: const Text('Keep mine'),
@@ -543,24 +563,7 @@ class _Notice extends StatelessWidget {
           ),
         ],
       ),
-      _ => ('', const <Widget>[]),
+      _ => const SizedBox.shrink(),
     };
-    if (actions.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final ColorScheme colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(text, style: TextStyle(color: colors.onErrorContainer)),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
-          ],
-        ),
-      ),
-    );
   }
 }

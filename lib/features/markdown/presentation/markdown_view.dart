@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../design/design.dart';
 import '../domain/markdown_document.dart';
 
 /// Every visual choice of the Markdown renderer, in one place.
@@ -22,32 +23,22 @@ final class MarkdownStyle {
     this.maxWidth = 720,
   });
 
+  /// The document styles of the design tokens attached to [theme].
   factory MarkdownStyle.fromTheme(ThemeData theme) {
-    final TextTheme text = theme.textTheme;
-    final TextStyle body = text.bodyLarge!.copyWith(height: 1.6);
+    final PlumoColors colors = theme.extension<PlumoColors>()!;
+    final PlumoTypography type = theme.extension<PlumoTypography>()!;
+    final TextStyle body = type.docBody.copyWith(color: colors.text);
     return MarkdownStyle(
       body: body,
       headings: <TextStyle>[
-        text.headlineMedium!.copyWith(fontWeight: FontWeight.w700),
-        text.headlineSmall!.copyWith(fontWeight: FontWeight.w600),
-        text.titleLarge!.copyWith(fontWeight: FontWeight.w600),
-        body.copyWith(fontWeight: FontWeight.w700),
-        body.copyWith(fontWeight: FontWeight.w700),
-        body.copyWith(
-          fontWeight: FontWeight.w700,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+        for (final (int index, TextStyle heading) in type.docHeadings.indexed)
+          heading.copyWith(color: index < 4 ? colors.text : colors.textMuted),
       ],
-      code: body.copyWith(
-        fontFamily: 'monospace',
-        fontFamilyFallback: const <String>['Consolas', 'Courier New'],
-        fontSize: (body.fontSize ?? 16) - 2,
-        height: 1.5,
-      ),
-      linkColor: theme.colorScheme.primary,
-      mutedColor: theme.colorScheme.onSurfaceVariant,
-      ruleColor: theme.colorScheme.outlineVariant,
-      codeBackground: theme.colorScheme.surfaceContainerHighest,
+      code: type.code.copyWith(color: colors.text),
+      linkColor: colors.accent,
+      mutedColor: colors.textMuted,
+      ruleColor: colors.border,
+      codeBackground: colors.codeBackground,
     );
   }
 

@@ -47,7 +47,7 @@ Dependencies should point inward. Domain models and application rules must not d
 - `accounts`: provider auth, token refresh/revocation, secure storage.
 - `settings`: theme, editor settings, per-vault preferences.
 - `workspace`: tabs, tab groups, splits, panel sizes, and their persisted layout (M3.5). Layout state is app metadata and lives outside every vault.
-- `design`: design tokens and themes shared by all features (M3.5). Feature widgets read tokens; they do not define colors, sizes, or radii.
+- `design` (`lib/design/`): design tokens and themes shared by all features (M3.5). Feature widgets read tokens; they do not define colors, sizes, or radii.
 
 Do not create all feature directories and interfaces before there is code that needs them. Start with the smallest sensible structure and evolve it.
 

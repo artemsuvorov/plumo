@@ -8,6 +8,7 @@ import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
 
 import '../../../support/vault_fakes.dart';
+import '../../../support/plumo_test_theme.dart';
 
 /// Longer than the autosave delay, so a scheduled save has run.
 const Duration _afterAutosave = Duration(seconds: 1);
@@ -22,6 +23,7 @@ void main() {
     final NoteService notes = NoteService(SerializedVaultStorage(disk));
     await tester.pumpWidget(
       MaterialApp(
+        theme: plumoTestTheme,
         home: Builder(
           builder: (BuildContext context) => Scaffold(
             body: TextButton(
@@ -252,6 +254,7 @@ void main() {
     disk.files[VaultPath.parse('Idea.md')] = latin1;
     await tester.pumpWidget(
       MaterialApp(
+        theme: plumoTestTheme,
         home: NoteEditorPage(
           notes: NoteService(SerializedVaultStorage(disk)),
           path: VaultPath.parse('Idea.md'),
@@ -263,5 +266,20 @@ void main() {
     expect(find.textContaining('not valid UTF-8'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(disk.files[VaultPath.parse('Idea.md')], latin1);
+  });
+
+  testWidgets('the editor draws no field outline, focused or not', (
+    tester,
+  ) async {
+    await openEditor(tester, content: 'Text');
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+
+    final InputDecoration decoration = tester
+        .widget<TextField>(find.byType(TextField))
+        .decoration!;
+    expect(decoration.border, InputBorder.none);
+    expect(decoration.enabledBorder, InputBorder.none);
+    expect(decoration.focusedBorder, InputBorder.none);
   });
 }

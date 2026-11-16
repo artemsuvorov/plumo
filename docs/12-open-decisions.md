@@ -131,7 +131,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-15 — Fonts and icons
 
-**Status: open; proposal in `docs/17-visual-design-and-workspace.md`, to decide at the start of M3.5.**
+**Status: decided (2026-11-16), recorded in `docs/decisions/ADR-009-fonts-and-icons.md`.** Inter and JetBrains Mono are bundled with their licenses. `material_ui` has no Material Symbols, so its outlined Material Icons are used, reached only through `PlumoIcons`; no icon package is added. The original question is kept below for context.
 
 **Question:** Bundle fonts and an icon set, or use platform defaults?
 

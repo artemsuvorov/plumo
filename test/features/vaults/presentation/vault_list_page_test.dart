@@ -6,6 +6,7 @@ import 'package:plumo/features/vaults/presentation/vault_list_page.dart';
 import 'package:plumo/features/vaults/presentation/vault_list_view_model.dart';
 
 import '../../../support/vault_fakes.dart';
+import '../../../support/plumo_test_theme.dart';
 
 void main() {
   // Built lazily inside each test body: futures created in setUp belong to
@@ -30,6 +31,7 @@ void main() {
     addTearDown(viewModel.dispose);
     await tester.pumpWidget(
       MaterialApp(
+        theme: plumoTestTheme,
         home: VaultListPage(
           viewModel: viewModel,
           pickDirectory: pickDirectory,

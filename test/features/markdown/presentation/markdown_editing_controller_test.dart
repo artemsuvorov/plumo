@@ -4,6 +4,7 @@ import 'package:plumo/features/markdown/presentation/markdown_editing_controller
 import 'package:plumo/features/markdown/presentation/markdown_view.dart';
 
 import '../../../support/markdown_outline.dart';
+import '../../../support/plumo_test_theme.dart';
 
 /// Text as the editor can hold it: the note codec gives LF for an all-CRLF
 /// file and leaves mixed and lone-CR endings as they are.
@@ -25,6 +26,7 @@ void main() {
   Future<void> pumpContext(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: plumoTestTheme,
         home: Builder(
           builder: (BuildContext c) {
             context = c;

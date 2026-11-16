@@ -165,6 +165,9 @@ Adjustments the owner made when approving the plan (2026-11-16):
 - **Priority:** tabs, basic splits, resizing, and persistence come first. Advanced drag-and-drop and drag-to-split are optional.
 - **Android** stays adapted to touch and a phone screen; it does not get the desktop workspace.
 
+Progress:
+- **Slice 1, tokens and themes:** implemented (2026-11-16); awaiting the owner's visual checkpoint. Tokens in `lib/design/`, fonts bundled (ADR-009), light, dark, and system themes with the choice in Settings, existing screens restyled. Contrast and 200% text scale are covered by tests. The Markdown renderer still has its own spacing and sizes; slice 2 moves them to tokens.
+
 M3.5 is deliberately separate from M3: M3 changes what the editor can do, M3.5 changes how the whole app looks and how its panes are arranged. Neither blocks M4 technically; the owner chooses the order after M3.
 
 Slices, in order:

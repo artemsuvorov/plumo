@@ -1,0 +1,13 @@
+/// The design system: tokens and the theme built from them.
+///
+/// Feature widgets import this library and read tokens from it; they never
+/// name a color, font size, radius, or spacing value of their own.
+library;
+
+export 'plumo_colors.dart';
+export 'plumo_icons.dart';
+export 'plumo_metrics.dart';
+export 'plumo_theme.dart';
+export 'plumo_typography.dart';
+export 'section_label.dart';
+export 'notice_bar.dart';
