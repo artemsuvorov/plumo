@@ -376,6 +376,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     setState(() => _sidebarVisible = !_sidebarVisible);
   }
 
+  void _closeSettings() {
+    if (_showSettings) {
+      setState(() => _showSettings = false);
+    }
+  }
+
   /// Settings replace the note in the main area, so the note is let go
   /// of first, like switching to another note.
   Future<void> _openSettings() async {
@@ -403,6 +409,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         const SingleActivator(LogicalKeyboardKey.keyB, control: true):
             _toggleSidebar,
         const SingleActivator(LogicalKeyboardKey.f2): _renameSelected,
+        // Escape leaves Settings, as it leaves inline fields and menus.
+        const SingleActivator(LogicalKeyboardKey.escape): _closeSettings,
         const SingleActivator(LogicalKeyboardKey.keyW, control: true): () =>
             unawaited(_closeNote()),
       },
@@ -569,7 +577,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 IconButton(
                   tooltip: 'Close settings',
                   icon: const Icon(PlumoIcons.close),
-                  onPressed: () => setState(() => _showSettings = false),
+                  onPressed: _closeSettings,
                 ),
               ],
             ),
@@ -776,7 +784,7 @@ class _VaultSwitcher extends StatelessWidget {
                           : PlumoIcons.vaultMissing,
                     ),
                     trailingIcon: vault.vault.id == current?.vault.id
-                        ? const Icon(PlumoIcons.saved)
+                        ? const Icon(PlumoIcons.check)
                         : null,
                     onPressed: () => onOpen(vault),
                     child: Text(vault.vault.name),

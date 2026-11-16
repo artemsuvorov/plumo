@@ -463,7 +463,9 @@ class NotePaneState extends State<NotePane> {
                     ),
                     PopupMenuButton<EditorMode>(
                       tooltip: 'View mode',
-                      icon: const Icon(PlumoIcons.more),
+                      // Not the "more" icon: that one means actions on an
+                      // item everywhere else.
+                      icon: const Icon(PlumoIcons.viewMode),
                       onSelected: _setMode,
                       itemBuilder: (BuildContext context) =>
                           <PopupMenuEntry<EditorMode>>[

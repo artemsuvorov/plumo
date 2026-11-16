@@ -294,7 +294,7 @@ class _VaultTile extends StatelessWidget {
       ),
       onTap: onOpen,
       trailing: PopupMenuButton<void>(
-        tooltip: 'Vault actions',
+        tooltip: 'Actions for ${summary.vault.name}',
         icon: const Icon(PlumoIcons.more),
         itemBuilder: (BuildContext context) => <PopupMenuEntry<void>>[
           PopupMenuItem<void>(

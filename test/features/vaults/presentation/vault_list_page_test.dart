@@ -193,7 +193,7 @@ void main() {
     final Vault vault = await service().createVault('Personal');
     await pumpPage(tester);
 
-    await tester.tap(find.byTooltip('Vault actions'));
+    await tester.tap(find.byTooltip('Actions for Personal'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove from list'));
     await tester.pumpAndSettle();
@@ -209,7 +209,7 @@ void main() {
     await service().createVault('Personal');
     await pumpPage(tester);
 
-    await tester.tap(find.byTooltip('Vault actions'));
+    await tester.tap(find.byTooltip('Actions for Personal'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove from list'));
     await tester.pumpAndSettle();
