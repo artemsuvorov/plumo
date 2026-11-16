@@ -12,6 +12,9 @@ abstract final class Space {
   static const double xxxl = 48;
 }
 
+/// The widest a line of document text may be, for readability.
+const double documentMeasure = 720;
+
 /// Corner radii: slightly rounded, nothing is a pill except toggles.
 abstract final class Radii {
   /// Rows, chips, inline code.

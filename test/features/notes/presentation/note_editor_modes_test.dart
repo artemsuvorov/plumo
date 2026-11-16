@@ -471,4 +471,21 @@ void main() {
       expect(disk.writeCount, 0);
     });
   });
+
+  testWidgets('editing and reading share one centered column', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await openEditor(tester, _bytes('Hello\n'));
+    final double column =
+        (1400 - MarkdownStyle.fromTheme(plumoTestTheme).maxWidth) / 2;
+
+    expect(tester.getTopLeft(find.byType(EditableText)).dx, column);
+
+    await choose(tester, EditorMode.reading);
+    final Finder paragraph = find.byWidgetPredicate(
+      (Widget w) => w is RichText && w.text.toPlainText() == 'Hello',
+    );
+    expect(tester.getTopLeft(paragraph).dx, column);
+  });
 }

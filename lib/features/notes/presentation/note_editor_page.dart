@@ -264,6 +264,15 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
 
   Widget _editor(BuildContext context, NoteDocument document) {
     final MarkdownStyle look = MarkdownStyle.fromTheme(Theme.of(context));
+    // The field spans the pane so that it scrolls from anywhere in it; its
+    // padding keeps the text to the same centered column as Reading.
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) =>
+          _field(document, look, look.sideInset(constraints.maxWidth)),
+    );
+  }
+
+  Widget _field(NoteDocument document, MarkdownStyle look, double inset) {
     return TextField(
       controller: _controller,
       focusNode: _editorFocus,
@@ -275,13 +284,16 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
       keyboardType: TextInputType.multiline,
       textAlignVertical: TextAlignVertical.top,
       style: _editingMode == EditorMode.source ? look.code : look.body,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         // The editor is the page, not a field: no outline in any state,
         // which the theme's field borders would otherwise draw.
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
-        contentPadding: EdgeInsets.all(Space.l),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: inset,
+          vertical: look.pagePadding,
+        ),
         hintText: 'Start writing',
       ),
     );

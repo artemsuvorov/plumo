@@ -221,14 +221,12 @@ class MarkdownEditingController extends TextEditingController {
         ? TextStyle(
             fontSize: look.headings[span.headingLevel - 1].fontSize,
             fontWeight: look.headings[span.headingLevel - 1].fontWeight,
-            height: 1.3,
+            height: look.headings[span.headingLevel - 1].height,
           )
         : const TextStyle(fontWeight: FontWeight.w700);
     final TextStyle? own = switch (span.kind) {
       SourceSpanKind.marker => TextStyle(
-        color: live && !onCaretLine
-            ? look.mutedColor.withValues(alpha: 0.45)
-            : look.mutedColor,
+        color: live && !onCaretLine ? look.fadedColor : look.mutedColor,
         // Markers keep the text size so that a heading's "#" does not grow.
         fontWeight: FontWeight.w400,
       ),

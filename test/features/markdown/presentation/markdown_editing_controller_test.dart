@@ -119,7 +119,7 @@ void main() {
       expect(styleOf(span, 's').decoration, TextDecoration.lineThrough);
       expect(styleOf(span, 'c').fontFamily, look.code.fontFamily);
       expect(styleOf(span, 'l').color, look.linkColor);
-      expect(styleOf(span, '](u)').color!.a, lessThan(1));
+      expect(styleOf(span, '](u)').color, look.fadedColor);
     });
 
     testWidgets('markers stay in place and are clearer on the caret line', (
@@ -133,7 +133,7 @@ void main() {
       final TextSpan span = build(c);
 
       expect(styleOf(span, '**').color, look.mutedColor);
-      expect(styleOf(span, '__').color!.a, lessThan(look.mutedColor.a));
+      expect(styleOf(span, '__').color, look.fadedColor);
     });
 
     testWidgets('source styling keeps one text size', (tester) async {

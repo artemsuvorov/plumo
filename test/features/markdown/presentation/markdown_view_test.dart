@@ -219,4 +219,74 @@ void main() {
 
     expect(find.byType(SelectionArea), findsOne);
   });
+
+  group('document layout', () {
+    Rect rectOf(WidgetTester tester, String text) => tester.getRect(
+      find.byWidgetPredicate(
+        (Widget w) => w is RichText && w.text.toPlainText() == text,
+      ),
+    );
+
+    testWidgets('short blocks start at the left of a centered column', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        '# Title\n\nShort.\n\n- item\n\n> quote',
+        size: const Size(1600, 1200),
+      );
+      final MarkdownStyle style = MarkdownStyle.fromTheme(plumoTestTheme);
+      final double column = (1600 - style.maxWidth) / 2;
+
+      expect(rectOf(tester, 'Title').left, column);
+      expect(rectOf(tester, 'Short.').left, column);
+      expect(rectOf(tester, 'item').left, column + style.listIndent);
+      expect(rectOf(tester, 'quote').left, greaterThan(column));
+    });
+
+    testWidgets('lines keep to the measure, with a margin when narrow', (
+      tester,
+    ) async {
+      final String long = List<String>.filled(80, 'word').join(' ');
+      await show(tester, long, size: const Size(1600, 1200));
+      final MarkdownStyle style = MarkdownStyle.fromTheme(plumoTestTheme);
+      expect(rectOf(tester, long).width, lessThanOrEqualTo(style.maxWidth));
+
+      await show(tester, long, size: const Size(400, 1200));
+      expect(rectOf(tester, long).left, style.pagePadding);
+      expect(rectOf(tester, long).right, 400 - style.pagePadding);
+    });
+
+    testWidgets('headings have more space above than below', (tester) async {
+      await show(tester, 'Before.\n\n## Heading\n\nAfter.\n\nLast.');
+      final MarkdownStyle style = MarkdownStyle.fromTheme(plumoTestTheme);
+      final Rect before = rectOf(tester, 'Before.');
+      final Rect heading = rectOf(tester, 'Heading');
+      final Rect after = rectOf(tester, 'After.');
+      final Rect last = rectOf(tester, 'Last.');
+
+      expect(
+        heading.top - before.bottom,
+        style.paragraphSpacing + style.headingSpaceAbove,
+      );
+      expect(after.top - heading.bottom, style.headingSpaceBelow);
+      expect(last.top - after.bottom, style.paragraphSpacing);
+    });
+
+    testWidgets('list items sit closer together than paragraphs', (
+      tester,
+    ) async {
+      await show(tester, '- one\n- two\n\nAfter.');
+      final MarkdownStyle style = MarkdownStyle.fromTheme(plumoTestTheme);
+
+      expect(
+        rectOf(tester, 'two').top - rectOf(tester, 'one').bottom,
+        style.listItemSpacing,
+      );
+      expect(
+        rectOf(tester, 'After.').top - rectOf(tester, 'two').bottom,
+        style.paragraphSpacing,
+      );
+    });
+  });
 }

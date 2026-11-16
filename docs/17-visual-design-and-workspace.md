@@ -75,8 +75,9 @@ Changes from the first proposal, made when measuring: the light `warning` was da
 | `doc.h4`–`h6` | Inter | 16 / 26 | 600 | h5 and h6 use `textMuted` |
 | `doc.code` | JetBrains Mono | 14 / 22 | 400 | Code blocks, inline code, Source mode |
 
-- Document measure: at most 720 logical pixels wide, centered in its pane, with 24 px side padding on narrow panes.
-- Paragraph spacing 12; a heading has 28 above and 8 below; list items 4 apart.
+- Document measure: at most 720 logical pixels wide (`documentMeasure`), centered in its pane, with 24 px side padding on narrow panes. Every block starts at the column's left edge. Reading, Live Preview, and Source use the same column, and the whole pane scrolls, not only the column.
+- Paragraph spacing 12; a heading has 28 above and 8 below; list items 4 apart. Implemented in `MarkdownStyle` (slice 2) and covered by layout tests.
+- In Live Preview, syntax markers on the caret line use `textMuted` and the others `textFaint`. Source mode uses `doc.code` throughout.
 - Respect the system text scale; sizes above are at scale 1.0.
 - Fonts are bundled (D-15, ADR-009): Inter 4.1 in regular, italic, medium, semibold, bold, and bold italic, and JetBrains Mono 2.304 in regular, italic, and bold; about 3.3 MB. Their SIL Open Font License texts are bundled beside them and shown on the licenses page (Settings, About, Licenses). A serif document font is a possible later option, not part of the first pass.
 

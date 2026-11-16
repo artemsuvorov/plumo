@@ -16,11 +16,7 @@ final Map<String, RegExp> _forbidden = <String, RegExp>{
 };
 
 /// Files not yet moved to tokens, with the slice that moves them.
-const Set<String> _pending = <String>{
-  // M3.5 slice 2, document typography.
-  'lib/features/markdown/presentation/markdown_view.dart',
-  'lib/features/markdown/presentation/markdown_editing_controller.dart',
-};
+const Set<String> _pending = <String>{};
 
 void main() {
   test('widgets outside the design layer use tokens only', () {

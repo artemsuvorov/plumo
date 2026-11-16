@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,8 +8,9 @@ import '../domain/markdown_document.dart';
 
 /// Every visual choice of the Markdown renderer, in one place.
 ///
-/// The block and inline widgets below read only this, so restyling Markdown
-/// (M3.5) means changing how a [MarkdownStyle] is built, not the renderer.
+/// The block and inline widgets below read only this, and it is built from
+/// the design tokens, so restyling Markdown means changing the tokens or
+/// [MarkdownStyle.fromTheme], not the renderer.
 @immutable
 final class MarkdownStyle {
   const MarkdownStyle({
@@ -16,11 +19,15 @@ final class MarkdownStyle {
     required this.code,
     required this.linkColor,
     required this.mutedColor,
+    required this.fadedColor,
     required this.ruleColor,
     required this.codeBackground,
-    this.blockSpacing = 12,
-    this.headingSpacing = 12,
-    this.maxWidth = 720,
+    this.paragraphSpacing = Space.m,
+    this.headingSpaceAbove = Space.xl + Space.xs,
+    this.headingSpaceBelow = Space.s,
+    this.listItemSpacing = Space.xs,
+    this.maxWidth = documentMeasure,
+    this.pagePadding = Space.xl,
   });
 
   /// The document styles of the design tokens attached to [theme].
@@ -37,6 +44,7 @@ final class MarkdownStyle {
       code: type.code.copyWith(color: colors.text),
       linkColor: colors.accent,
       mutedColor: colors.textMuted,
+      fadedColor: colors.textFaint,
       ruleColor: colors.border,
       codeBackground: colors.codeBackground,
     );
@@ -48,16 +56,40 @@ final class MarkdownStyle {
   final List<TextStyle> headings;
   final TextStyle code;
   final Color linkColor;
+
+  /// Quotes, list markers, and syntax markers near the caret.
   final Color mutedColor;
+
+  /// Syntax markers away from the caret in Live Preview.
+  final Color fadedColor;
   final Color ruleColor;
   final Color codeBackground;
-  final double blockSpacing;
 
-  /// Extra space above a heading that is not the first block.
-  final double headingSpacing;
+  /// Space after a paragraph and most other blocks.
+  final double paragraphSpacing;
 
-  /// The widest a line of text may be, for readability.
+  /// Space above a heading that is not the first block.
+  final double headingSpaceAbove;
+
+  /// Space between a heading and what follows it.
+  final double headingSpaceBelow;
+
+  /// Space between the items of a list.
+  final double listItemSpacing;
+
+  /// The widest a line of text may be, for readability (the measure).
   final double maxWidth;
+
+  /// Space around the document inside its pane; the least side margin.
+  final double pagePadding;
+
+  /// Width kept for a bullet or number in front of a list item.
+  double get listIndent => (body.fontSize ?? Space.l) * 1.75;
+
+  /// Horizontal padding that centers a column of [maxWidth] in a pane
+  /// [width] wide, never less than [pagePadding].
+  double sideInset(double width) =>
+      math.max(pagePadding, (width - maxWidth) / 2);
 }
 
 /// Shows a parsed note, read-only. Text is selectable and blocks are built
@@ -94,23 +126,29 @@ class MarkdownView extends StatelessWidget {
         ),
       );
     }
-    return SelectionArea(
-      child: ListView.builder(
-        controller: scrollController,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        itemCount: document.blocks.length,
-        itemBuilder: (BuildContext context, int index) => Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: style.maxWidth),
-            child: _BlockView(
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        // The page scrolls across its whole width; the text keeps to a
+        // centered column and every block starts at its left edge.
+        final double inset = style.sideInset(constraints.maxWidth);
+        return SelectionArea(
+          child: ListView.builder(
+            controller: scrollController,
+            padding: EdgeInsets.symmetric(
+              horizontal: inset,
+              vertical: style.pagePadding,
+            ),
+            itemCount: document.blocks.length,
+            itemBuilder: (BuildContext context, int index) => _BlockView(
               block: document.blocks[index],
               style: style,
               onOpenLink: onOpenLink,
               isFirst: index == 0,
+              spaceBelow: style.paragraphSpacing,
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -120,12 +158,16 @@ class _BlockView extends StatelessWidget {
     required this.block,
     required this.style,
     required this.onOpenLink,
+    required this.spaceBelow,
     this.isFirst = false,
   });
 
   final MarkdownBlock block;
   final MarkdownStyle style;
   final ValueChanged<String>? onOpenLink;
+
+  /// Space after this block, chosen by its container.
+  final double spaceBelow;
   final bool isFirst;
 
   Widget _text(List<MarkdownInline> inlines, TextStyle textStyle) =>
@@ -136,11 +178,19 @@ class _BlockView extends StatelessWidget {
         onOpenLink: onOpenLink,
       );
 
-  Widget _children(List<MarkdownBlock> blocks) => Column(
+  /// Blocks inside a quote or a list item. The last one adds no space;
+  /// its container does.
+  Widget _children(List<MarkdownBlock> blocks, double between) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: <Widget>[
-      for (final MarkdownBlock child in blocks)
-        _BlockView(block: child, style: style, onOpenLink: onOpenLink),
+      for (final (int index, MarkdownBlock child) in blocks.indexed)
+        _BlockView(
+          block: child,
+          style: style,
+          onOpenLink: onOpenLink,
+          isFirst: index == 0,
+          spaceBelow: index == blocks.length - 1 ? 0 : between,
+        ),
     ],
   );
 
@@ -148,52 +198,58 @@ class _BlockView extends StatelessWidget {
   Widget build(BuildContext context) {
     final MarkdownBlock block = this.block;
     final Widget content = switch (block) {
-      HeadingBlock() => Padding(
-        padding: EdgeInsets.only(top: isFirst ? 0 : style.headingSpacing),
-        child: Semantics(
-          header: true,
-          child: _text(block.inlines, style.headings[block.level - 1]),
-        ),
+      HeadingBlock() => Semantics(
+        header: true,
+        child: _text(block.inlines, style.headings[block.level - 1]),
       ),
       ParagraphBlock() => _text(block.inlines, style.body),
-      CodeBlock() => Container(
+      CodeBlock() => DecoratedBox(
         decoration: BoxDecoration(
           color: style.codeBackground,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: Radii.menuRadius,
         ),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(Space.m),
           child: Text(block.text, style: style.code, softWrap: false),
         ),
       ),
       QuoteBlock() => Container(
-        padding: const EdgeInsets.only(left: 12),
+        padding: const EdgeInsets.only(left: Space.m),
         decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: style.ruleColor, width: 3)),
+          border: Border(
+            left: BorderSide(color: style.ruleColor, width: Strokes.quote),
+          ),
         ),
         child: DefaultTextStyle.merge(
           style: TextStyle(color: style.mutedColor),
-          child: _children(block.children),
+          child: _children(block.children, style.paragraphSpacing),
         ),
       ),
       ListBlock() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           for (final (int index, ListItem item) in block.items.indexed)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                SizedBox(
-                  width: block.ordered ? 36 : 28,
-                  child: _ListMarker(
-                    item: item,
-                    label: block.ordered ? '${block.start + index}.' : '•',
-                    style: style,
+            Padding(
+              padding: EdgeInsets.only(
+                top: index == 0 ? 0 : style.listItemSpacing,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  SizedBox(
+                    width: style.listIndent,
+                    child: _ListMarker(
+                      item: item,
+                      label: block.ordered ? '${block.start + index}.' : '•',
+                      style: style,
+                    ),
                   ),
-                ),
-                Expanded(child: _children(item.children)),
-              ],
+                  Expanded(
+                    child: _children(item.children, style.listItemSpacing),
+                  ),
+                ],
+              ),
             ),
         ],
       ),
@@ -215,11 +271,16 @@ class _BlockView extends StatelessWidget {
                 children: <Widget>[
                   for (final List<MarkdownInline> cell in row)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 6, 20, 6),
+                      padding: const EdgeInsets.fromLTRB(
+                        0,
+                        Space.s,
+                        Space.xl,
+                        Space.s,
+                      ),
                       child: _text(
                         cell,
                         index == 0
-                            ? style.body.copyWith(fontWeight: FontWeight.w700)
+                            ? style.body.copyWith(fontWeight: FontWeight.w600)
                             : style.body,
                       ),
                     ),
@@ -228,11 +289,15 @@ class _BlockView extends StatelessWidget {
           ],
         ),
       ),
-      RuleBlock() => Divider(color: style.ruleColor, height: 16),
+      RuleBlock() => Divider(color: style.ruleColor, height: Space.l),
       LiteralBlock() => Text(block.text, style: style.body),
     };
+    final bool heading = block is HeadingBlock;
     return Padding(
-      padding: EdgeInsets.only(bottom: style.blockSpacing),
+      padding: EdgeInsets.only(
+        top: heading && !isFirst ? style.headingSpaceAbove : 0,
+        bottom: heading ? style.headingSpaceBelow : spaceBelow,
+      ),
       child: content,
     );
   }
@@ -257,13 +322,14 @@ class _ListMarker extends StatelessWidget {
     }
     // A picture of the task's state. Ticking tasks is editing, which
     // Reading mode does not do.
-    return Padding(
-      padding: const EdgeInsets.only(top: 3),
+    final double fontSize = style.body.fontSize ?? Space.l;
+    return SizedBox(
+      height: fontSize * (style.body.height ?? 1),
       child: Align(
-        alignment: Alignment.topLeft,
+        alignment: Alignment.centerLeft,
         child: Icon(
-          checked ? Icons.check_box : Icons.check_box_outline_blank,
-          size: 20,
+          checked ? PlumoIcons.taskDone : PlumoIcons.taskOpen,
+          size: fontSize * 1.15,
           color: checked ? style.linkColor : style.mutedColor,
           semanticLabel: checked ? 'Done' : 'Not done',
         ),
