@@ -1,0 +1,603 @@
+import 'dart:async';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../design/design.dart';
+import '../../markdown/application/markdown_parser.dart';
+import '../../markdown/domain/markdown_document.dart';
+import '../../markdown/presentation/external_links.dart';
+import '../../markdown/presentation/markdown_editing_controller.dart';
+import '../../markdown/presentation/markdown_view.dart';
+import '../../vaults/domain/vault_path.dart';
+import '../../vaults/domain/vault_storage.dart';
+import '../application/note_document.dart';
+import '../application/note_service.dart';
+import '../domain/entry_name.dart';
+
+/// How a note is shown. All three are views of the same open document and
+/// the same text; choosing one never changes the note.
+enum EditorMode {
+  /// The raw Markdown, every character plain to see.
+  source('Source'),
+
+  /// Editable text with formatting shown inline and syntax markers faded.
+  livePreview('Live Preview'),
+
+  /// The rendered note, read-only.
+  reading('Reading');
+
+  const EditorMode(this.label);
+
+  final String label;
+
+  bool get isEditing => this != EditorMode.reading;
+}
+
+/// Shows one note in Source, Live Preview, or Reading mode, with autosave,
+/// a header with the mode controls, and notices about saving.
+///
+/// The two editing modes are one text field with two looks; Reading draws
+/// the parsed text. Switching never touches the document, so unsaved text,
+/// autosave, and external-change notices behave the same in every mode.
+///
+/// Autosave does the saving. In addition the note is flushed when the pane
+/// is closed, when the app is paused, hidden, or asked to exit, and on
+/// Ctrl+S; those flushes are best-effort. Whoever closes the pane asks
+/// [NotePaneState.prepareToLeave] first, so edits that cannot be saved are
+/// never dropped without the user's say.
+///
+/// The pane is used as a whole screen on Android ([NoteEditorPage]) and as
+/// the main area of the workspace on Windows.
+class NotePane extends StatefulWidget {
+  const NotePane({
+    super.key,
+    required this.notes,
+    required this.path,
+    this.parser = const MarkdownParser(),
+    this.initialMode = EditorMode.livePreview,
+    this.leading,
+    this.primary = false,
+    this.onGone,
+  });
+
+  final NoteService notes;
+  final VaultPath path;
+
+  /// Parses the note for Reading mode.
+  final MarkdownParser parser;
+
+  /// The mode a note opens in.
+  final EditorMode initialMode;
+
+  /// Shown before the title, such as a back button.
+  final Widget? leading;
+
+  /// Whether the header sits at the top of the screen and must leave room
+  /// for the system status bar.
+  final bool primary;
+
+  /// Called once when the note no longer exists (deleted in the app), so
+  /// the owner can close the pane.
+  final VoidCallback? onGone;
+
+  @override
+  State<NotePane> createState() => NotePaneState();
+}
+
+class NotePaneState extends State<NotePane> {
+  final MarkdownEditingController _controller = MarkdownEditingController();
+  final ScrollController _editorScroll = ScrollController();
+  final FocusNode _editorFocus = FocusNode();
+
+  /// Holds keyboard focus while reading, so that shortcuts keep working
+  /// when the text field does not have it.
+  final FocusNode _pageFocus = FocusNode(debugLabel: 'note pane');
+  late final AppLifecycleListener _lifecycle;
+
+  late EditorMode _mode = widget.initialMode;
+
+  /// The editing mode to return to from Reading.
+  late EditorMode _editingMode = widget.initialMode.isEditing
+      ? widget.initialMode
+      : EditorMode.livePreview;
+
+  /// How far the editor was scrolled when Reading was opened, 0 to 1.
+  double _readingStartFraction = 0;
+
+  NoteDocument? _document;
+  StreamSubscription<void>? _documentChanges;
+  String? _loadError;
+  bool _goneReported = false;
+  bool _discardOnClose = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onInactive: _flushBestEffort,
+      onHide: _flushBestEffort,
+      onPause: _flushBestEffort,
+      onResume: () => unawaited(_document?.checkDisk()),
+      onExitRequested: () async {
+        await _document?.flush();
+        return AppExitResponse.exit;
+      },
+    );
+    _controller.styling = _stylingOf(_editingMode);
+    _editorScroll.addListener(
+      () => _controller.scrolledTo(_scrollFraction(_editorScroll)),
+    );
+    unawaited(_open());
+  }
+
+  static MarkdownStyling _stylingOf(EditorMode mode) =>
+      mode == EditorMode.source
+      ? MarkdownStyling.source
+      : MarkdownStyling.livePreview;
+
+  static double _scrollFraction(ScrollController controller) {
+    if (!controller.hasClients) {
+      return 0;
+    }
+    final ScrollPosition position = controller.position;
+    return position.maxScrollExtent <= 0
+        ? 0
+        : (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
+  }
+
+  /// Changes how the note is shown. The text, its unsaved changes, the
+  /// selection, and the undo history are not touched.
+  void _setMode(EditorMode mode) {
+    if (mode == _mode) {
+      return;
+    }
+    setState(() {
+      if (mode.isEditing) {
+        _editingMode = mode;
+        _controller.styling = _stylingOf(mode);
+      } else {
+        _readingStartFraction = _scrollFraction(_editorScroll);
+        _pageFocus.requestFocus();
+      }
+      _mode = mode;
+    });
+  }
+
+  void _toggleReading() =>
+      _setMode(_mode.isEditing ? EditorMode.reading : _editingMode);
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    unawaited(_documentChanges?.cancel());
+    final NoteDocument? document = _document;
+    if (document != null) {
+      unawaited(widget.notes.close(document, discard: _discardOnClose));
+    }
+    _controller.dispose();
+    _editorScroll.dispose();
+    _editorFocus.dispose();
+    _pageFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    final NoteDocument document;
+    try {
+      document = await widget.notes.open(widget.path);
+    } on StorageFailure catch (failure) {
+      if (mounted) {
+        setState(() => _loadError = failure.message);
+      }
+      return;
+    }
+    if (!mounted) {
+      unawaited(widget.notes.close(document));
+      return;
+    }
+    _controller.text = document.text;
+    _documentChanges = document.changes.listen((_) => _onDocumentChanged());
+    setState(() => _document = document);
+  }
+
+  void _onDocumentChanged() {
+    final NoteDocument document = _document!;
+    if (!mounted) {
+      return;
+    }
+    if (document.state == SaveState.gone) {
+      _close();
+      return;
+    }
+    if (_controller.text != document.text) {
+      // The text was replaced from disk; keep the cursor where it fits.
+      final int offset = _controller.selection.baseOffset.clamp(
+        0,
+        document.text.length,
+      );
+      _controller.value = TextEditingValue(
+        text: document.text,
+        selection: TextSelection.collapsed(offset: offset),
+      );
+    }
+    setState(() {});
+  }
+
+  void _flushBestEffort() => unawaited(_document?.flush());
+
+  void _close() {
+    if (_goneReported) {
+      return;
+    }
+    _goneReported = true;
+    widget.onGone?.call();
+  }
+
+  /// Saves the note so the pane can be closed. Completes with true when it
+  /// may close: the note is saved or gone, or the user chose to discard
+  /// edits that cannot be saved (they are then dropped when the pane is
+  /// disposed). Completes with false when the user chose to stay.
+  Future<bool> prepareToLeave() async {
+    final NoteDocument? document = _document;
+    if (document == null) {
+      return true;
+    }
+    final bool saved = await document.flush();
+    if (!mounted) {
+      return true;
+    }
+    if (saved || document.state == SaveState.gone) {
+      return true;
+    }
+    final bool? discard = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Your changes are not saved'),
+        content: Text(
+          document.state == SaveState.changedOnDisk
+              ? 'This note was changed outside Plumo. Leaving now discards '
+                    'your edits.'
+              : 'The note could not be saved '
+                    '(${document.failureMessage ?? 'unknown error'}). '
+                    'Leaving now discards your edits.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Stay'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard changes'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true) {
+      _discardOnClose = true;
+      return true;
+    }
+    return false;
+  }
+
+  Widget _editor(BuildContext context, NoteDocument document) {
+    final MarkdownStyle look = MarkdownStyle.fromTheme(Theme.of(context));
+    // The field spans the pane so that it scrolls from anywhere in it; its
+    // padding keeps the text to the same centered column as Reading.
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) =>
+          _field(document, look, look.sideInset(constraints.maxWidth)),
+    );
+  }
+
+  Widget _field(NoteDocument document, MarkdownStyle look, double inset) {
+    return TextField(
+      controller: _controller,
+      focusNode: _editorFocus,
+      scrollController: _editorScroll,
+      onChanged: document.edit,
+      autofocus: document.text.isEmpty && _mode.isEditing,
+      expands: true,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      textAlignVertical: TextAlignVertical.top,
+      style: _editingMode == EditorMode.source ? look.code : look.body,
+      decoration: InputDecoration(
+        // The editor is the page, not a field: no outline in any state,
+        // which the theme's field borders would otherwise draw.
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: inset,
+          vertical: look.pagePadding,
+        ),
+        hintText: 'Start writing',
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final NoteDocument? document = _document;
+    final String? loadError = _loadError;
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true):
+            _flushBestEffort,
+        const SingleActivator(LogicalKeyboardKey.keyE, control: true):
+            _toggleReading,
+      },
+      child: Focus(
+        focusNode: _pageFocus,
+        child: Material(
+          color: PlumoColors.of(context).canvas,
+          child: Column(
+            children: <Widget>[
+              AppBar(
+                primary: widget.primary,
+                automaticallyImplyLeading: false,
+                leading: widget.leading,
+                title: Text(noteTitleOf(document?.path ?? widget.path)),
+                actions: <Widget>[
+                  if (document != null) _SaveIndicator(state: document.state),
+                  if (document != null) ...<Widget>[
+                    IconButton(
+                      onPressed: _toggleReading,
+                      tooltip: _mode.isEditing ? 'Read' : 'Edit',
+                      icon: Icon(
+                        _mode.isEditing ? PlumoIcons.read : PlumoIcons.edit,
+                      ),
+                    ),
+                    PopupMenuButton<EditorMode>(
+                      tooltip: 'View mode',
+                      icon: const Icon(PlumoIcons.more),
+                      onSelected: _setMode,
+                      itemBuilder: (BuildContext context) =>
+                          <PopupMenuEntry<EditorMode>>[
+                            for (final EditorMode mode in EditorMode.values)
+                              CheckedPopupMenuItem<EditorMode>(
+                                value: mode,
+                                checked: mode == _mode,
+                                child: Text(mode.label),
+                              ),
+                          ],
+                    ),
+                  ],
+                ],
+              ),
+              Expanded(
+                child: switch ((document, loadError)) {
+                  (_, final String message?) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Space.xl),
+                      child: Text(message, textAlign: TextAlign.center),
+                    ),
+                  ),
+                  (null, _) => const Center(child: CircularProgressIndicator()),
+                  (final NoteDocument document, _) => Column(
+                    children: <Widget>[
+                      _Notice(document: document),
+                      Expanded(
+                        // The editor stays in the tree while reading, so
+                        // that its undo history, selection, and scroll
+                        // position are there on return.
+                        child: IndexedStack(
+                          index: _mode.isEditing ? 0 : 1,
+                          children: <Widget>[
+                            _editor(context, document),
+                            if (_mode.isEditing)
+                              const SizedBox.shrink()
+                            else
+                              _ReadingPane(
+                                text: _controller.text,
+                                parser: widget.parser,
+                                startFraction: _readingStartFraction,
+                                onOpenLink: (String destination) =>
+                                    unawaited(followLink(context, destination)),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows the note's text rendered. It keeps the last rendered document on
+/// screen while a newer text is being parsed.
+class _ReadingPane extends StatefulWidget {
+  const _ReadingPane({
+    required this.text,
+    required this.parser,
+    required this.startFraction,
+    required this.onOpenLink,
+  });
+
+  final String text;
+  final MarkdownParser parser;
+
+  /// Where to start, as a fraction of the scrollable height, so that the
+  /// reader lands near the part that was being edited.
+  final double startFraction;
+  final ValueChanged<String> onOpenLink;
+
+  @override
+  State<_ReadingPane> createState() => _ReadingPaneState();
+}
+
+class _ReadingPaneState extends State<_ReadingPane> {
+  final ScrollController _scroll = ScrollController();
+  MarkdownDocument? _document;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_parse(first: true));
+  }
+
+  @override
+  void didUpdateWidget(_ReadingPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text != oldWidget.text) {
+      unawaited(_parse(first: false));
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _parse({required bool first}) async {
+    final String text = widget.text;
+    MarkdownDocument? document;
+    try {
+      document = await widget.parser.parseNote(text);
+    } on Object {
+      // Reported below; the note itself is untouched and still editable.
+      document = null;
+    }
+    if (!mounted || text != widget.text) {
+      // A newer text is being parsed.
+      return;
+    }
+    setState(() {
+      _document = document ?? _document;
+      _failed = document == null;
+    });
+    if (first && document != null && widget.startFraction > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) {
+          _scroll.jumpTo(
+            widget.startFraction * _scroll.position.maxScrollExtent,
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final MarkdownDocument? document = _document;
+    if (_failed) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(Space.xl),
+          child: Text(
+            'This note could not be shown as formatted text. '
+            'Switch to Source to see it.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    if (document == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return MarkdownView(
+      document: document,
+      scrollController: _scroll,
+      onOpenLink: widget.onOpenLink,
+    );
+  }
+}
+
+/// Save state as an icon plus words, so it does not depend on color.
+class _SaveIndicator extends StatelessWidget {
+  const _SaveIndicator({required this.state});
+
+  final SaveState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final PlumoColors colors = PlumoColors.of(context);
+    final (IconData icon, String label, Color tint)? shown = switch (state) {
+      SaveState.clean || SaveState.gone => null,
+      SaveState.dirty ||
+      SaveState.saving => (PlumoIcons.saving, 'Saving…', colors.textMuted),
+      SaveState.saved => (PlumoIcons.saved, 'Saved', colors.success),
+      SaveState.failed => (PlumoIcons.error, 'Save failed', colors.danger),
+      SaveState.changedOnDisk => (
+        PlumoIcons.warning,
+        'Not saved',
+        colors.warning,
+      ),
+    };
+    if (shown == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.m),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            shown.$1,
+            size: PlumoDensity.of(context).iconSize,
+            color: shown.$3,
+          ),
+          const SizedBox(width: Space.xs),
+          Text(
+            shown.$2,
+            style: PlumoTypography.of(context).small
+                .copyWith(color: colors.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Explains a failed save or an external change and offers the way out.
+class _Notice extends StatelessWidget {
+  const _Notice({required this.document});
+
+  final NoteDocument document;
+
+  @override
+  Widget build(BuildContext context) {
+    final String? detail = document.failureMessage;
+    return switch (document.state) {
+      SaveState.failed => NoticeBar(
+        tone: NoticeTone.danger,
+        message: 'This note could not be saved. ${detail ?? ''}',
+        actions: <Widget>[
+          TextButton(onPressed: document.flush, child: const Text('Retry')),
+        ],
+      ),
+      SaveState.changedOnDisk => NoticeBar(
+        tone: NoticeTone.warning,
+        message: <String>[
+          document.diskVersionMissing
+              ? 'This note was deleted outside Plumo.'
+              : 'This note was changed outside Plumo.',
+          'Your edits are not saved.',
+          ?detail,
+        ].join(' '),
+        actions: <Widget>[
+          TextButton(
+            onPressed: document.keepMine,
+            child: const Text('Keep mine'),
+          ),
+          TextButton(
+            onPressed: document.loadFromDisk,
+            child: const Text('Load from disk'),
+          ),
+        ],
+      ),
+      _ => const SizedBox.shrink(),
+    };
+  }
+}
