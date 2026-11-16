@@ -33,6 +33,7 @@ abstract final class PlumoIcons {
   static const IconData note = Icons.description_outlined;
   static const IconData read = Icons.menu_book_outlined;
   static const IconData refresh = Icons.refresh;
+  static const IconData removeFromList = Icons.playlist_remove;
   static const IconData saved = Icons.check;
   static const IconData saving = Icons.sync;
   static const IconData sidebar = Icons.view_sidebar_outlined;

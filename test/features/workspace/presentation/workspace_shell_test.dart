@@ -70,6 +70,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // The tooltips name the destination, such as "New note in Projects".
+  Finder newNote() => find.byTooltip(RegExp('^New note in '));
+  Finder newFolder() => find.byTooltip(RegExp('^New folder in '));
+
   Finder inTree(String text) => find.descendant(
     of: find.byType(FolderTreeView),
     matching: find.text(text),
@@ -104,6 +108,13 @@ void main() {
     await pumpWorkspace(tester);
     expect(find.text('Open a vault to start, or create one.'), findsOne);
 
+    // One way to create a vault: the switcher does not repeat it.
+    await tester.tap(find.byTooltip('Switch vault'));
+    await tester.pumpAndSettle();
+    expect(find.text('New vault'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('Create a vault'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
@@ -135,7 +146,7 @@ void main() {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
     await pumpWorkspace(tester);
 
-    await tester.tap(find.byTooltip('New note'));
+    await tester.tap(newNote());
     await tester.pumpAndSettle();
 
     expect(find.byType(AlertDialog), findsNothing);
@@ -157,7 +168,7 @@ void main() {
   ) async {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
     await pumpWorkspace(tester);
-    await tester.tap(find.byTooltip('New note'));
+    await tester.tap(newNote());
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Rename note'));
@@ -266,12 +277,12 @@ void main() {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
     await pumpWorkspace(tester);
 
-    await tester.tap(find.byTooltip('New folder'));
+    await tester.tap(newFolder());
     await tester.pumpAndSettle();
     await typeName(tester, 'Projects');
     expect(inTree('Projects'), findsOne);
 
-    await tester.tap(find.byTooltip('New note'));
+    await tester.tap(newNote());
     await tester.pumpAndSettle();
     expect(storage.textOf('Projects/Untitled.md'), '');
   }, variant: desktop);
@@ -288,14 +299,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('plan'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('New note'));
+    await tester.tap(newNote());
     await tester.pumpAndSettle();
     expect(storage.textOf('Projects/Untitled.md'), '');
 
     // A selected folder: inside it, even with a note open elsewhere.
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('New note'));
+    expect(find.byTooltip('New note in Archive'), findsOne);
+    await tester.tap(newNote());
     await tester.pumpAndSettle();
     expect(storage.textOf('Archive/Untitled.md'), '');
 
@@ -304,7 +316,8 @@ void main() {
       tester.getBottomLeft(find.byType(FolderTreeView)) + const Offset(40, -40),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('New note'));
+    expect(find.byTooltip('New note in Work'), findsOne, reason: 'vault root');
+    await tester.tap(newNote());
     await tester.pumpAndSettle();
     expect(storage.textOf('Untitled.md'), '');
   }, variant: desktop);
@@ -354,23 +367,23 @@ void main() {
   testWidgets('Ctrl+B hides and shows the sidebar', (tester) async {
     await givenVault(tester, 'Work');
     await pumpWorkspace(tester);
-    expect(find.byTooltip('New note'), findsOne);
+    expect(newNote(), findsOne);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('New note'), findsNothing);
+    expect(newNote(), findsNothing);
 
     await tester.tap(find.byTooltip('Show sidebar'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('New note'), findsOne);
+    expect(newNote(), findsOne);
   }, variant: desktop);
 
   testWidgets('on a narrow window the sidebar is an overlay', (tester) async {
     (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
     await pumpWorkspace(tester, size: const Size(600, 800));
-    expect(find.byTooltip('New note'), findsNothing);
+    expect(newNote(), findsNothing);
 
     await tester.tap(find.byTooltip('Show sidebar'));
     await tester.pumpAndSettle();
@@ -378,7 +391,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('alpha'), findsOne);
-    expect(find.byTooltip('New note'), findsNothing, reason: 'overlay closed');
+    expect(newNote(), findsNothing, reason: 'overlay closed');
   }, variant: desktop);
 
   testWidgets('the Settings strip and the status bar line up', (tester) async {
@@ -448,7 +461,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('New note'), findsNothing);
+    expect(newNote(), findsNothing);
   }, variant: desktop);
 
   testWidgets('Settings opens in the main area and closes', (tester) async {

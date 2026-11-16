@@ -698,41 +698,25 @@ class _FilesBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final PlumoColors colors = PlumoColors.of(context);
-    final PlumoDensity density = PlumoDensity.of(context);
     return ListenableBuilder(
       listenable: tree,
       builder: (BuildContext context, Widget? _) {
+        // The tree's highlight shows the selection; the tooltips say where
+        // that puts a new note or folder.
         final VaultPath target = tree.targetFolder;
         final String place = target.isRoot ? vaultName : target.name;
         return Padding(
-          padding: EdgeInsets.only(left: density.rowPadding, right: Space.xs),
+          padding: const EdgeInsets.symmetric(horizontal: Space.xs),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
-              Icon(
-                target.isRoot ? PlumoIcons.vault : PlumoIcons.folder,
-                size: density.iconSize,
-              ),
-              const SizedBox(width: Space.s),
-              Expanded(
-                child: Tooltip(
-                  message: 'New notes and folders go here',
-                  child: Text(
-                    place,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: PlumoTypography.of(context).small
-                        .copyWith(color: colors.textMuted),
-                  ),
-                ),
-              ),
               IconButton(
-                tooltip: 'New note',
+                tooltip: 'New note in $place',
                 onPressed: onNewNote,
                 icon: const Icon(PlumoIcons.newNote),
               ),
               IconButton(
-                tooltip: 'New folder',
+                tooltip: 'New folder in $place',
                 onPressed: onNewFolder,
                 icon: const Icon(PlumoIcons.newFolder),
               ),
@@ -801,20 +785,26 @@ class _VaultSwitcher extends StatelessWidget {
                     onPressed: () => onOpen(vault),
                     child: Text(vault.vault.name),
                   ),
-                if (vaults.isNotEmpty) const Divider(),
-                MenuItemButton(
-                  leadingIcon: const Icon(PlumoIcons.add),
-                  onPressed: onNewVault,
-                  child: const Text('New vault'),
-                ),
-                if (canOpenFolder)
+                // With no vault open, the empty state holds the one Create
+                // a vault action; the menu then only switches.
+                if (current != null) ...<Widget>[
+                  if (vaults.isNotEmpty) const Divider(),
                   MenuItemButton(
-                    leadingIcon: const Icon(PlumoIcons.folderOpen),
-                    onPressed: onOpenFolder,
-                    child: const Text('Open folder…'),
+                    leadingIcon: const Icon(PlumoIcons.add),
+                    onPressed: onNewVault,
+                    child: const Text('New vault'),
                   ),
+                  if (canOpenFolder)
+                    MenuItemButton(
+                      leadingIcon: const Icon(PlumoIcons.folderOpen),
+                      onPressed: onOpenFolder,
+                      child: const Text('Open folder…'),
+                    ),
+                  const Divider(),
+                ],
                 if (current != null)
                   MenuItemButton(
+                    leadingIcon: const Icon(PlumoIcons.removeFromList),
                     onPressed: () => onRemove(current),
                     child: Text('Remove "${current.vault.name}" from list'),
                   ),
