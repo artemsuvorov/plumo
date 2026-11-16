@@ -174,7 +174,11 @@ Slices, in order:
 
 1. **Design tokens and themes.** Color roles, typography scale, spacing, radii, elevation, and icon set as one token layer over `material_ui` theming; light and dark themes; follow the system setting with a manual override. Existing screens are restyled with no behavior change.
 2. **Document typography.** Reading and Live Preview use the document type scale, a readable measure, and the code font. Markdown styles come from the tokens.
-3. **Responsive shell.** Windows: collapsible sidebar with vault switcher, folder tree, and note list; main area; status bar. Android: single-column navigation with system back, an editing toolbar reachable above the keyboard, and the edit/read switch.
+3. **Responsive shell.** Windows: collapsible sidebar with vault switcher, folder tree, and note list; main area; status bar. Android: single-column navigation with system back, an editing toolbar reachable above the keyboard, and the edit/read switch. Owner requirements (2026-11-16):
+   - **Windows:** the vault list → vault browser → editor sequence of pushed screens goes away. One persistent workspace: the vault switcher and the folder tree in the sidebar, the selected note in the main area.
+   - **Android:** separate screens stay, with as few navigation steps as possible. The app reopens the last opened vault instead of starting at the vault list.
+   - **No name dialog on creation:** New note immediately creates `Untitled.md` in the current folder (`Untitled 2.md` and so on when taken) and opens it. The note can be renamed inline in the tree or browser. New folder does the same with an inline name field where practical.
+   - **No popups that take control:** prefer inline editing and non-modal feedback. Dialogs remain only where a decision cannot be undone, such as confirming a permanent delete.
 4. **Tabs.** Open notes as tabs on Windows; reorder, close, reopen; one document per note shared by all its tabs through reference-counted leases (the M2 rule that a path opens one document stays).
 5. **Splits and resizable panels.** Horizontal and vertical splits, tab groups, drag handles with keyboard-accessible resizing; source beside preview for one note; layout restored on restart from versioned JSON. Starts with the split-view prototype comparison.
 6. **Context menus, shortcuts, and drag-and-drop.** Right-click and long-press menus for notes, folders, and tabs; a documented shortcut map and a command palette. Drag a note to a folder or a tab to a pane is optional.

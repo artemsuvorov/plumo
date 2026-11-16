@@ -110,7 +110,8 @@ Outline icons, 16 px on desktop and 20–24 px on touch, colored `textMuted` and
 +------------------------------------------------------------------+
 ```
 
-- **Sidebar** (resizable, collapsible, 220–360 px): vault switcher, search field, new-note button, folder tree with notes. It replaces the pushed vault browser on wide windows.
+- **Sidebar** (resizable, collapsible, 220–360 px): vault switcher, search field, new-note button, folder tree with notes. It replaces the pushed vault list and vault browser on Windows: the workspace is one persistent screen, and choosing a note shows it in the main area.
+- **Creating and naming:** New note creates `Untitled.md` (or the next free `Untitled N.md`) in the current folder and opens it at once; there is no name dialog. Notes and folders are renamed inline in the tree (F2, or the context menu). New folder appears in the tree with an inline name field. Modal dialogs are kept for decisions that cannot be undone.
 - **Main area:** a tree of splits whose leaves are tab groups. A split is horizontal or vertical and has a draggable divider. A tab group shows one note at a time.
 - **Tabs:** 32 px high, title plus a dot when unsaved; close on hover or middle click; reorder by dragging; drag to another group or to a pane edge to create a split.
 - **Note pane:** a thin header (breadcrumb path, mode switch, overflow menu) and the document. No toolbar row per pane beyond that.
@@ -131,7 +132,7 @@ Narrow windows (under about 720 px wide): the sidebar becomes an overlay and spl
 
 Android keeps single-column navigation. It gets the same tokens and components at touch density, not the desktop workspace.
 
-- **Vault browser:** a top bar with the vault name (tap to switch), search, and overflow; a list of folders and notes with 48 px rows; a single compact "new note" button in the bottom bar rather than a floating action button.
+- **Vault browser:** a top bar with the vault name (tap to switch), search, and overflow; a list of folders and notes with 48 px rows; a single compact "new note" button in the bottom bar rather than a floating action button. The app opens straight into the last opened vault; the vault list is reached through the vault name. New note creates `Untitled.md` and opens it; renaming is inline in the list.
 - **Note screen:** top bar with back, title, the edit/read switch, and overflow. Reading and editing are two states of this screen (M3).
 - **Editing toolbar:** a single row above the keyboard with the most used actions (heading, bold, italic, list, checkbox, link, undo, redo); it scrolls horizontally and never covers the caret line.
 - **Menus:** long-press opens a bottom sheet with the same actions as the desktop context menu.
