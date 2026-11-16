@@ -9,6 +9,7 @@ abstract final class PlumoIcons {
   static const IconData add = Icons.add;
   static const IconData chevronRight = Icons.chevron_right;
   static const IconData close = Icons.close;
+  static const IconData collapseAll = Icons.unfold_less;
   static const IconData bold = Icons.format_bold;
   static const IconData bulletList = Icons.format_list_bulleted;
   static const IconData heading = Icons.title;
@@ -27,6 +28,7 @@ abstract final class PlumoIcons {
   static const IconData info = Icons.info_outline;
   static const IconData more = Icons.more_horiz;
   static const IconData newFolder = Icons.create_new_folder_outlined;
+  static const IconData newNote = Icons.note_add_outlined;
   static const IconData note = Icons.description_outlined;
   static const IconData read = Icons.menu_book_outlined;
   static const IconData refresh = Icons.refresh;

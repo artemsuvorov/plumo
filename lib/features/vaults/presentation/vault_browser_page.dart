@@ -169,12 +169,6 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           appBar: AppBar(
             title: _title(),
             actions: <Widget>[
-              if (loaded)
-                IconButton(
-                  tooltip: 'New folder',
-                  onPressed: _createFolder,
-                  icon: const Icon(PlumoIcons.newFolder),
-                ),
               IconButton(
                 tooltip: 'Refresh',
                 onPressed: _viewModel.load,
@@ -194,7 +188,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
             ),
             VaultBrowserLoaded(:final List<VaultEntry> entries)
                 when entries.isEmpty =>
-              _EmptyFolder(onCreateNote: _createNote),
+              const _EmptyFolder(),
             VaultBrowserLoaded(:final List<VaultEntry> entries) =>
               ListView.builder(
                 padding: const EdgeInsets.symmetric(vertical: Space.xs),
@@ -244,6 +238,11 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           bottomNavigationBar: loaded
               ? BottomActionBar(
                   children: <Widget>[
+                    OutlinedButton.icon(
+                      onPressed: _createFolder,
+                      icon: const Icon(PlumoIcons.newFolder),
+                      label: const Text('New folder'),
+                    ),
                     FilledButton.icon(
                       onPressed: _createNote,
                       icon: const Icon(PlumoIcons.add),
@@ -287,9 +286,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
 }
 
 class _EmptyFolder extends StatelessWidget {
-  const _EmptyFolder({required this.onCreateNote});
-
-  final VoidCallback onCreateNote;
+  const _EmptyFolder();
 
   @override
   Widget build(BuildContext context) {
@@ -300,10 +297,11 @@ class _EmptyFolder extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             const Text('No notes or folders here yet'),
-            const SizedBox(height: Space.m),
-            FilledButton(
-              onPressed: onCreateNote,
-              child: const Text('Create your first note'),
+            const SizedBox(height: Space.xs),
+            Text(
+              'Use New note below to start one.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: PlumoColors.of(context).textMuted),
             ),
           ],
         ),

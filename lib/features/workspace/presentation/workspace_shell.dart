@@ -492,33 +492,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               ),
             ),
           if (tree != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.s),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.text,
-                        alignment: Alignment.centerLeft,
-                      ),
-                      onPressed: () => unawaited(_newNote()),
-                      icon: const Icon(PlumoIcons.add),
-                      label: const Text('New note'),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'New folder',
-                    onPressed: () => unawaited(_newFolder()),
-                    icon: const Icon(PlumoIcons.newFolder),
-                  ),
-                  IconButton(
-                    tooltip: 'Refresh',
-                    onPressed: () => unawaited(tree.refresh()),
-                    icon: const Icon(PlumoIcons.refresh),
-                  ),
-                ],
-              ),
+            _FilesBar(
+              tree: tree,
+              vaultName: _vault?.vault.name ?? '',
+              onNewNote: () => unawaited(_newNote()),
+              onNewFolder: () => unawaited(_newFolder()),
             ),
           Expanded(
             child: tree == null
@@ -621,15 +599,17 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         message,
         textAlign: TextAlign.center,
       ),
+      // One primary action for notes: New note in the sidebar. The empty
+      // state says how to reach it rather than repeating it.
       VaultListLoaded() when _notes != null => Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           const Text('No note is open'),
-          const SizedBox(height: Space.m),
-          FilledButton.icon(
-            onPressed: () => unawaited(_newNote()),
-            icon: const Icon(PlumoIcons.add),
-            label: const Text('Create a note'),
+          const SizedBox(height: Space.xs),
+          Text(
+            'Choose a note in the sidebar, or press Ctrl+N for a new one.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: PlumoColors.of(context).textMuted),
           ),
         ],
       ),
@@ -661,6 +641,79 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     };
     return Center(
       child: Padding(padding: const EdgeInsets.all(Space.xl), child: content),
+    );
+  }
+}
+
+/// The row above the tree: where new notes and folders will go, and the
+/// actions on the tree, as one group of equal icon buttons.
+class _FilesBar extends StatelessWidget {
+  const _FilesBar({
+    required this.tree,
+    required this.vaultName,
+    required this.onNewNote,
+    required this.onNewFolder,
+  });
+
+  final FolderTreeController tree;
+  final String vaultName;
+  final VoidCallback onNewNote;
+  final VoidCallback onNewFolder;
+
+  @override
+  Widget build(BuildContext context) {
+    final PlumoColors colors = PlumoColors.of(context);
+    final PlumoDensity density = PlumoDensity.of(context);
+    return ListenableBuilder(
+      listenable: tree,
+      builder: (BuildContext context, Widget? _) {
+        final VaultPath target = tree.targetFolder;
+        final String place = target.isRoot ? vaultName : target.name;
+        return Padding(
+          padding: EdgeInsets.only(left: density.rowPadding, right: Space.xs),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                target.isRoot ? PlumoIcons.vault : PlumoIcons.folder,
+                size: density.iconSize,
+              ),
+              const SizedBox(width: Space.s),
+              Expanded(
+                child: Tooltip(
+                  message: 'New notes and folders go here',
+                  child: Text(
+                    place,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: PlumoTypography.of(context).small
+                        .copyWith(color: colors.textMuted),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'New note',
+                onPressed: onNewNote,
+                icon: const Icon(PlumoIcons.newNote),
+              ),
+              IconButton(
+                tooltip: 'New folder',
+                onPressed: onNewFolder,
+                icon: const Icon(PlumoIcons.newFolder),
+              ),
+              IconButton(
+                tooltip: 'Collapse all',
+                onPressed: tree.collapseAll,
+                icon: const Icon(PlumoIcons.collapseAll),
+              ),
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: () => unawaited(tree.refresh()),
+                icon: const Icon(PlumoIcons.refresh),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -64,7 +64,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Personal'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('New folder'));
+      await tester.tap(find.text('New folder'));
       await tester.pumpAndSettle();
       await _typeName(tester, 'Projects');
       await tester.tap(find.text('New note'));

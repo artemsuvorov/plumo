@@ -155,7 +155,9 @@ class AppDriver {
   /// Creates a note in the folder shown, gives it [title], and leaves it
   /// open in the editor.
   Future<void> createNote(String title) async {
-    await tapWhenShown(find.text('New note'));
+    await tapWhenShown(
+      workspace ? find.byTooltip('New note') : find.text('New note'),
+    );
     await pumpUntilFound(editorField());
     await tapWhenShown(find.byTooltip('Rename note'));
     await typeName(title);
@@ -165,7 +167,9 @@ class AppDriver {
 
   /// Creates a folder in the folder shown and names it [name].
   Future<void> createFolder(String name) async {
-    await tapWhenShown(find.byTooltip('New folder'));
+    await tapWhenShown(
+      workspace ? find.byTooltip('New folder') : find.text('New folder'),
+    );
     await typeName(name);
     await pumpUntilFound(find.text(name));
   }

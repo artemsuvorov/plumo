@@ -66,7 +66,7 @@ void main() {
     await pumpBrowser(tester);
     expect(find.text('No notes or folders here yet'), findsOneWidget);
 
-    await tester.tap(find.text('Create your first note'));
+    await tester.tap(find.text('New note'));
     await tester.pumpAndSettle();
 
     // No name is asked for: the note opens in the editor straight away.
@@ -125,7 +125,7 @@ void main() {
     storage.addFile('Alpha.md');
     await pumpBrowser(tester);
 
-    await tester.tap(find.byTooltip('New folder'));
+    await tester.tap(find.text('New folder'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(
@@ -146,7 +146,7 @@ void main() {
   testWidgets('Escape keeps the default folder name', (tester) async {
     await pumpBrowser(tester);
 
-    await tester.tap(find.byTooltip('New folder'));
+    await tester.tap(find.text('New folder'));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -181,7 +181,7 @@ void main() {
   testWidgets('an invalid name is explained', (tester) async {
     await pumpBrowser(tester);
 
-    await tester.tap(find.byTooltip('New folder'));
+    await tester.tap(find.text('New folder'));
     await tester.pumpAndSettle();
     await typeName(tester, 'CON');
 
