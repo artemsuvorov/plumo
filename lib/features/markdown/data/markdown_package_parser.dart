@@ -131,7 +131,9 @@ List<MarkdownInline> _inlines(List<md.Node>? nodes) {
   for (final md.Node node in nodes ?? const <md.Node>[]) {
     if (node is! md.Element) {
       if (node.textContent.isNotEmpty) {
-        out.add(TextInline(node.textContent));
+        // A line ending inside a paragraph is a soft break, which reads as
+        // a space (CommonMark); only a hard break (`br`) starts a new line.
+        out.add(TextInline(node.textContent.replaceAll('\n', ' ')));
       }
       continue;
     }

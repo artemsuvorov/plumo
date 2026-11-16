@@ -9,7 +9,7 @@ import '../../../support/markdown_outline.dart';
 const Map<String, String> _expected = <String, String>{
   'text.md': r'''
 h1 Heading one
-p A paragraph with <strong strong>, <emphasis emphasis>, <emphasis also emphasis>, <strikethrough struck> and\n`inline code`. A line that ends with two spaces<br>breaks here.
+p A paragraph with <strong strong>, <emphasis emphasis>, <emphasis also emphasis>, <strikethrough struck> and `inline code`. A line that ends with two spaces<br>breaks here.
 h2 Heading two with `code`
 h3 Three
 h4 Four
@@ -20,7 +20,7 @@ p Nested <strong strong with <emphasis emphasis> inside> and a literal *star*.
 p Unicode: Заметка 日本語 ✓ 👍🏽
 ''',
   'links.md': r'''
-p An <link inline link -> https://example.com/a?b=c>, an autolink\n<link https://example.com -> https://example.com>, a bare <link https://example.org/path -> https://example.org/path>, mail\n<link mailto:someone@example.com -> mailto:someone@example.com>, a <link relative link -> Other%20note.md#part>,\nand a <link reference link -> https://example.com/ref>.
+p An <link inline link -> https://example.com/a?b=c>, an autolink <link https://example.com -> https://example.com>, a bare <link https://example.org/path -> https://example.org/path>, mail <link mailto:someone@example.com -> mailto:someone@example.com>, a <link relative link -> Other%20note.md#part>, and a <link reference link -> https://example.com/ref>.
 p A <strong <link strong link -> http://example.com>> and an image <image a diagram -> assets/d.png>.
 p Risky: <link script -> javascript:alert(1)> and <link file -> file:///C:/Windows/win.ini>.
 ''',
@@ -67,7 +67,7 @@ ul
 ''',
   'blocks.md': r'''
 quote
-  p A quote\non two lines.
+  p A quote on two lines.
   ul
     item
       p with a list

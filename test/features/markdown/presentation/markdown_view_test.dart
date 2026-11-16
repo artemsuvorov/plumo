@@ -113,10 +113,18 @@ void main() {
     expect(find.byType(Checkbox), findsNothing, reason: 'read-only');
   });
 
+  testWidgets('a soft line break reads as a space, a hard one breaks', (
+    tester,
+  ) async {
+    await show(tester, 'one\ntwo  \nthree\\\nfour');
+
+    expect(shownText(tester), <String>['one two\nthree\nfour']);
+  });
+
   testWidgets('blocks fixture: quote, code, table and rule', (tester) async {
     await show(tester, markdownFixture('blocks.md'));
 
-    expect(find.text('A quote\non two lines.'), findsOne);
+    expect(find.text('A quote on two lines.'), findsOne);
     expect(find.text("final x = '**not bold**';\n\nprint(x);"), findsOne);
     expect(find.text('indented code'), findsOne);
     expect(find.text('tilde fence'), findsOne);
