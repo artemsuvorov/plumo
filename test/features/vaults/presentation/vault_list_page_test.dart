@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:plumo/design/design.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
 import 'package:plumo/features/vaults/presentation/vault_list_page.dart';
@@ -26,6 +28,7 @@ void main() {
     WidgetTester tester, {
     DirectoryPicker? pickDirectory,
     String? storageNotice,
+    bool openLastVault = false,
   }) async {
     final VaultListViewModel viewModel = VaultListViewModel(service());
     addTearDown(viewModel.dispose);
@@ -36,6 +39,7 @@ void main() {
           viewModel: viewModel,
           pickDirectory: pickDirectory,
           storageNotice: storageNotice,
+          openLastVault: openLastVault,
         ),
       ),
     );
@@ -43,11 +47,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> createThroughDialog(WidgetTester tester, String name) async {
+  /// Names a new vault in the field that New vault shows in the list.
+  Future<void> createInPlace(WidgetTester tester, String name) async {
     await tester.tap(find.text('New vault'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), name);
-    await tester.tap(find.text('Create'));
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(InlineNameField),
+        matching: find.byType(EditableText),
+      ),
+      name,
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
   }
 
@@ -60,8 +71,10 @@ void main() {
 
   testWidgets('creating a vault adds it to the list', (tester) async {
     await pumpPage(tester);
-    await createThroughDialog(tester, 'Personal');
+    await createInPlace(tester, 'Personal');
 
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(InlineNameField), findsNothing);
     expect(find.text('Personal'), findsOneWidget);
     expect(find.text('Plumo/Personal'), findsOneWidget);
     expect(find.text('No vaults yet'), findsNothing);
@@ -72,10 +85,73 @@ void main() {
     tester,
   ) async {
     await pumpPage(tester);
-    await createThroughDialog(tester, 'a/b');
+    await createInPlace(tester, 'a/b');
 
-    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.byType(InlineNameField), findsOneWidget);
+    expect(find.textContaining('/'), findsWidgets);
     expect(registry().saved, isEmpty);
+  });
+
+  testWidgets('Escape gives up on a new vault', (tester) async {
+    await pumpPage(tester);
+    await tester.tap(find.text('New vault'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InlineNameField), findsNothing);
+    expect(find.text('No vaults yet'), findsOneWidget);
+    expect(registry().saved, isEmpty);
+  });
+
+  group('the vault used last', () {
+    testWidgets('opens at start, and Back returns to the list', (tester) async {
+      await service().createVault('Personal');
+      final Vault work = await service().createVault('Work');
+      await service().openVault(work.id);
+      await pumpPage(tester, openLastVault: true);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Work'), findsOneWidget, reason: 'browser title');
+      expect(find.text('Vaults'), findsNothing);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Vaults'), findsOneWidget);
+      expect(find.text('Personal'), findsOneWidget);
+    });
+
+    testWidgets('the vault name in the browser switches vaults', (
+      tester,
+    ) async {
+      final Vault work = await service().createVault('Work');
+      await service().openVault(work.id);
+      await pumpPage(tester, openLastVault: true);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Switch vault'));
+      await tester.pumpAndSettle();
+      expect(find.text('Vaults'), findsOneWidget);
+    });
+
+    testWidgets('a vault never opened is not opened by itself', (tester) async {
+      await service().createVault('Personal');
+      await pumpPage(tester, openLastVault: true);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Vaults'), findsOneWidget);
+    });
+
+    testWidgets('a missing vault is skipped', (tester) async {
+      final Vault gone = await service().createVault('Gone');
+      await service().openVault(gone.id);
+      locations().folder(gone.location).available = false;
+      await pumpPage(tester, openLastVault: true);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Vaults'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 
   testWidgets('Open folder registers the picked folder', (tester) async {

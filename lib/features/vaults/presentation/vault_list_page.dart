@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
@@ -11,13 +13,27 @@ import 'vault_list_view_model.dart';
 /// Asks the user for an existing folder. Returns null when cancelled.
 typedef DirectoryPicker = Future<String?> Function();
 
-/// Home screen: the registered vaults, plus creating and adding vaults.
-class VaultListPage extends StatelessWidget {
+/// The vault most recently opened that can be opened now, if any.
+VaultSummary? lastOpenedVault(List<VaultSummary> vaults) {
+  for (final VaultSummary summary in vaults) {
+    if (summary.vault.lastOpened != null && summary.available) {
+      return summary;
+    }
+  }
+  return null;
+}
+
+/// The registered vaults, plus creating and adding vaults. On Android it is
+/// the screen under the vault browser: with [openLastVault] the app goes
+/// straight into the vault used last, and Back or the vault name in the
+/// browser returns here.
+class VaultListPage extends StatefulWidget {
   const VaultListPage({
     super.key,
     required this.viewModel,
     this.pickDirectory,
     this.storageNotice,
+    this.openLastVault = false,
   });
 
   final VaultListViewModel viewModel;
@@ -28,14 +44,63 @@ class VaultListPage extends StatelessWidget {
   /// A warning about where notes are stored, shown above the list.
   final String? storageNotice;
 
+  /// Open the most recently used vault as soon as the list is loaded.
+  final bool openLastVault;
+
+  @override
+  State<VaultListPage> createState() => _VaultListPageState();
+}
+
+class _VaultListPageState extends State<VaultListPage> {
+  /// Whether the name field for a new vault is shown.
+  bool _creating = false;
+  bool _reopenPending = false;
+
+  VaultListViewModel get _viewModel => widget.viewModel;
+
+  @override
+  void initState() {
+    super.initState();
+    _reopenPending = widget.openLastVault;
+    _viewModel.addListener(_reopenLastVault);
+    _reopenLastVault();
+  }
+
+  @override
+  void dispose() {
+    _viewModel.removeListener(_reopenLastVault);
+    super.dispose();
+  }
+
+  /// Once, when the list first arrives: go into the vault used last.
+  void _reopenLastVault() {
+    final VaultListState state = _viewModel.state;
+    if (!_reopenPending || state is VaultListLoading) {
+      return;
+    }
+    _reopenPending = false;
+    final VaultSummary? last = state is VaultListLoaded
+        ? lastOpenedVault(state.vaults)
+        : null;
+    if (last != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_open(last));
+        }
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: viewModel,
+      listenable: _viewModel,
       builder: (BuildContext context, Widget? _) {
+        final bool loaded = _viewModel.state is VaultListLoaded;
+        final DirectoryPicker? picker = widget.pickDirectory;
         return Scaffold(
           appBar: AppBar(title: const Text('Vaults')),
-          body: switch (viewModel.state) {
+          body: switch (_viewModel.state) {
             VaultListLoading() => const Center(
               child: CircularProgressIndicator(),
             ),
@@ -44,135 +109,127 @@ class VaultListPage extends StatelessWidget {
               text: message,
             ),
             VaultListLoaded(:final List<VaultSummary> vaults) => _buildList(
-              context,
               vaults,
             ),
           },
-          floatingActionButton: viewModel.state is VaultListLoaded
-              ? _buildActions(context)
+          bottomNavigationBar: loaded
+              ? BottomActionBar(
+                  children: <Widget>[
+                    if (picker != null)
+                      OutlinedButton.icon(
+                        onPressed: () => _addFolder(picker),
+                        icon: const Icon(PlumoIcons.folderOpen),
+                        label: const Text('Open folder'),
+                      ),
+                    FilledButton.icon(
+                      onPressed: () => setState(() => _creating = true),
+                      icon: const Icon(PlumoIcons.add),
+                      label: const Text('New vault'),
+                    ),
+                  ],
+                )
               : null,
         );
       },
     );
   }
 
-  Widget _buildList(BuildContext context, List<VaultSummary> vaults) {
-    final String? notice = storageNotice;
+  Widget _buildList(List<VaultSummary> vaults) {
+    final String? notice = widget.storageNotice;
+    final PlumoDensity density = PlumoDensity.of(context);
     return ListView(
-      padding: EdgeInsets.only(
-        bottom: floatingActionsClearance(
-          context,
-          buttons: pickDirectory == null ? 1 : 2,
-        ),
-      ),
+      padding: const EdgeInsets.only(bottom: Space.l),
       children: <Widget>[
         if (notice != null)
           NoticeBar(tone: NoticeTone.warning, message: notice),
-        if (vaults.isEmpty)
+        if (vaults.isEmpty && !_creating)
           const Padding(
             padding: EdgeInsets.all(Space.xxl),
             child: Center(child: Text('No vaults yet')),
           )
         else
           const SectionLabel('Vaults'),
+        if (_creating)
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: density.rowPadding,
+              vertical: Space.xs,
+            ),
+            child: InlineNameField(
+              initialValue: '',
+              hintText: 'Name of the new vault',
+              semanticLabel: 'New vault name',
+              onSubmit: _create,
+              onDone: () => setState(() => _creating = false),
+            ),
+          ),
         for (final VaultSummary summary in vaults)
           _VaultTile(
             summary: summary,
-            onOpen: () => _open(context, summary),
-            onRemove: () => _confirmRemove(context, summary.vault),
+            onOpen: () => _open(summary),
+            onRemove: () => _confirmRemove(summary.vault),
           ),
       ],
     );
   }
 
-  Widget _buildActions(BuildContext context) {
-    final DirectoryPicker? picker = pickDirectory;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: <Widget>[
-        if (picker != null) ...<Widget>[
-          FloatingActionButton.extended(
-            heroTag: 'open-folder',
-            onPressed: () => _addFolder(context, picker),
-            icon: const Icon(PlumoIcons.folderOpen),
-            label: const Text('Open folder'),
-          ),
-          const SizedBox(height: Space.m),
-        ],
-        FloatingActionButton.extended(
-          heroTag: 'new-vault',
-          onPressed: () => _create(context),
-          icon: const Icon(PlumoIcons.add),
-          label: const Text('New vault'),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _create(BuildContext context) async {
-    final String? name = await showDialog<String>(
-      context: context,
-      builder: (BuildContext context) => const _NewVaultDialog(),
-    );
-    if (name == null || !context.mounted) {
-      return;
-    }
-    final VaultActionResult<Object?> created = await viewModel.createVault(
+  Future<String?> _create(String name) async {
+    final VaultActionResult<Object?> created = await _viewModel.createVault(
       name,
     );
-    if (context.mounted) {
-      _report(context, created);
-    }
+    return switch (created) {
+      VaultActionFailed<Object?>(:final String message) => message,
+      VaultActionDone<Object?>() => null,
+    };
   }
 
-  Future<void> _addFolder(BuildContext context, DirectoryPicker picker) async {
+  Future<void> _addFolder(DirectoryPicker picker) async {
     final String? path = await picker();
-    if (path == null || !context.mounted) {
+    if (path == null || !mounted) {
       return;
     }
-    final VaultActionResult<Object?> added = await viewModel.addExistingFolder(
-      path,
-    );
-    if (context.mounted) {
-      _report(context, added);
-    }
+    _report(await _viewModel.addExistingFolder(path));
   }
 
-  Future<void> _open(BuildContext context, VaultSummary summary) async {
+  Future<void> _open(VaultSummary summary) async {
     if (!summary.available) {
       _showMessage(
-        context,
         'The folder of "${summary.vault.name}" is missing or cannot be read: '
         '${summary.locationLabel}',
       );
       return;
     }
-    final VaultActionResult<NoteService> result = await viewModel.openVault(
+    final VaultActionResult<NoteService> result = await _viewModel.openVault(
       summary.vault.id,
     );
-    if (!context.mounted) {
+    if (!mounted) {
       return;
     }
     switch (result) {
       case VaultActionDone<NoteService>(:final NoteService value):
-        await Navigator.of(context).push(
+        final NavigatorState navigator = Navigator.of(context);
+        final Route<void> listRoute = ModalRoute.of(context)! as Route<void>;
+        await navigator.push(
           MaterialPageRoute<void>(
             builder: (BuildContext context) => VaultBrowserPage(
               title: summary.vault.name,
               notes: value,
               directory: VaultPath.root,
+              onSwitchVault: () =>
+                  navigator.popUntil((Route<dynamic> r) => r == listRoute),
             ),
           ),
         );
         // The vault just used moves to the top.
-        await viewModel.load();
+        await _viewModel.load();
       case VaultActionFailed<NoteService>(:final String message):
-        _showMessage(context, message);
+        _showMessage(message);
     }
   }
 
-  Future<void> _confirmRemove(BuildContext context, Vault vault) async {
+  /// Removing from the list is confirmed: on Android a vault removed from
+  /// the list cannot be added back, because there is no folder picker.
+  Future<void> _confirmRemove(Vault vault) async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
@@ -193,24 +250,19 @@ class VaultListPage extends StatelessWidget {
         ],
       ),
     );
-    if (confirmed != true || !context.mounted) {
+    if (confirmed != true || !mounted) {
       return;
     }
-    final VaultActionResult<Object?> removed = await viewModel.removeVault(
-      vault.id,
-    );
-    if (context.mounted) {
-      _report(context, removed);
+    _report(await _viewModel.removeVault(vault.id));
+  }
+
+  void _report(VaultActionResult<Object?> result) {
+    if (result is VaultActionFailed<Object?> && mounted) {
+      _showMessage(result.message);
     }
   }
 
-  void _report(BuildContext context, VaultActionResult<Object?> result) {
-    if (result is VaultActionFailed<Object?>) {
-      _showMessage(context, result.message);
-    }
-  }
-
-  void _showMessage(BuildContext context, String message) {
+  void _showMessage(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
@@ -251,45 +303,6 @@ class _VaultTile extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _NewVaultDialog extends StatefulWidget {
-  const _NewVaultDialog();
-
-  @override
-  State<_NewVaultDialog> createState() => _NewVaultDialogState();
-}
-
-class _NewVaultDialogState extends State<_NewVaultDialog> {
-  final TextEditingController _name = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _submit() => Navigator.of(context).pop(_name.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New vault'),
-      content: TextField(
-        controller: _name,
-        autofocus: true,
-        decoration: const InputDecoration(labelText: 'Name'),
-        onSubmitted: (_) => _submit(),
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        TextButton(onPressed: _submit, child: const Text('Create')),
-      ],
     );
   }
 }

@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:plumo/design/design.dart';
 import 'package:plumo/features/notes/application/note_document.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/notes/presentation/note_editor_page.dart';
@@ -31,9 +33,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> submitName(WidgetTester tester, String name) async {
-    await tester.enterText(find.byType(TextField), name);
-    await tester.tap(find.text('Create'));
+  Finder nameField() => find.descendant(
+    of: find.byType(InlineNameField),
+    matching: find.byType(EditableText),
+  );
+
+  /// Types [name] into the inline name field and presses Enter.
+  Future<void> typeName(WidgetTester tester, String name) async {
+    await tester.enterText(nameField(), name);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
   }
 
@@ -60,31 +68,58 @@ void main() {
 
     await tester.tap(find.text('Create your first note'));
     await tester.pumpAndSettle();
-    await submitName(tester, 'Welcome');
 
-    // The new note opens in the editor straight away.
+    // No name is asked for: the note opens in the editor straight away.
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(NoteEditorPage), findsOneWidget);
-    expect(storage.textOf('Welcome.md'), '');
+    expect(storage.textOf('Untitled.md'), '');
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(shownEntries(tester), <String>['Welcome.md']);
+    expect(shownEntries(tester), <String>['Untitled.md']);
   });
 
-  testWidgets('New note creates a note in the shown folder', (tester) async {
+  testWidgets('New note creates Untitled notes in the shown folder', (
+    tester,
+  ) async {
     storage.addFile('Alpha.md', 'alpha');
     await pumpBrowser(tester);
 
-    await tester.tap(find.text('New note'));
-    await tester.pumpAndSettle();
-    await submitName(tester, 'Beta');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    for (int i = 0; i < 2; i++) {
+      await tester.tap(find.text('New note'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteEditorPage), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
 
-    expect(shownEntries(tester), <String>['Alpha.md', 'Beta.md']);
+    expect(shownEntries(tester), <String>[
+      'Alpha.md',
+      'Untitled 2.md',
+      'Untitled.md',
+    ]);
   });
 
-  testWidgets('New folder creates a folder that can be entered', (
+  testWidgets('a new note is renamed from its title in the editor', (
+    tester,
+  ) async {
+    await pumpBrowser(tester);
+    await tester.tap(find.text('New note'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Rename note'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Ideas');
+
+    expect(find.text('Ideas'), findsOneWidget);
+    expect(storage.textOf('Ideas.md'), '');
+    expect(storage.textOf('Untitled.md'), isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(shownEntries(tester), <String>['Ideas.md']);
+  });
+
+  testWidgets('New folder is named in place and can be entered', (
     tester,
   ) async {
     storage.addFile('Alpha.md');
@@ -92,45 +127,55 @@ void main() {
 
     await tester.tap(find.byTooltip('New folder'));
     await tester.pumpAndSettle();
-    await submitName(tester, 'Projects');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      tester.widget<EditableText>(nameField()).controller.text,
+      'New folder',
+    );
+    await typeName(tester, 'Projects');
     expect(shownEntries(tester), <String>['Projects', 'Alpha.md']);
 
     await tester.tap(find.text('Projects'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('New note'));
     await tester.pumpAndSettle();
-    await submitName(tester, 'Plumo');
 
-    expect(storage.textOf('Projects/Plumo.md'), '');
+    expect(storage.textOf('Projects/Untitled.md'), '');
   });
 
-  testWidgets('tapping a note opens it in the editor', (tester) async {
-    storage.addFile('Alpha.md', 'alpha text');
+  testWidgets('Escape keeps the default folder name', (tester) async {
     await pumpBrowser(tester);
 
-    await tester.tap(find.text('Alpha.md'));
+    await tester.tap(find.byTooltip('New folder'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
 
-    expect(find.byType(NoteEditorPage), findsOneWidget);
-    expect(find.text('alpha text'), findsOneWidget);
+    expect(find.byType(InlineNameField), findsNothing);
+    expect(shownEntries(tester), <String>['New folder']);
   });
 
-  testWidgets('a taken name is explained and nothing is replaced', (
+  testWidgets('a taken name is explained in place and can be corrected', (
     tester,
   ) async {
-    storage.addFile('Idea.md', 'keep me');
+    storage
+      ..addFile('Idea.md', 'keep me')
+      ..addFolder('Old');
     await pumpBrowser(tester);
 
-    await tester.tap(find.text('New note'));
-    await tester.pumpAndSettle();
-    await submitName(tester, 'idea');
+    await chooseAction(tester, 'Old', 'Rename');
+    await typeName(tester, 'idea.md');
 
+    expect(find.byType(AlertDialog), findsNothing);
     expect(
       find.text('"Idea.md" already exists in this folder.'),
       findsOneWidget,
     );
+    expect(find.byType(InlineNameField), findsOneWidget);
     expect(storage.textOf('Idea.md'), 'keep me');
-    expect(shownEntries(tester), <String>['Idea.md']);
+
+    await typeName(tester, 'Archive');
+    expect(shownEntries(tester), <String>['Archive', 'Idea.md']);
   });
 
   testWidgets('an invalid name is explained', (tester) async {
@@ -138,21 +183,10 @@ void main() {
 
     await tester.tap(find.byTooltip('New folder'));
     await tester.pumpAndSettle();
-    await submitName(tester, 'CON');
+    await typeName(tester, 'CON');
 
     expect(find.textContaining('reserved name'), findsOneWidget);
-    expect(storage.folders, isEmpty);
-  });
-
-  testWidgets('cancelling the dialog creates nothing', (tester) async {
-    await pumpBrowser(tester);
-
-    await tester.tap(find.text('New note'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-
-    expect(storage.files, isEmpty);
+    expect(storage.folders, <VaultPath>{VaultPath.parse('New folder')});
   });
 
   testWidgets('a storage failure is shown, not swallowed', (tester) async {
@@ -161,9 +195,9 @@ void main() {
 
     await tester.tap(find.text('New note'));
     await tester.pumpAndSettle();
-    await submitName(tester, 'Idea');
 
     expect(find.textContaining('disk full'), findsOneWidget);
+    expect(find.byType(NoteEditorPage), findsNothing);
     expect(storage.files, isEmpty);
   });
 
@@ -267,25 +301,16 @@ void main() {
   });
 
   group('rename', () {
-    Future<void> renameTo(WidgetTester tester, String name) async {
-      await tester.enterText(find.byType(TextField), name);
-      await tester.tap(find.widgetWithText(TextButton, 'Rename'));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('renames a note, starting from its current title', (
+    testWidgets('renames a note in place, starting from its title', (
       tester,
     ) async {
       storage.addFile('Idea.md', 'idea');
       await pumpBrowser(tester);
 
       await chooseAction(tester, 'Idea.md', 'Rename');
-      expect(find.text('Rename "Idea"'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        'Idea',
-      );
-      await renameTo(tester, 'Plan');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.widget<EditableText>(nameField()).controller.text, 'Idea');
+      await typeName(tester, 'Plan');
 
       expect(shownEntries(tester), <String>['Plan.md']);
       expect(storage.textOf('Plan.md'), 'idea');
@@ -296,40 +321,23 @@ void main() {
       await pumpBrowser(tester);
 
       await chooseAction(tester, 'Old', 'Rename');
-      await renameTo(tester, 'New');
+      await typeName(tester, 'New');
 
       expect(shownEntries(tester), <String>['New']);
       expect(storage.textOf('New/a.md'), 'a');
     });
 
-    testWidgets('a taken name is explained and nothing changes', (
-      tester,
-    ) async {
-      storage
-        ..addFile('Idea.md', 'idea')
-        ..addFile('Plan.md', 'plan');
-      await pumpBrowser(tester);
-
-      await chooseAction(tester, 'Idea.md', 'Rename');
-      await renameTo(tester, 'plan');
-
-      expect(
-        find.text('"Plan.md" already exists in this folder.'),
-        findsOneWidget,
-      );
-      expect(shownEntries(tester), <String>['Idea.md', 'Plan.md']);
-      expect(storage.textOf('Plan.md'), 'plan');
-    });
-
-    testWidgets('cancelling keeps the name', (tester) async {
+    testWidgets('Escape keeps the name', (tester) async {
       storage.addFile('Idea.md');
       await pumpBrowser(tester);
 
       await chooseAction(tester, 'Idea.md', 'Rename');
-      await tester.tap(find.text('Cancel'));
+      await tester.enterText(nameField(), 'Other');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
       expect(shownEntries(tester), <String>['Idea.md']);
+      expect(storage.textOf('Other.md'), isNull);
     });
   });
 

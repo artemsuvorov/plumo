@@ -7,7 +7,6 @@ import '../domain/vault_path.dart';
 import '../../notes/domain/entry_name.dart';
 import '../domain/vault_storage.dart';
 import 'folder_picker_dialog.dart';
-import 'name_dialog.dart';
 import 'vault_browser_view_model.dart';
 import 'vault_list_view_model.dart';
 
@@ -19,11 +18,16 @@ class VaultBrowserPage extends StatefulWidget {
     required this.title,
     required this.notes,
     required this.directory,
+    this.onSwitchVault,
   });
 
   final String title;
   final NoteService notes;
   final VaultPath directory;
+
+  /// Offered by tapping the title at the vault root, to choose another
+  /// vault.
+  final VoidCallback? onSwitchVault;
 
   @override
   State<VaultBrowserPage> createState() => _VaultBrowserPageState();
@@ -34,6 +38,9 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     widget.notes,
     widget.directory,
   );
+
+  /// The entry whose name is being edited in place, if any.
+  VaultPath? _renaming;
 
   @override
   void initState() {
@@ -71,47 +78,36 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     await _viewModel.load();
   }
 
+  /// Creates an Untitled note and opens it; it is named later, in place.
   Future<void> _createNote() async {
-    final String? title = await showNameDialog(
-      context,
-      title: 'New note',
-      confirmLabel: 'Create',
-    );
-    if (title == null) {
-      return;
-    }
-    final VaultActionResult<VaultPath> created = await _viewModel.createNote(
-      title,
-    );
+    final VaultActionResult<VaultPath> created = await _viewModel.createNote();
     _report(created);
     if (created is VaultActionDone<VaultPath> && mounted) {
       await _openNote(created.value);
     }
   }
 
+  /// Creates a New folder and lets the user name it in its row.
   Future<void> _createFolder() async {
-    final String? name = await showNameDialog(
-      context,
-      title: 'New folder',
-      confirmLabel: 'Create',
-    );
-    if (name == null) {
-      return;
+    final VaultActionResult<VaultPath> created = await _viewModel
+        .createFolder();
+    _report(created);
+    if (created is VaultActionDone<VaultPath> && mounted) {
+      setState(() => _renaming = created.value);
     }
-    _report(await _viewModel.createFolder(name));
   }
 
-  Future<void> _rename(VaultEntry entry) async {
-    final String? name = await showNameDialog(
-      context,
-      title: 'Rename "${_label(entry)}"',
-      confirmLabel: 'Rename',
-      initialValue: _label(entry),
+  void _rename(VaultEntry entry) => setState(() => _renaming = entry.path);
+
+  Future<String?> _applyName(VaultEntry entry, String name) async {
+    final VaultActionResult<VaultPath> renamed = await _viewModel.rename(
+      entry,
+      name,
     );
-    if (name == null) {
-      return;
-    }
-    _report(await _viewModel.rename(entry, name));
+    return switch (renamed) {
+      VaultActionFailed<VaultPath>(:final String message) => message,
+      VaultActionDone<VaultPath>() => null,
+    };
   }
 
   Future<void> _move(VaultEntry entry) async {
@@ -203,7 +199,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
         final bool loaded = state is VaultBrowserLoaded;
         return Scaffold(
           appBar: AppBar(
-            title: Text(widget.title),
+            title: _title(),
             actions: <Widget>[
               if (loaded)
                 IconButton(
@@ -233,10 +229,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
               _EmptyFolder(onCreateNote: _createNote),
             VaultBrowserLoaded(:final List<VaultEntry> entries) =>
               ListView.builder(
-                padding: EdgeInsets.only(
-                  top: Space.xs,
-                  bottom: floatingActionsClearance(context),
-                ),
+                padding: const EdgeInsets.symmetric(vertical: Space.xs),
                 itemCount: entries.length,
                 itemBuilder: (BuildContext context, int index) {
                   final VaultEntry entry = entries[index];
@@ -244,10 +237,19 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                     leading: Icon(
                       entry.isDirectory ? PlumoIcons.folder : PlumoIcons.note,
                     ),
-                    title: Text(entry.path.name),
-                    onTap: () => entry.isDirectory
-                        ? _openFolder(entry)
-                        : _openNote(entry.path),
+                    title: entry.path == _renaming
+                        ? InlineNameField(
+                            initialValue: _label(entry),
+                            semanticLabel: 'New name for ${_label(entry)}',
+                            onSubmit: (String name) => _applyName(entry, name),
+                            onDone: () => setState(() => _renaming = null),
+                          )
+                        : Text(entry.path.name),
+                    onTap: entry.path == _renaming
+                        ? null
+                        : () => entry.isDirectory
+                              ? _openFolder(entry)
+                              : _openNote(entry.path),
                     trailing: PopupMenuButton<void>(
                       tooltip: 'Actions for ${entry.path.name}',
                       icon: const Icon(PlumoIcons.more),
@@ -271,15 +273,47 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                 },
               ),
           },
-          floatingActionButton: loaded
-              ? FloatingActionButton.extended(
-                  onPressed: _createNote,
-                  icon: const Icon(PlumoIcons.add),
-                  label: const Text('New note'),
+          bottomNavigationBar: loaded
+              ? BottomActionBar(
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: _createNote,
+                      icon: const Icon(PlumoIcons.add),
+                      label: const Text('New note'),
+                    ),
+                  ],
                 )
               : null,
         );
       },
+    );
+  }
+
+  /// The folder name; at the vault root, a button to switch vaults.
+  Widget _title() {
+    final VoidCallback? switchVault = widget.onSwitchVault;
+    if (switchVault == null || !widget.directory.isRoot) {
+      return Text(widget.title);
+    }
+    return Tooltip(
+      message: 'Switch vault',
+      child: InkWell(
+        onTap: switchVault,
+        borderRadius: Radii.controlRadius,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.xs),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: Text(widget.title, overflow: TextOverflow.ellipsis),
+              ),
+              const SizedBox(width: Space.xs),
+              const Icon(PlumoIcons.expand),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -93,6 +93,7 @@ class _PlumoAppState extends State<PlumoApp> {
           viewModel: _vaults,
           pickDirectory: widget.pickDirectory,
           storageNotice: widget.storageNotice,
+          openLastVault: true,
         ),
       ),
     );

@@ -1,0 +1,162 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:plumo/app/plumo_app.dart';
+import 'package:plumo/design/design.dart';
+import 'package:plumo/features/markdown/domain/link_target.dart';
+import 'package:plumo/features/markdown/presentation/markdown_editing_controller.dart';
+import 'package:plumo/features/notes/presentation/note_pane.dart';
+import 'package:plumo/features/vaults/application/vault_service.dart';
+import 'package:plumo/features/vaults/data/json_vault_registry.dart';
+import 'package:plumo/features/vaults/data/local_vault_locations.dart';
+
+/// Drives the whole app over real storage through its UI, in the steps a
+/// person takes. The end-to-end tests describe what to do; this knows how
+/// it is done on screen, so a change of layout touches only this file.
+class AppDriver {
+  AppDriver(this.tester, {required this.documents, required this.support});
+
+  final WidgetTester tester;
+  final Directory documents;
+  final Directory support;
+
+  /// Temporary app directories. Android: the app-private locations real
+  /// vaults use (ADR-007). Desktop: temp folders, so the user's Documents
+  /// are not touched.
+  static Future<(Directory, Directory)> createDirectories(String tag) async {
+    final Directory documents =
+        await (Platform.isAndroid
+                ? await getApplicationDocumentsDirectory()
+                : Directory.systemTemp)
+            .createTemp('plumo_${tag}_docs_');
+    final Directory support =
+        await (Platform.isAndroid
+                ? await getApplicationSupportDirectory()
+                : Directory.systemTemp)
+            .createTemp('plumo_${tag}_support_');
+    return (documents, support);
+  }
+
+  /// Starts the app, or starts it again over the same directories: a new
+  /// app widget with new services. A real process restart is part of the
+  /// manual checklist.
+  Future<void> start({ExternalLinkOpener? openExternalLink}) async {
+    await tester.pumpWidget(
+      PlumoApp(
+        key: UniqueKey(),
+        vaultService: VaultService(
+          registry: JsonVaultRegistry(
+            File(p.join(support.path, 'vault_registry.json')),
+          ),
+          locations: LocalVaultLocations(p.join(documents.path, 'Plumo')),
+        ),
+        openExternalLink: openExternalLink,
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  File noteFile(String relativePath) => File(
+    p.joinAll(<String>[documents.path, 'Plumo', ...relativePath.split('/')]),
+  );
+
+  /// Pumps until [finder] matches; real file I/O and the autosave delay
+  /// take real time here.
+  Future<void> pumpUntilFound(Finder finder) async {
+    for (int i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(finder, findsWidgets);
+  }
+
+  Future<void> pumpUntilGone(Finder finder) async {
+    for (int i = 0; i < 100 && finder.evaluate().isNotEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(finder, findsNothing);
+  }
+
+  Future<void> tapWhenShown(Finder finder) async {
+    await pumpUntilFound(finder);
+    await tester.tap(finder.first);
+    await tester.pumpAndSettle();
+  }
+
+  /// Types [name] into the inline name field that is open and presses
+  /// Enter.
+  Future<void> typeName(String name) async {
+    final Finder field = find.descendant(
+      of: find.byType(InlineNameField),
+      matching: find.byType(EditableText),
+    );
+    await pumpUntilFound(field);
+    await tester.enterText(field, name);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  /// The text field of the open note.
+  Finder editorField() => find.descendant(
+    of: find.byType(NotePane),
+    matching: find.byWidgetPredicate(
+      (Widget w) => w is TextField && w.controller is MarkdownEditingController,
+    ),
+  );
+
+  String editorText() =>
+      tester.widget<TextField>(editorField()).controller!.text;
+
+  /// Creates a vault named [name] and opens it.
+  Future<void> createVault(String name) async {
+    await tapWhenShown(find.text('New vault'));
+    await typeName(name);
+    await tapWhenShown(find.text(name));
+  }
+
+  /// Creates a note in the folder shown, gives it [title], and leaves it
+  /// open in the editor.
+  Future<void> createNote(String title) async {
+    await tapWhenShown(find.text('New note'));
+    await pumpUntilFound(editorField());
+    await tapWhenShown(find.byTooltip('Rename note'));
+    await typeName(title);
+    await pumpUntilFound(find.text(title));
+  }
+
+  /// Creates a folder in the folder shown and names it [name].
+  Future<void> createFolder(String name) async {
+    await tapWhenShown(find.byTooltip('New folder'));
+    await typeName(name);
+    await pumpUntilFound(find.text(name));
+  }
+
+  /// Opens the note listed as [fileName] in the folder shown.
+  Future<void> openNote(String fileName) async {
+    await tapWhenShown(find.text(fileName));
+    await pumpUntilFound(editorField());
+  }
+
+  /// Leaves the open note and waits until its document is closed, so that
+  /// a file written next is not mistaken for a change to an open note.
+  Future<void> leaveNote(String fileName) async {
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await pumpUntilGone(find.byType(NotePane));
+    await pumpUntilFound(find.text(fileName));
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  /// Picks [action] from the menu of the entry listed as [name].
+  Future<void> chooseAction(String name, String action) async {
+    await tapWhenShown(find.byTooltip('Actions for $name'));
+    await tapWhenShown(find.text(action));
+  }
+
+  Future<void> renameEntry(String name, String newName) async {
+    await chooseAction(name, 'Rename');
+    await typeName(newName);
+  }
+}

@@ -47,13 +47,13 @@ class VaultBrowserViewModel extends ChangeNotifier {
     }
   }
 
-  /// Creates an empty note in this folder.
-  Future<VaultActionResult<VaultPath>> createNote(String title) =>
-      _act(() => notes.createNote(directory, title));
+  /// Creates an empty Untitled note in this folder.
+  Future<VaultActionResult<VaultPath>> createNote() =>
+      _act(() => notes.createUntitledNote(directory));
 
-  /// Creates an empty folder in this folder.
-  Future<VaultActionResult<VaultPath>> createFolder(String name) =>
-      _act(() => notes.createFolder(directory, name));
+  /// Creates an empty New folder in this folder, to be named in place.
+  Future<VaultActionResult<VaultPath>> createFolder() =>
+      _act(() => notes.createUntitledFolder(directory));
 
   /// Renames a note (by title) or a folder shown in this folder.
   Future<VaultActionResult<VaultPath>> rename(VaultEntry entry, String name) =>

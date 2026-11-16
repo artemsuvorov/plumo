@@ -76,16 +76,6 @@ final class PlumoMotion {
       MediaQuery.disableAnimationsOf(context) ? none : standard;
 }
 
-/// Room to leave under scrolling content so that [buttons] floating
-/// action buttons, stacked at the bottom, never cover the last row. Grows
-/// with the text scale, like the buttons do.
-double floatingActionsClearance(BuildContext context, {int buttons = 1}) {
-  final PlumoDensity density = PlumoDensity.of(context);
-  final double button = MediaQuery.textScalerOf(context)
-      .scale(density.controlHeight + Space.s);
-  return buttons * button + (buttons - 1) * Space.m + Space.xxl;
-}
-
 /// The two densities of the same components: compact for a mouse and a
 /// keyboard, comfortable for touch. They are not two designs.
 @immutable

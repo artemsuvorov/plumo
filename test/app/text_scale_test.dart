@@ -1,12 +1,25 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/app/plumo_app.dart';
+import 'package:plumo/design/design.dart';
 
 import '../support/vault_fakes.dart';
 
 /// Every screen of the app at 200% text, on a phone and on a desktop
 /// window. A clipped or overlapping control shows up as an overflow error,
 /// which fails the test.
+Future<void> _typeName(WidgetTester tester, String name) async {
+  await tester.enterText(
+    find.descendant(
+      of: find.byType(InlineNameField),
+      matching: find.byType(EditableText),
+    ),
+    name,
+  );
+  await tester.testTextInput.receiveAction(TextInputAction.done);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   const Map<String, Size> windows = <String, Size>{
     'phone': Size(360, 780),
@@ -32,12 +45,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No vaults yet'), findsOne);
 
-      // A vault, through the dialog.
+      // A vault, named in place, with a refused name explained first.
       await tester.tap(find.text('New vault'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Personal');
-      await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await _typeName(tester, 'a/b');
+      expect(find.byType(InlineNameField), findsOne);
+      await _typeName(tester, 'Personal');
 
       // Settings, with the theme control.
       await tester.tap(find.text('Settings'));
@@ -47,22 +60,18 @@ void main() {
       await tester.pumpAndSettle();
 
       // The vault browser, a folder, and a note in the editor.
-      // The list scrolls far enough that the last row clears the
-      // floating button, which grows with the text.
       await tester.drag(find.byType(ListView), const Offset(0, -2000));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Personal'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('New folder'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Projects');
-      await tester.tap(find.text('Create'));
-      await tester.pumpAndSettle();
+      await _typeName(tester, 'Projects');
       await tester.tap(find.text('New note'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Ideas');
-      await tester.tap(find.text('Create'));
+      await tester.tap(find.byTooltip('Rename note'));
       await tester.pumpAndSettle();
+      await _typeName(tester, 'Ideas');
       await tester.enterText(find.byType(TextField), '# Ideas\n\nSome text.');
       await tester.pumpAndSettle();
 

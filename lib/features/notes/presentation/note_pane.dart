@@ -110,6 +110,48 @@ class NotePaneState extends State<NotePane> {
   StreamSubscription<void>? _documentChanges;
   String? _loadError;
   bool _goneReported = false;
+
+  /// Whether the title is being edited in place to rename the note.
+  bool _renaming = false;
+
+  /// Renames the note to [title]. Completes with the reason when refused.
+  Future<String?> _renameTo(NoteDocument document, String title) async {
+    try {
+      await widget.notes.rename(document.path, title);
+      return null;
+    } on NoteActionRejected catch (error) {
+      return error.message;
+    } on StorageFailure catch (failure) {
+      return failure.message;
+    }
+  }
+
+  Widget _title(NoteDocument? document) {
+    final String title = noteTitleOf(document?.path ?? widget.path);
+    if (document == null) {
+      return Text(title);
+    }
+    if (_renaming) {
+      return InlineNameField(
+        initialValue: title,
+        semanticLabel: 'Note title',
+        onSubmit: (String name) => _renameTo(document, name),
+        onDone: () => setState(() => _renaming = false),
+      );
+    }
+    return Tooltip(
+      message: 'Rename note',
+      child: InkWell(
+        onTap: () => setState(() => _renaming = true),
+        borderRadius: Radii.controlRadius,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.xs),
+          child: Text(title, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+    );
+  }
+
   bool _discardOnClose = false;
 
   @override
@@ -340,7 +382,7 @@ class NotePaneState extends State<NotePane> {
                 primary: widget.primary,
                 automaticallyImplyLeading: false,
                 leading: widget.leading,
-                title: Text(noteTitleOf(document?.path ?? widget.path)),
+                title: _title(document),
                 actions: <Widget>[
                   if (document != null) _SaveIndicator(state: document.state),
                   if (document != null) ...<Widget>[
