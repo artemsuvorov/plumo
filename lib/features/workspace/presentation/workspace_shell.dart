@@ -70,7 +70,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   /// Holds keyboard focus when nothing inside does. When the main area
   /// changes, the control that had focus (often the editor) goes away;
   /// focus is taken back here so the shortcuts keep working.
-  final FocusNode _shellFocus = FocusNode(debugLabel: 'workspace');
+  ///
+  /// It is a focus scope: when the focused control inside goes away (a
+  /// closed note, a finished inline rename), focus stays in the workspace
+  /// instead of falling back above it, where its shortcuts are not seen.
+  final FocusScopeNode _shellFocus = FocusScopeNode(debugLabel: 'workspace');
 
   /// Splits and tab groups of the main area; one pane per tab, kept alive
   /// while the tab is open.
@@ -761,8 +765,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       },
       // Holds focus when nothing inside does, so the shortcuts work from
       // the start.
-      child: Focus(
-        focusNode: _shellFocus,
+      child: FocusScope(
+        node: _shellFocus,
         autofocus: true,
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {

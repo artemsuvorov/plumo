@@ -810,6 +810,22 @@ void main() {
       );
     }, variant: desktop);
 
+    testWidgets('shortcuts work right after renaming a tab in place', (
+      tester,
+    ) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+      await openTab(tester, 'a');
+      await tester.tap(find.byTooltip('Rename note'));
+      await tester.pumpAndSettle();
+      await typeName(tester, 'Renamed');
+
+      // The rename field is gone; focus must stay in the workspace.
+      await ctrl(tester, LogicalKeyboardKey.backslash);
+
+      expect(find.byType(NoteTabStrip), findsNWidgets(2));
+    }, variant: desktop);
+
     testWidgets('closing the last tab of a group gives its space back', (
       tester,
     ) async {
