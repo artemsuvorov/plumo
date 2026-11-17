@@ -60,3 +60,4 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-007` — App storage locations, Android app-private vaults, and backup policy.
 - `ADR-008` — Markdown rendering and editing: parser adapter, own widgets, styled text field.
 - `ADR-009` — Bundled fonts (Inter, JetBrains Mono) and one outline icon set behind `PlumoIcons`.
+- `ADR-010` — A split view of our own, with keyboard-resizable dividers, instead of `multi_split_view`.
