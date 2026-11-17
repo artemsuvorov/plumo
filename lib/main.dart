@@ -9,6 +9,7 @@ import 'app/plumo_app.dart';
 import 'design/font_licenses.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/settings/data/json_app_settings_store.dart';
+import 'features/workspace/data/json_workspace_layout_store.dart';
 import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/json_vault_registry.dart';
 import 'features/vaults/data/local_vault_locations.dart';
@@ -35,6 +36,9 @@ Future<void> main() async {
       openExternalLink: openInPlatformApp,
       settingsStore: JsonAppSettingsStore(
         File(p.join(support.path, 'settings.json')),
+      ),
+      layoutStore: JsonWorkspaceLayoutStore(
+        Directory(p.join(support.path, 'workspace')),
       ),
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '

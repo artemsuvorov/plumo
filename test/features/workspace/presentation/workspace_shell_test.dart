@@ -4,12 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/design/design.dart';
+import 'package:plumo/features/markdown/presentation/markdown_view.dart';
 import 'package:plumo/features/notes/presentation/note_pane.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
 import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
+import 'package:plumo/features/workspace/domain/workspace_layout_store.dart';
+import 'package:plumo/features/workspace/domain/workspace_snapshot.dart';
 import 'package:plumo/features/workspace/presentation/note_tab_strip.dart';
+import 'package:plumo/features/vaults/domain/vault_path.dart';
 
 import '../../../support/vault_fakes.dart';
 
@@ -51,12 +55,19 @@ void main() {
   Future<void> pumpWorkspace(
     WidgetTester tester, {
     Size size = const Size(1280, 800),
+    WorkspaceLayoutStore? layoutStore,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      PlumoApp(vaultService: fakes().service, layout: AppLayout.workspace),
+      PlumoApp(
+        // A new app each time, as after a restart.
+        key: UniqueKey(),
+        vaultService: fakes().service,
+        layout: AppLayout.workspace,
+        layoutStore: layoutStore,
+      ),
     );
     await tester.pumpAndSettle();
   }
@@ -686,4 +697,219 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Theme'), findsNothing, reason: 'Escape closes too');
   }, variant: desktop);
+
+  group('splits', () {
+    Future<void> openTab(WidgetTester tester, String title) async {
+      await tester.tap(inTree(title));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tabMenu(
+      WidgetTester tester,
+      String title,
+      String action,
+    ) async {
+      final TestGesture right = await tester.startGesture(
+        tester.getCenter(
+          find
+              .descendant(
+                of: find.byType(NoteTabStrip),
+                matching: find.text(title),
+              )
+              .first,
+        ),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await right.up();
+      await right.removePointer();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> ctrl(
+      WidgetTester tester,
+      LogicalKeyboardKey key, {
+      bool shift = false,
+    }) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (shift) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      }
+      await tester.sendKeyEvent(key);
+      if (shift) {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    List<Rect> strips(WidgetTester tester) => tester
+        .widgetList<NoteTabStrip>(find.byType(NoteTabStrip))
+        .map((NoteTabStrip w) => tester.getRect(find.byWidget(w)))
+        .toList();
+
+    testWidgets('Split right shows the note in a second group', (tester) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+      await openTab(tester, 'a');
+
+      await tabMenu(tester, 'a', 'Split right');
+
+      expect(find.byType(NoteTabStrip), findsNWidgets(2));
+      expect(find.byType(SplitView), findsOne);
+      expect(strips(tester)[0].right, lessThan(strips(tester)[1].left));
+    }, variant: desktop);
+
+    testWidgets('two panes on one note share its text', (tester) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+      await openTab(tester, 'a');
+      await ctrl(tester, LogicalKeyboardKey.backslash);
+      expect(find.byType(NoteTabStrip), findsNWidgets(2));
+
+      await tester.enterText(editor().first, 'typed on the left');
+      await tester.pump();
+
+      expect(find.text('typed on the left'), findsNWidgets(2));
+    }, variant: desktop);
+
+    testWidgets('Source beside Reading opens both modes', (tester) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', '# Alpha');
+      await pumpWorkspace(tester);
+      await openTab(tester, 'a');
+
+      await tabMenu(tester, 'a', 'Source beside Reading');
+
+      // The left group edits (Read is offered), the right one reads.
+      expect(find.byTooltip('Read'), findsOne);
+      expect(find.byTooltip('Edit'), findsOne);
+      expect(find.byType(MarkdownView), findsOne);
+    }, variant: desktop);
+
+    testWidgets('splitting down stacks groups; new notes open in the '
+        'active group', (tester) async {
+      final FakeVaultStorage storage = await givenVault(tester, 'Work');
+      storage
+        ..addFile('a.md', 'alpha')
+        ..addFile('b.md', 'beta');
+      await pumpWorkspace(tester);
+      await openTab(tester, 'a');
+      await ctrl(tester, LogicalKeyboardKey.backslash, shift: true);
+
+      expect(strips(tester)[0].bottom, lessThan(strips(tester)[1].top));
+
+      await openTab(tester, 'b');
+      expect(
+        find.descendant(
+          of: find.byType(NoteTabStrip).last,
+          matching: find.text('b'),
+        ),
+        findsOne,
+      );
+    }, variant: desktop);
+
+    testWidgets('closing the last tab of a group gives its space back', (
+      tester,
+    ) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+      await openTab(tester, 'a');
+      await ctrl(tester, LogicalKeyboardKey.backslash);
+
+      await ctrl(tester, LogicalKeyboardKey.keyW);
+
+      expect(find.byType(NoteTabStrip), findsOne);
+      expect(find.byType(SplitView), findsNothing);
+    }, variant: desktop);
+
+    testWidgets('the layout comes back after a restart', (tester) async {
+      final FakeVaultStorage storage = await givenVault(tester, 'Work');
+      storage
+        ..addFile('a.md', 'alpha')
+        ..addFile('b.md', 'beta')
+        ..addFile('c.md', 'gamma');
+      final InMemoryWorkspaceLayoutStore store = InMemoryWorkspaceLayoutStore();
+      await pumpWorkspace(tester, layoutStore: store);
+      await openTab(tester, 'a');
+      await openTab(tester, 'b');
+      await tester.tap(find.byTooltip('Read'));
+      await tester.pumpAndSettle();
+      await ctrl(tester, LogicalKeyboardKey.backslash, shift: true);
+      await openTab(tester, 'c');
+      // Resize: drag the divider between the groups up by 100.
+      final Rect top = strips(tester).first;
+      final Rect bottom = strips(tester).last;
+      await tester.dragFrom(
+        Offset(top.center.dx, bottom.top - 3),
+        const Offset(0, -100),
+        touchSlopY: 0,
+      );
+      await tester.pumpAndSettle();
+      final double lowerTop = strips(tester).last.top;
+      await tester.pump(const Duration(seconds: 1));
+
+      await pumpWorkspace(tester, layoutStore: store);
+
+      expect(find.byType(NoteTabStrip), findsNWidgets(2));
+      final Finder upper = find.byType(NoteTabStrip).first;
+      expect(find.descendant(of: upper, matching: find.text('a')), findsOne);
+      expect(find.descendant(of: upper, matching: find.text('b')), findsOne);
+      expect(
+        find.descendant(
+          of: find.byType(NoteTabStrip).last,
+          matching: find.text('c'),
+        ),
+        findsOne,
+      );
+      expect(strips(tester).last.top, closeTo(lowerTop, 2));
+      // b was being read, and is the upper group's active tab.
+      expect(find.text('beta'), findsOne);
+      expect(find.byType(MarkdownView), findsOne);
+    }, variant: desktop);
+
+    testWidgets('notes that are gone are left out when restoring', (
+      tester,
+    ) async {
+      final FakeVaultStorage storage = await givenVault(tester, 'Work');
+      storage.addFile('kept.md', 'kept text');
+      final InMemoryWorkspaceLayoutStore store = InMemoryWorkspaceLayoutStore();
+      store.saved[fakes().registry.saved.single.id.value] = WorkspaceSnapshot(
+        root: SplitSpec(
+          SplitAxis.horizontal,
+          0.5,
+          GroupSpec(<TabSpec>[TabSpec(VaultPath.parse('gone.md'))]),
+          GroupSpec(<TabSpec>[TabSpec(VaultPath.parse('kept.md'))]),
+        ),
+      );
+
+      await pumpWorkspace(tester, layoutStore: store);
+
+      expect(find.byType(NoteTabStrip), findsOne);
+      expect(find.byType(SplitView), findsNothing);
+      expect(find.text('kept text'), findsOne);
+      expect(tester.takeException(), isNull);
+    }, variant: desktop);
+
+    testWidgets('a layout that could not be used is explained', (tester) async {
+      await givenVault(tester, 'Work');
+
+      await pumpWorkspace(tester, layoutStore: _ProblemStore());
+
+      expect(find.textContaining('kept as'), findsOne);
+      expect(find.text('No note is open'), findsOne);
+    }, variant: desktop);
+  });
+}
+
+final class _ProblemStore implements WorkspaceLayoutStore {
+  @override
+  Future<LayoutLoad> load(VaultId vault) async => const LayoutLoad(
+    null,
+    problem: 'The saved layout was damaged and has been kept as x.',
+  );
+
+  @override
+  Future<void> save(VaultId vault, WorkspaceSnapshot snapshot) async {}
 }

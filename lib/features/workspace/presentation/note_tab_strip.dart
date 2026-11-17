@@ -29,6 +29,7 @@ class NoteTabStrip extends StatelessWidget {
     required this.menuOf,
     required this.onSetMode,
     this.leading,
+    this.groupActive = true,
   });
 
   final WorkspaceTabs tabs;
@@ -50,6 +51,10 @@ class NoteTabStrip extends StatelessWidget {
 
   /// Shown before the tabs, such as Show sidebar.
   final Widget? leading;
+
+  /// Whether this strip's group is the active one. With splits, only the
+  /// active group's tab shows full text color; the others stay muted.
+  final bool groupActive;
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +85,7 @@ class NoteTabStrip extends StatelessWidget {
                       child: _TabView(
                         tab: tab,
                         active: tab.id == active?.id,
+                        emphasized: tab.id == active?.id && groupActive,
                         status: statusOf(tab.id),
                         renaming: tab.id == renamingTab,
                         onActivate: () => onActivate(tab),
@@ -212,6 +218,7 @@ class _TabView extends StatefulWidget {
   const _TabView({
     required this.tab,
     required this.active,
+    this.emphasized = true,
     required this.status,
     required this.renaming,
     required this.onActivate,
@@ -224,6 +231,9 @@ class _TabView extends StatefulWidget {
 
   final NoteTab tab;
   final bool active;
+
+  /// Full text color: the active tab of the active group.
+  final bool emphasized;
   final ValueListenable<PaneStatus> status;
   final bool renaming;
   final VoidCallback onActivate;
@@ -254,7 +264,9 @@ class _TabViewState extends State<_TabView> {
     final PlumoColors colors = PlumoColors.of(context);
     final PlumoDensity density = PlumoDensity.of(context);
     final TextStyle text = PlumoTypography.of(context).body.copyWith(
-      color: widget.active ? colors.text : colors.textMuted,
+      color: widget.emphasized && widget.active
+          ? colors.text
+          : colors.textMuted,
       fontWeight: widget.active ? FontWeight.w500 : null,
     );
     final Widget label = widget.renaming

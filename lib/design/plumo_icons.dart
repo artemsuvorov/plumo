@@ -42,6 +42,9 @@ abstract final class PlumoIcons {
   static const IconData saved = Icons.check;
   static const IconData saving = Icons.sync;
   static const IconData sidebar = Icons.view_sidebar_outlined;
+  static const IconData sourceBesideReading = Icons.vertical_split_outlined;
+  static const IconData splitDown = Icons.horizontal_split_outlined;
+  static const IconData splitRight = Icons.vertical_split_outlined;
   static const IconData settings = Icons.settings_outlined;
   static const IconData taskDone = Icons.check_box_outlined;
   static const IconData taskOpen = Icons.check_box_outline_blank;

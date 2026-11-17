@@ -10,6 +10,7 @@ import '../features/settings/domain/app_settings.dart';
 import '../features/vaults/application/vault_service.dart';
 import '../features/vaults/presentation/vault_list_page.dart';
 import '../features/vaults/presentation/vault_list_view_model.dart';
+import '../features/workspace/domain/workspace_layout_store.dart';
 import '../features/workspace/presentation/workspace_shell.dart';
 import 'app_shell.dart';
 
@@ -40,6 +41,7 @@ class PlumoApp extends StatefulWidget {
     this.openExternalLink,
     this.settingsStore,
     this.layout,
+    this.layoutStore,
   });
 
   final VaultService vaultService;
@@ -56,6 +58,10 @@ class PlumoApp extends StatefulWidget {
   /// How the app is arranged; by default the workspace on desktop
   /// platforms and separate screens on phones.
   final AppLayout? layout;
+
+  /// Where each vault's workspace layout is saved. Without it, layouts
+  /// last for the session.
+  final WorkspaceLayoutStore? layoutStore;
 
   @override
   State<PlumoApp> createState() => _PlumoAppState();
@@ -122,6 +128,7 @@ class _PlumoAppState extends State<PlumoApp> {
           vaults: _vaults,
           settings: _settings,
           pickDirectory: widget.pickDirectory,
+          layoutStore: widget.layoutStore,
         ),
         AppLayout.screens => AppShell(
           settings: _settings,
