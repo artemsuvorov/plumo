@@ -79,6 +79,20 @@ void main() {
     expect(shownEntries(tester), <String>['Untitled.md']);
   });
 
+  testWidgets('the floating New note button does not fly between pages', (
+    tester,
+  ) async {
+    await pumpBrowser(tester);
+
+    // A hero would animate it on every page change, when a tap is lost.
+    expect(
+      tester
+          .widget<FloatingActionButton>(find.byType(FloatingActionButton))
+          .heroTag,
+      isNull,
+    );
+  });
+
   testWidgets('New note creates Untitled notes in the shown folder', (
     tester,
   ) async {

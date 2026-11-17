@@ -124,6 +124,10 @@ class _VaultListPageState extends State<VaultListPage> {
           },
           floatingActionButton: loaded
               ? FloatingActionButton(
+                  // No hero: the vault list's and the browser's buttons
+                  // would otherwise fly between the pages, and a tap during
+                  // the flight does nothing.
+                  heroTag: null,
                   tooltip: 'New vault',
                   onPressed: () => setState(() => _creating = true),
                   child: const Icon(PlumoIcons.add),

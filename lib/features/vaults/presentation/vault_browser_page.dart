@@ -252,6 +252,10 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           // the app bar, and acts on the folder shown.
           floatingActionButton: loaded
               ? FloatingActionButton(
+                  // No hero: the vault list's and the browser's buttons
+                  // would otherwise fly between the pages, and a tap during
+                  // the flight does nothing.
+                  heroTag: null,
                   tooltip: 'New note',
                   onPressed: _createNote,
                   child: const Icon(PlumoIcons.newNote),
