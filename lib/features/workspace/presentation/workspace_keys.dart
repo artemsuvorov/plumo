@@ -56,6 +56,10 @@ abstract final class WorkspaceKeys {
     LogicalKeyboardKey.comma,
     control: true,
   );
+  static const List<SingleActivator> quickOpen = <SingleActivator>[
+    SingleActivator(LogicalKeyboardKey.keyO, control: true),
+    SingleActivator(LogicalKeyboardKey.keyP, control: true),
+  ];
   static const SingleActivator commandPalette = SingleActivator(
     LogicalKeyboardKey.keyP,
     control: true,

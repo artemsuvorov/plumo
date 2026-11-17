@@ -1234,6 +1234,41 @@ void main() {
     expect(find.byType(AnchoredContextMenu), findsNothing);
     expect(field.controller.text, 'make **bold**');
   }, variant: desktop);
+
+  testWidgets('Ctrl+O finds a note by title in any folder and opens it', (
+    tester,
+  ) async {
+    (await givenVault(tester, 'Work'))
+      ..addFile('Inbox.md', 'inbox')
+      ..addFolder('Projects')
+      ..addFile('Projects/Roadmap.md', 'the plan');
+    await pumpWorkspace(tester);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    final Finder field = find.widgetWithText(TextField, 'Find a note by title');
+    expect(field, findsOne);
+    expect(find.text('Projects'), findsWidgets, reason: 'folder as detail');
+
+    await tester.enterText(field, 'road');
+    await tester.pumpAndSettle();
+    // The folder sits at the end of the row, not in the middle.
+    final Finder folder = find.descendant(
+      of: find.byType(ListView).last,
+      matching: find.text('Projects'),
+    );
+    expect(
+      tester.getTopRight(folder).dx,
+      closeTo(tester.getTopRight(field).dx, Space.xl),
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(field, findsNothing);
+    expect(find.text('the plan'), findsOne);
+  }, variant: desktop);
 }
 
 final class _ProblemStore implements WorkspaceLayoutStore {

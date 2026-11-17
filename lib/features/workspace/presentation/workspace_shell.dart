@@ -9,6 +9,8 @@ import '../../../app/settings_page.dart';
 import '../../../design/design.dart';
 import '../../commands/presentation/command.dart';
 import '../../commands/presentation/command_palette.dart';
+import '../../search/application/note_catalog.dart';
+import '../../search/domain/title_search.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../notes/presentation/note_pane.dart';
@@ -920,6 +922,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         run: () => unawaited(_openSettings()),
       ),
       Command(
+        id: 'note.quickOpen',
+        label: 'Quick open a note',
+        icon: PlumoIcons.note,
+        shortcuts: WorkspaceKeys.quickOpen,
+        enabled: vault,
+        run: () => unawaited(_quickOpen()),
+      ),
+      Command(
         id: 'palette.open',
         label: 'Command palette',
         shortcuts: const <SingleActivator>[WorkspaceKeys.commandPalette],
@@ -936,6 +946,49 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         run: _closeSettings,
       ),
     ];
+  }
+
+  /// Finds a note by title and opens it in the active group.
+  Future<void> _quickOpen() async {
+    final FolderTreeController? tree = _tree;
+    if (tree == null || _paletteOpen) {
+      return;
+    }
+    _paletteOpen = true;
+    try {
+      final List<VaultPath> notes;
+      try {
+        notes = await listNotes(tree.notes.storage);
+      } on StorageFailure catch (error) {
+        _showMessage(error.message);
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
+      final VaultPath? chosen = await showQuickPick<VaultPath>(
+        context,
+        hint: 'Find a note by title',
+        nothingFound: 'No note has that title',
+        search: (String query) => <QuickPickItem<VaultPath>>[
+          for (final TitleMatch match in matchTitles(notes, query).take(200))
+            QuickPickItem<VaultPath>(
+              value: match.note,
+              label: match.title,
+              icon: PlumoIcons.note,
+              detail: match.note.parent.isRoot
+                  ? ''
+                  : match.note.parent.toString(),
+              matched: match.ranges,
+            ),
+        ],
+      );
+      if (chosen != null && mounted) {
+        await _showNote(chosen);
+      }
+    } finally {
+      _paletteOpen = false;
+    }
   }
 
   bool _paletteOpen = false;
