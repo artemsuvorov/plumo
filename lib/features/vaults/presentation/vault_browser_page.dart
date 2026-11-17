@@ -158,6 +158,27 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     }
   }
 
+  /// The same actions behind the "more" button and a long press.
+  List<ContextMenuEntry> _actionsFor(VaultEntry entry) => <ContextMenuEntry>[
+    ContextMenuAction(
+      label: 'Rename',
+      icon: PlumoIcons.rename,
+      onSelected: () => _rename(entry),
+    ),
+    ContextMenuAction(
+      label: 'Move',
+      icon: PlumoIcons.move,
+      onSelected: () => _move(entry),
+    ),
+    const ContextMenuDivider(),
+    ContextMenuAction(
+      label: 'Delete',
+      icon: PlumoIcons.delete,
+      destructive: true,
+      onSelected: () => _delete(entry),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -222,27 +243,18 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
                         : () => entry.isDirectory
                               ? _openFolder(entry)
                               : _openNote(entry.path),
+                    onLongPress: entry.path == _renaming
+                        ? null
+                        : () => openContextMenu(
+                            context,
+                            position: Offset.zero,
+                            entries: _actionsFor(entry),
+                            title: entry.path.name,
+                          ),
                     trailing: ContextMenuButton(
                       tooltip: 'Actions for ${entry.path.name}',
-                      entries: () => <ContextMenuEntry>[
-                        ContextMenuAction(
-                          label: 'Rename',
-                          icon: PlumoIcons.rename,
-                          onSelected: () => _rename(entry),
-                        ),
-                        ContextMenuAction(
-                          label: 'Move',
-                          icon: PlumoIcons.move,
-                          onSelected: () => _move(entry),
-                        ),
-                        const ContextMenuDivider(),
-                        ContextMenuAction(
-                          label: 'Delete',
-                          icon: PlumoIcons.delete,
-                          destructive: true,
-                          onSelected: () => _delete(entry),
-                        ),
-                      ],
+                      title: entry.path.name,
+                      entries: () => _actionsFor(entry),
                     ),
                   );
                 },

@@ -40,14 +40,22 @@ final class ContextMenuDivider extends ContextMenuEntry {
   const ContextMenuDivider();
 }
 
-/// Shows a context menu at [position] (global coordinates): the one look
-/// for every menu of entries in the app, with interface-size text, icons,
-/// compact rows on desktop and touch-size rows on touch.
+/// Shows a context menu: the one look for every menu of entries in the
+/// app, with interface-size text and icons.
+///
+/// With a mouse it is a compact menu at [position] (global coordinates).
+/// On touch it is a bottom sheet with touch-size rows, headed by [title]
+/// (what the actions act on), as a long press or the "more" button on a
+/// phone expects; shortcut hints are left out there.
 Future<void> showContextMenu(
   BuildContext context, {
   required Offset position,
   required List<ContextMenuEntry> entries,
+  String? title,
 }) async {
+  if (PlumoDensity.of(context).isTouch) {
+    return _showSheet(context, entries: entries, title: title);
+  }
   final PlumoColors colors = PlumoColors.of(context);
   final PlumoDensity density = PlumoDensity.of(context);
   final TextStyle text = PlumoTypography.of(context).body
@@ -99,6 +107,72 @@ Future<void> showContextMenu(
   }
 }
 
+Future<void> _showSheet(
+  BuildContext context, {
+  required List<ContextMenuEntry> entries,
+  String? title,
+}) async {
+  final PlumoColors colors = PlumoColors.of(context);
+  final PlumoDensity density = PlumoDensity.of(context);
+  final PlumoTypography type = PlumoTypography.of(context);
+  final int? chosen = await showModalBottomSheet<int>(
+    context: context,
+    backgroundColor: colors.raised,
+    showDragHandle: true,
+    builder: (BuildContext context) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (title != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Space.l,
+                  0,
+                  Space.l,
+                  Space.s,
+                ),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: type.label.copyWith(color: colors.textMuted),
+                ),
+              ),
+            for (final (int index, ContextMenuEntry entry) in entries.indexed)
+              switch (entry) {
+                ContextMenuDivider() => Divider(
+                  height: Space.s,
+                  color: colors.border,
+                ),
+                ContextMenuAction() => ListTile(
+                  minTileHeight: density.rowHeight,
+                  leading: Icon(
+                    entry.icon,
+                    size: density.iconSize,
+                    color: entry.destructive ? colors.danger : colors.textMuted,
+                  ),
+                  title: Text(
+                    entry.label,
+                    style: type.body.copyWith(
+                      color: entry.destructive ? colors.danger : colors.text,
+                    ),
+                  ),
+                  onTap: () => Navigator.of(context).pop(index),
+                ),
+              },
+            const SizedBox(height: Space.s),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (chosen != null) {
+    (entries[chosen] as ContextMenuAction).onSelected();
+  }
+}
+
 /// The narrowest a context menu is, so short labels still make a target.
 const double _menuMinWidth = 180;
 
@@ -110,9 +184,13 @@ class ContextMenuButton extends StatelessWidget {
     required this.tooltip,
     required this.entries,
     this.onOpenChanged,
+    this.title,
   });
 
   final String tooltip;
+
+  /// What the actions act on; heads the menu on touch.
+  final String? title;
   final List<ContextMenuEntry> Function() entries;
   final ValueChanged<bool>? onOpenChanged;
 
@@ -128,6 +206,7 @@ class ContextMenuButton extends StatelessWidget {
           context,
           position: box.localToGlobal(box.size.bottomLeft(Offset.zero)),
           entries: entries(),
+          title: title,
         );
         onOpenChanged?.call(false);
       },
@@ -140,4 +219,7 @@ void openContextMenu(
   BuildContext context, {
   required Offset position,
   required List<ContextMenuEntry> entries,
-}) => unawaited(showContextMenu(context, position: position, entries: entries));
+  String? title,
+}) => unawaited(
+  showContextMenu(context, position: position, entries: entries, title: title),
+);

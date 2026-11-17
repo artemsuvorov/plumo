@@ -332,6 +332,32 @@ void main() {
       expect(storage.textOf('Plan.md'), 'idea');
     });
 
+    testWidgets('a long press offers the same actions in a sheet', (
+      tester,
+    ) async {
+      storage.addFile('Idea.md', 'idea');
+      await pumpBrowser(tester);
+
+      await tester.longPress(find.text('Idea.md'));
+      await tester.pumpAndSettle();
+
+      final Finder sheet = find.byType(BottomSheet);
+      expect(sheet, findsOne);
+      for (final String text in <String>[
+        'Idea.md',
+        'Rename',
+        'Move',
+        'Delete',
+      ]) {
+        expect(find.descendant(of: sheet, matching: find.text(text)), findsOne);
+      }
+      await tester.tap(find.text('Rename'));
+      await tester.pumpAndSettle();
+
+      expect(sheet, findsNothing);
+      expect(tester.widget<EditableText>(nameField()).controller.text, 'Idea');
+    });
+
     testWidgets('renames a folder with its contents', (tester) async {
       storage.addFile('Old/a.md', 'a');
       await pumpBrowser(tester);

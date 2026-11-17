@@ -297,18 +297,28 @@ class _VaultTile extends StatelessWidget {
             : 'Folder not found: ${summary.locationLabel}',
       ),
       onTap: onOpen,
+      onLongPress: () => openContextMenu(
+        context,
+        position: Offset.zero,
+        entries: _actions(),
+        title: summary.vault.name,
+      ),
       trailing: ContextMenuButton(
         tooltip: 'Actions for ${summary.vault.name}',
-        entries: () => <ContextMenuEntry>[
-          ContextMenuAction(
-            label: 'Remove from list',
-            icon: PlumoIcons.removeFromList,
-            onSelected: onRemove,
-          ),
-        ],
+        title: summary.vault.name,
+        entries: _actions,
       ),
     );
   }
+
+  /// The same actions behind the "more" button and a long press.
+  List<ContextMenuEntry> _actions() => <ContextMenuEntry>[
+    ContextMenuAction(
+      label: 'Remove from list',
+      icon: PlumoIcons.removeFromList,
+      onSelected: onRemove,
+    ),
+  ];
 }
 
 class _Message extends StatelessWidget {
