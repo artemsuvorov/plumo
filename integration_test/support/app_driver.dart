@@ -65,6 +65,30 @@ class AppDriver {
     return (documents, support);
   }
 
+  /// Deletes the temporary directories. The app may still be writing its
+  /// layout as a test ends (it saves on changes and when it goes away), so
+  /// a folder in use is retried for a moment.
+  static Future<void> deleteDirectories(
+    Directory documents,
+    Directory support,
+  ) async {
+    for (final Directory dir in <Directory>[documents, support]) {
+      for (int attempt = 0; ; attempt++) {
+        try {
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+          }
+          break;
+        } on FileSystemException {
+          if (attempt >= 10) {
+            rethrow;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+      }
+    }
+  }
+
   /// Starts the app, or starts it again over the same directories: a new
   /// app widget with new services. A real process restart is part of the
   /// manual checklist.
@@ -106,6 +130,9 @@ class AppDriver {
 
   Future<void> tapWhenShown(Finder finder) async {
     await pumpUntilFound(finder);
+    // A page that appears after real I/O is still animating in, and
+    // ignores taps until it has settled.
+    await tester.pumpAndSettle();
     await tester.tap(finder.first);
     await tester.pumpAndSettle();
   }
@@ -121,6 +148,9 @@ class AppDriver {
     await tester.enterText(field, name);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
+    // The name is committed by real file I/O; until then the field still
+    // shows it, and a tap on that text would land in the field.
+    await pumpUntilGone(find.byType(InlineNameField));
   }
 
   /// The text field of the open note.

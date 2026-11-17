@@ -19,10 +19,7 @@ void main() {
     (documents, support) = await AppDriver.createDirectories('e2e');
   });
 
-  tearDown(() async {
-    await documents.delete(recursive: true);
-    await support.delete(recursive: true);
-  });
+  tearDown(() => AppDriver.deleteDirectories(documents, support));
 
   testWidgets('create a vault and a note, edit it, restart, and find it', (
     tester,

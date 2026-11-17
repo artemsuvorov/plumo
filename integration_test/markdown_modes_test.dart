@@ -27,10 +27,7 @@ void main() {
     opened = <Uri>[];
   });
 
-  tearDown(() async {
-    await documents.delete(recursive: true);
-    await support.delete(recursive: true);
-  });
+  tearDown(() => AppDriver.deleteDirectories(documents, support));
 
   Future<void> startApp(WidgetTester tester) async {
     app = AppDriver(tester, documents: documents, support: support);
