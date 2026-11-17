@@ -259,9 +259,11 @@ void main() {
     testWidgets('warns about open notes with unsaved changes', (tester) async {
       storage.addFile('Projects/Plumo.md', 'plumo');
       await pumpBrowser(tester);
-      final NoteDocument open = await notes.open(
+      final NoteLease lease = await notes.acquire(
         VaultPath.parse('Projects/Plumo.md'),
       );
+      addTearDown(() => lease.release(discard: true));
+      final NoteDocument open = lease.document;
       // Saves fail for now, so the edit is still unsaved when the dialog
       // opens (menu animations outlast the autosave delay).
       storage.failMutations = const StorageIoFailure(null, 'busy');

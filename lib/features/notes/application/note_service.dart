@@ -33,6 +33,31 @@ final class DeletionImpact {
   final int unsavedOpenNotes;
 }
 
+/// A hold on an open note. Whoever shows a note (a tab, a pane, a screen)
+/// holds one lease and releases it once, when it lets go of the note.
+final class NoteLease {
+  NoteLease._(this._service, this.document);
+
+  final NoteService _service;
+  final NoteDocument document;
+  bool _released = false;
+
+  /// Lets go of the note. When this was the last lease, the note is saved
+  /// (unless [discard]) and closed.
+  ///
+  /// Completes with false when the note could not be saved: the document
+  /// then stays open with its unsaved text, so it is not lost; the next
+  /// lease on it shows that text again. With [discard] the edits are
+  /// dropped and the document closes. Releasing twice does nothing.
+  Future<bool> release({bool discard = false}) {
+    if (_released) {
+      return Future<bool>.value(true);
+    }
+    _released = true;
+    return _service._release(document, discard: discard);
+  }
+}
+
 /// The lifecycle of notes and folders in one vault.
 ///
 /// There is one service per vault. Every operation that checks before it
@@ -112,6 +137,9 @@ class NoteService {
       for (final NoteDocument document in _openWithin(path)) {
         document.markGone();
         _open.remove(document);
+        if (!_leases.containsKey(document)) {
+          document.dispose();
+        }
       }
     });
   }
@@ -166,37 +194,58 @@ class NoteService {
       if (document.path.isWithin(path)) document,
   ];
 
-  /// Opens [note] for editing. A note that is already open is returned as
-  /// the same document, so a file never has two autosaves.
+  /// Opens [note] for editing and hands out a lease on it. A note that is
+  /// already open gives a lease on the same document, so a file never has
+  /// two autosaves, and two tabs or panes on one note share its text.
   ///
-  /// The caller owns the document until it passes it to [close]. Throws
-  /// [StorageFailure], in particular [InvalidTextEncoding] for a file that
-  /// is not UTF-8 text.
-  Future<NoteDocument> open(VaultPath note) async {
-    final NoteDocument? already = _documentAt(note);
-    if (already != null) {
-      return already;
+  /// The holder keeps the document until it calls [NoteLease.release],
+  /// exactly once. Throws [StorageFailure], in particular
+  /// [InvalidTextEncoding] for a file that is not UTF-8 text.
+  Future<NoteLease> acquire(VaultPath note) async {
+    NoteDocument? document = _documentAt(note);
+    if (document == null) {
+      final NoteDocument loaded = await NoteDocument.load(_storage, note);
+      document = _documentAt(note);
+      if (document == null) {
+        _open.add(loaded);
+        document = loaded;
+      } else {
+        // Opened by another caller while this one was loading.
+        loaded.dispose();
+      }
     }
-    final NoteDocument loaded = await NoteDocument.load(_storage, note);
-    final NoteDocument? openedMeanwhile = _documentAt(note);
-    if (openedMeanwhile != null) {
-      loaded.dispose();
-      return openedMeanwhile;
-    }
-    _open.add(loaded);
-    return loaded;
+    _leases[document] = (_leases[document] ?? 0) + 1;
+    return NoteLease._(this, document);
   }
 
-  /// Saves [document] (unless [discard] is set) and releases it. Completes
-  /// with false when unsaved changes were dropped: either on request, or
-  /// because the save failed. Callers that must not lose text check
-  /// [NoteDocument.flush] before closing.
-  Future<bool> close(NoteDocument document, {bool discard = false}) async {
-    final bool saved = !discard && await document.flush();
-    final bool nothingLost = saved || !document.hasUnsavedChanges;
+  /// How many leases are out on each document in use.
+  final Map<NoteDocument, int> _leases = <NoteDocument, int>{};
+
+  Future<bool> _release(NoteDocument document, {required bool discard}) async {
+    final int left = (_leases[document] ?? 1) - 1;
+    if (left > 0) {
+      _leases[document] = left;
+      return true;
+    }
+    _leases.remove(document);
+    if (document.state == SaveState.gone) {
+      // Deleted through the app; nothing left to save.
+      document.dispose();
+      return true;
+    }
+    if (!discard && !await document.flush() && document.hasUnsavedChanges) {
+      // The last holder let go, but the edits are not on disk. The document
+      // stays open, autosave keeps retrying, and the next lease on this
+      // note gets the same text back. Nothing is dropped silently.
+      return false;
+    }
+    if (_leases.containsKey(document)) {
+      // Leased again while saving.
+      return true;
+    }
     _open.remove(document);
     document.dispose();
-    return nothingLost;
+    return true;
   }
 
   NoteDocument? _documentAt(VaultPath note) {

@@ -122,6 +122,9 @@ class NotePaneState extends State<NotePane> {
   double _readingStartFraction = 0;
 
   NoteDocument? _document;
+
+  /// This pane's hold on the note, released when the pane goes away.
+  NoteLease? _lease;
   StreamSubscription<void>? _documentChanges;
   String? _loadError;
   bool _goneReported = false;
@@ -241,10 +244,9 @@ class NotePaneState extends State<NotePane> {
   void dispose() {
     _lifecycle.dispose();
     unawaited(_documentChanges?.cancel());
-    final NoteDocument? document = _document;
-    if (document != null) {
-      unawaited(widget.notes.close(document, discard: _discardOnClose));
-    }
+    // Saved by the service when this was the last holder; kept open by it
+    // if the save fails, so the text is not lost.
+    unawaited(_lease?.release(discard: _discardOnClose));
     _controller.dispose();
     _editorScroll.dispose();
     _editorFocus.dispose();
@@ -254,9 +256,9 @@ class NotePaneState extends State<NotePane> {
   }
 
   Future<void> _open() async {
-    final NoteDocument document;
+    final NoteLease lease;
     try {
-      document = await widget.notes.open(widget.path);
+      lease = await widget.notes.acquire(widget.path);
     } on StorageFailure catch (failure) {
       if (mounted) {
         setState(() => _loadError = failure.message);
@@ -264,9 +266,11 @@ class NotePaneState extends State<NotePane> {
       return;
     }
     if (!mounted) {
-      unawaited(widget.notes.close(document));
+      unawaited(lease.release());
       return;
     }
+    _lease = lease;
+    final NoteDocument document = lease.document;
     _controller.text = document.text;
     _documentChanges = document.changes.listen((_) => _onDocumentChanged());
     setState(() => _document = document);

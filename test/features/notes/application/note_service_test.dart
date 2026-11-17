@@ -32,6 +32,22 @@ void main() {
 
   tearDown(() => root.delete(recursive: true));
 
+  final List<NoteLease> leases = <NoteLease>[];
+
+  /// Opens [path] through a lease that is released after the test.
+  Future<NoteDocument> open(String path) async {
+    final NoteLease lease = await notes.acquire(_p(path));
+    leases.add(lease);
+    return lease.document;
+  }
+
+  tearDown(() async {
+    for (final NoteLease lease in leases) {
+      await lease.release(discard: true);
+    }
+    leases.clear();
+  });
+
   Future<List<String>> names([String folder = '']) async {
     final List<VaultEntry> entries = await storage.list(_p(folder));
     return entries.map((VaultEntry e) => e.path.name).toList()..sort();
@@ -313,21 +329,6 @@ void main() {
   });
 
   group('open notes', () {
-    final List<NoteDocument> opened = <NoteDocument>[];
-
-    Future<NoteDocument> open(String path) async {
-      final NoteDocument document = await notes.open(_p(path));
-      opened.add(document);
-      return document;
-    }
-
-    tearDown(() async {
-      for (final NoteDocument document in opened) {
-        await notes.close(document, discard: true);
-      }
-      opened.clear();
-    });
-
     setUp(() async {
       await storage.createDirectory(_p('Projects'));
       await storage.createDirectory(_p('Projects/Deep'));
@@ -337,30 +338,80 @@ void main() {
       await storage.writeText(_p('Projects/Deep/Core.md'), 'core');
     });
 
-    test('opening a note twice gives the same document', () async {
+    test('every lease on a note shares one document', () async {
       final NoteDocument first = await open('Idea.md');
-      expect(identical(await notes.open(_p('Idea.md')), first), isTrue);
+      expect(identical(await open('Idea.md'), first), isTrue);
 
-      final List<NoteDocument> together = await Future.wait(
-        <Future<NoteDocument>>[
-          notes.open(_p('Projects/Plumo.md')),
-          notes.open(_p('Projects/Plumo.md')),
-        ],
-      );
-      opened.add(together.first);
-      expect(identical(together[0], together[1]), isTrue);
+      final List<NoteLease> together = await Future.wait(<Future<NoteLease>>[
+        notes.acquire(_p('Projects/Plumo.md')),
+        notes.acquire(_p('Projects/Plumo.md')),
+      ]);
+      leases.addAll(together);
+      expect(identical(together[0].document, together[1].document), isTrue);
     });
 
-    test('closing saves the note and lets it be opened afresh', () async {
-      final NoteDocument document = await notes.open(_p('Idea.md'));
-      document.edit('idea, extended');
+    test('the last release saves the note and closes it', () async {
+      final NoteLease lease = await notes.acquire(_p('Idea.md'));
+      lease.document.edit('idea, extended');
 
-      expect(await notes.close(document), isTrue);
+      expect(await lease.release(), isTrue);
 
       expect(await storage.readText(_p('Idea.md')), 'idea, extended');
       final NoteDocument again = await open('Idea.md');
-      expect(identical(again, document), isFalse);
+      expect(identical(again, lease.document), isFalse);
       expect(again.text, 'idea, extended');
+    });
+
+    test('a note stays open while another lease holds it', () async {
+      final NoteLease tab = await notes.acquire(_p('Idea.md'));
+      final NoteLease pane = await notes.acquire(_p('Idea.md'));
+      tab.document.edit('typed in one tab');
+
+      expect(await tab.release(), isTrue);
+      expect(pane.document.text, 'typed in one tab');
+      final NoteLease check = await notes.acquire(_p('Idea.md'));
+      expect(identical(check.document, pane.document), isTrue);
+      await check.release();
+
+      expect(await pane.release(), isTrue);
+      expect(await storage.readText(_p('Idea.md')), 'typed in one tab');
+    });
+
+    test('a failed save on the last release keeps the document', () async {
+      final NoteLease lease = await notes.acquire(_p('Idea.md'));
+      lease.document.edit('mine');
+      // Changed by another program: the save must not overwrite it.
+      await File(p.join(root.path, 'Idea.md')).writeAsString('theirs');
+
+      expect(await lease.release(), isFalse);
+
+      final NoteDocument again = await open('Idea.md');
+      expect(identical(again, lease.document), isTrue, reason: 'not lost');
+      expect(again.text, 'mine');
+      expect(await storage.readText(_p('Idea.md')), 'theirs');
+    });
+
+    test('a release with discard drops edits that cannot be saved', () async {
+      final NoteLease lease = await notes.acquire(_p('Idea.md'));
+      lease.document.edit('mine');
+      await File(p.join(root.path, 'Idea.md')).writeAsString('theirs');
+
+      expect(await lease.release(discard: true), isTrue);
+
+      final NoteDocument again = await open('Idea.md');
+      expect(identical(again, lease.document), isFalse);
+      expect(again.text, 'theirs');
+    });
+
+    test('releasing a lease twice counts once', () async {
+      final NoteLease first = await notes.acquire(_p('Idea.md'));
+      final NoteLease second = await notes.acquire(_p('Idea.md'));
+
+      await first.release();
+      await first.release();
+
+      expect(identical(await open('Idea.md'), second.document), isTrue);
+      await second.release();
     });
 
     test('renaming saves unsaved edits first, then follows the note', () async {
@@ -421,7 +472,7 @@ void main() {
       await notes.rename(_p('Projects'), 'Work');
 
       expect(deep.path, _p('Work/Deep/Core.md'));
-      expect(await notes.open(_p('Work/Deep/Core.md')), same(deep));
+      expect(await open('Work/Deep/Core.md'), same(deep));
     });
 
     test('a note that cannot be saved blocks rename and move', () async {
@@ -508,9 +559,9 @@ void main() {
     });
 
     test('the impact counts open notes with unsaved changes', () async {
-      final NoteDocument edited = await notes.open(_p('Projects/Deep/Core.md'));
-      final NoteDocument untouched = await notes.open(_p('Projects/Plumo.md'));
-      final NoteDocument outside = await notes.open(_p('Idea.md'));
+      final NoteDocument edited = await open('Projects/Deep/Core.md');
+      final NoteDocument untouched = await open('Projects/Plumo.md');
+      final NoteDocument outside = await open('Idea.md');
       edited.edit('core, unsaved');
       outside.edit('idea, unsaved');
 
@@ -525,13 +576,11 @@ void main() {
         0,
       );
 
-      for (final NoteDocument d in <NoteDocument>[edited, untouched, outside]) {
-        await notes.close(d, discard: true);
-      }
+      expect(untouched.text, 'plumo');
     });
 
     test('an open note with unsaved edits is not recreated', () async {
-      final NoteDocument document = await notes.open(_p('Idea.md'));
+      final NoteDocument document = await open('Idea.md');
       document.edit('typed just before deleting');
 
       await notes.delete(_p('Idea.md'));
@@ -545,9 +594,9 @@ void main() {
     });
 
     test('deleting a folder ends every open note below it', () async {
-      final NoteDocument top = await notes.open(_p('Projects/Plumo.md'));
-      final NoteDocument deep = await notes.open(_p('Projects/Deep/Core.md'));
-      final NoteDocument outside = await notes.open(_p('Idea.md'));
+      final NoteDocument top = await open('Projects/Plumo.md');
+      final NoteDocument deep = await open('Projects/Deep/Core.md');
+      final NoteDocument outside = await open('Idea.md');
       deep.edit('unsaved');
 
       await notes.delete(_p('Projects'));
@@ -555,19 +604,18 @@ void main() {
       expect(top.state, SaveState.gone);
       expect(deep.state, SaveState.gone);
       expect(outside.state, SaveState.clean);
-      await notes.close(outside);
     });
 
     test('a note created again at a deleted path opens afresh', () async {
-      final NoteDocument old = await notes.open(_p('Idea.md'));
+      final NoteDocument old = await open('Idea.md');
       await notes.delete(_p('Idea.md'));
+      expect(old.state, SaveState.gone);
 
       await notes.createNote(VaultPath.root, 'Idea');
-      final NoteDocument fresh = await notes.open(_p('Idea.md'));
+      final NoteDocument fresh = await open('Idea.md');
 
       expect(identical(fresh, old), isFalse);
       expect(fresh.text, '');
-      await notes.close(fresh);
     });
   });
 }
