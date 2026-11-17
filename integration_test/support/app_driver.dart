@@ -186,10 +186,13 @@ class AppDriver {
 
   /// Leaves the open note and waits until its document is closed, so that
   /// a file written next is not mistaken for a change to an open note.
-  /// The workspace closes the note; a screen is left with Back.
+  /// The workspace closes the note's tab; a screen is left with Back.
   Future<void> leaveNote(String fileName) async {
     if (workspace) {
-      await tapWhenShown(find.byTooltip('Close note'));
+      // The note's tab has the close button.
+      await tapWhenShown(
+        find.byTooltip('Close ${noteTitleOf(VaultPath.parse(fileName))}'),
+      );
       await pumpUntilGone(find.byType(NotePane));
     } else {
       await tester.pageBack();

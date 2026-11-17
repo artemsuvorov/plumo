@@ -19,6 +19,8 @@ import '../../vaults/presentation/vault_list_page.dart';
 import '../../vaults/presentation/vault_list_view_model.dart';
 import 'folder_tree_controller.dart';
 import 'folder_tree_view.dart';
+import 'note_tab_strip.dart';
+import 'workspace_tabs.dart';
 
 /// Widths the sidebar may be resized to.
 const double _minSidebar = 220;
@@ -26,11 +28,14 @@ const double _maxSidebar = 360;
 const double _defaultSidebar = 260;
 
 /// The Windows workspace: one persistent screen with the vault switcher
-/// and folder tree in a sidebar and the selected note in the main area.
+/// and folder tree in a sidebar and the open notes as tabs in the main
+/// area.
 ///
-/// Switching notes or vaults goes through [NotePaneState.prepareToLeave],
-/// so a note whose edits cannot be saved is never dropped without the
-/// user's decision. On a narrow window the sidebar becomes an overlay.
+/// Every tab keeps its pane alive, so switching tabs keeps mode, scroll,
+/// selection, and undo. Closing a tab and switching or removing the vault
+/// go through [NotePaneState.prepareToLeave], so a note whose edits cannot
+/// be saved is never dropped without the user's decision. On a narrow
+/// window the sidebar becomes an overlay.
 class WorkspaceShell extends StatefulWidget {
   const WorkspaceShell({
     super.key,
@@ -54,13 +59,24 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   /// changes, the control that had focus (often the editor) goes away;
   /// focus is taken back here so the shortcuts keep working.
   final FocusNode _shellFocus = FocusNode(debugLabel: 'workspace');
-  GlobalKey<NotePaneState> _pane = GlobalKey<NotePaneState>();
+
+  /// The open notes; one pane per tab, kept alive while the tab is open.
+  final WorkspaceTabs _tabs = WorkspaceTabs();
+  final Map<int, GlobalKey<NotePaneState>> _panes =
+      <int, GlobalKey<NotePaneState>>{};
+  final Map<int, ValueNotifier<PaneStatus>> _statuses =
+      <int, ValueNotifier<PaneStatus>>{};
 
   VaultSummary? _vault;
   NoteService? _notes;
   FolderTreeController? _tree;
-  VaultPath? _openNote;
   VaultPath? _renaming;
+
+  /// The tab whose title is being edited in place.
+  int? _renamingTab;
+
+  /// The note of the active tab.
+  VaultPath? get _openNote => _tabs.active?.path;
   bool _showSettings = false;
   bool _creatingVault = false;
   bool _sidebarVisible = true;
@@ -74,13 +90,43 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void initState() {
     super.initState();
     _vaults.addListener(_onVaults);
+    _tabs.addListener(_onTabs);
     _startIfLoaded();
+  }
+
+  /// Keeps one pane key and one status per open tab.
+  void _onTabs() {
+    final Set<int> open = <int>{for (final NoteTab tab in _tabs.tabs) tab.id};
+    for (final int id in _panes.keys.toList()) {
+      if (!open.contains(id)) {
+        _panes.remove(id);
+        final ValueNotifier<PaneStatus>? status = _statuses.remove(id);
+        // Disposed once the pane that writes to it is gone.
+        WidgetsBinding.instance.addPostFrameCallback((_) => status?.dispose());
+      }
+    }
+    for (final int id in open) {
+      _panes.putIfAbsent(id, GlobalKey<NotePaneState>.new);
+      _statuses.putIfAbsent(
+        id,
+        () => ValueNotifier<PaneStatus>(const PaneStatus()),
+      );
+    }
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
     _shellFocus.dispose();
     _vaults.removeListener(_onVaults);
+    _tabs
+      ..removeListener(_onTabs)
+      ..dispose();
+    for (final ValueNotifier<PaneStatus> status in _statuses.values) {
+      status.dispose();
+    }
     _tree?.dispose();
     super.dispose();
   }
@@ -125,11 +171,23 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
   }
 
-  /// Saves and lets go of the note shown. False when the user chose to
-  /// stay with a note that could not be saved.
-  Future<bool> _leaveNote() async {
-    final NotePaneState? pane = _pane.currentState;
+  /// Saves and lets go of the note in tab [id]. False when the user chose
+  /// to stay with a note that could not be saved.
+  Future<bool> _leaveTab(int id) async {
+    final NotePaneState? pane = _panes[id]?.currentState;
     return pane == null || await pane.prepareToLeave();
+  }
+
+  /// Lets go of every open note, for switching or removing the vault. Stops
+  /// at the first note the user wants to stay with, and shows it.
+  Future<bool> _leaveAll() async {
+    for (final NoteTab tab in _tabs.tabs) {
+      _tabs.activate(tab.id);
+      if (!await _leaveTab(tab.id)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<void> _openVault(VaultSummary summary) async {
@@ -140,7 +198,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       );
       return;
     }
-    if (!await _leaveNote()) {
+    if (!await _leaveAll()) {
       return;
     }
     final VaultActionResult<NoteService> opened = await _vaults.openVault(
@@ -159,10 +217,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           _vault = summary;
           _notes = value;
           _tree = tree;
-          _openNote = null;
           _renaming = null;
+          _renamingTab = null;
           _showSettings = false;
         });
+        _tabs.clear();
         old?.dispose();
         await tree.refresh();
         // The vault just used moves to the top of the switcher.
@@ -226,7 +285,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ],
       ),
     );
-    if (confirmed != true || !await _leaveNote()) {
+    if (confirmed != true || !await _leaveAll()) {
       return;
     }
     final FolderTreeController? old = _tree;
@@ -234,38 +293,114 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       _vault = null;
       _notes = null;
       _tree = null;
-      _openNote = null;
     });
+    _tabs.clear();
     old?.dispose();
     _report(await _vaults.removeVault(summary.vault.id));
   }
 
+  /// Shows [path] in its tab, opening one if needed.
   Future<void> _showNote(VaultPath path) async {
-    if (path == _openNote && !_showSettings) {
-      return;
-    }
-    if (!await _leaveNote() || !mounted) {
-      return;
-    }
-    setState(() {
-      _pane = GlobalKey<NotePaneState>();
-      _openNote = path;
-      _showSettings = false;
-    });
+    setState(() => _showSettings = false);
+    _tabs.open(path);
     unawaited(_tree?.select(path));
     if (_narrow) {
       _scaffold.currentState?.closeDrawer();
     }
   }
 
-  /// Closes the note shown, once it is saved or the user let it go.
-  Future<void> _closeNote() async {
-    if (_openNote == null || _showSettings || !await _leaveNote()) {
+  /// Closes tab [id] once its note is saved or the user let it go.
+  Future<void> _closeTab(int id) async {
+    if (!await _leaveTab(id) || !mounted) {
       return;
     }
-    if (mounted) {
-      setState(() => _openNote = null);
-      _shellFocus.requestFocus();
+    _tabs.close(id);
+    _shellFocus.requestFocus();
+  }
+
+  /// Closes the active tab (Ctrl+W).
+  Future<void> _closeNote() async {
+    final NoteTab? active = _tabs.active;
+    if (active != null && !_showSettings) {
+      await _closeTab(active.id);
+    }
+  }
+
+  Future<void> _closeOthers(NoteTab keep) async {
+    for (final NoteTab tab in _tabs.tabs) {
+      if (tab.id != keep.id) {
+        _tabs.activate(tab.id);
+        if (!await _leaveTab(tab.id)) {
+          return;
+        }
+        _tabs.close(tab.id);
+      }
+    }
+    _tabs.activate(keep.id);
+  }
+
+  void _reopenClosed() {
+    final NoteTab? tab = _tabs.reopenClosed();
+    if (tab != null) {
+      setState(() => _showSettings = false);
+      unawaited(_tree?.select(tab.path));
+    }
+  }
+
+  Future<String?> _renameTab(NoteTab tab, String title) async {
+    final FolderTreeController? tree = _tree;
+    if (tree == null) {
+      return null;
+    }
+    final VaultActionResult<VaultPath> renamed = await tree.rename(
+      tab.path,
+      title,
+    );
+    return switch (renamed) {
+      VaultActionFailed<VaultPath>(:final String message) => message,
+      VaultActionDone<VaultPath>() => null,
+    };
+  }
+
+  List<ContextMenuEntry> _tabMenu(NoteTab tab) => <ContextMenuEntry>[
+    ContextMenuAction(
+      label: 'Rename',
+      icon: PlumoIcons.rename,
+      onSelected: () => setState(() {
+        _tabs.activate(tab.id);
+        _renamingTab = tab.id;
+      }),
+    ),
+    const ContextMenuDivider(),
+    ContextMenuAction(
+      label: 'Close',
+      icon: PlumoIcons.close,
+      onSelected: () => unawaited(_closeTab(tab.id)),
+    ),
+    ContextMenuAction(
+      label: 'Close others',
+      icon: PlumoIcons.closeOthers,
+      onSelected: () => unawaited(_closeOthers(tab)),
+    ),
+    if (_tabs.canReopen)
+      ContextMenuAction(
+        label: 'Reopen closed tab',
+        icon: PlumoIcons.reopen,
+        onSelected: _reopenClosed,
+      ),
+  ];
+
+  void _setActiveMode(EditorMode mode) {
+    final NoteTab? active = _tabs.active;
+    if (active != null) {
+      _panes[active.id]?.currentState?.setMode(mode);
+    }
+  }
+
+  void _toggleActiveReading() {
+    final NoteTab? active = _tabs.active;
+    if (active != null && !_showSettings) {
+      _panes[active.id]?.currentState?.toggleReading();
     }
   }
 
@@ -389,10 +524,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
   }
 
-  /// Settings replace the note in the main area, so the note is let go
-  /// of first, like switching to another note.
+  /// Settings cover the tabs in the main area; the tabs stay open behind
+  /// them.
   Future<void> _openSettings() async {
-    if (_showSettings || !await _leaveNote() || !mounted) {
+    if (_showSettings) {
       return;
     }
     setState(() => _showSettings = true);
@@ -421,6 +556,26 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         const SingleActivator(LogicalKeyboardKey.escape): _closeSettings,
         const SingleActivator(LogicalKeyboardKey.keyW, control: true): () =>
             unawaited(_closeNote()),
+        const SingleActivator(LogicalKeyboardKey.tab, control: true): () =>
+            _tabs.cycle(),
+        const SingleActivator(
+          LogicalKeyboardKey.tab,
+          control: true,
+          shift: true,
+        ): () =>
+            _tabs.cycle(-1),
+        const SingleActivator(LogicalKeyboardKey.pageDown, control: true): () =>
+            _tabs.cycle(),
+        const SingleActivator(LogicalKeyboardKey.pageUp, control: true): () =>
+            _tabs.cycle(-1),
+        const SingleActivator(
+          LogicalKeyboardKey.keyT,
+          control: true,
+          shift: true,
+        ): _reopenClosed,
+        // In the editor the pane handles Ctrl+E itself.
+        const SingleActivator(LogicalKeyboardKey.keyE, control: true):
+            _toggleActiveReading,
       },
       // Holds focus when nothing inside does, so the shortcuts work from
       // the start.
@@ -576,59 +731,118 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   Widget _mainArea() {
     final NoteService? notes = _notes;
-    final VaultPath? note = _openNote;
-    if (_showSettings) {
-      return Material(
-        color: PlumoColors.of(context).canvas,
-        child: Column(
-          children: <Widget>[
-            AppBar(
-              primary: false,
-              automaticallyImplyLeading: false,
-              leading: _sidebarButton(),
-              title: const Text('Settings'),
-              actions: <Widget>[
-                IconButton(
-                  tooltip: 'Close settings',
-                  icon: const Icon(PlumoIcons.close),
-                  onPressed: _closeSettings,
-                ),
-              ],
-            ),
-            Expanded(child: SettingsPage(settings: widget.settings)),
-          ],
-        ),
-      );
-    }
-    if (notes != null && note != null) {
-      return NotePane(
-        key: _pane,
-        notes: notes,
-        path: note,
-        leading: _sidebarButton(),
-        onGone: () {
-          setState(() => _openNote = null);
-          _shellFocus.requestFocus();
-        },
-        onCloseRequested: () => unawaited(_closeNote()),
-        onPathChanged: (VaultPath path) {
-          setState(() => _openNote = path);
-          unawaited(_tree?.refresh().then((_) => _tree?.select(path)));
-        },
-      );
-    }
+    final PlumoColors colors = PlumoColors.of(context);
+    final List<NoteTab> tabs = _tabs.tabs;
+    final NoteTab? active = _tabs.active;
+    final bool showTabs = notes != null && tabs.isNotEmpty && !_showSettings;
     return Material(
-      color: PlumoColors.of(context).canvas,
+      color: colors.canvas,
       child: Column(
         children: <Widget>[
-          AppBar(
-            primary: false,
-            automaticallyImplyLeading: false,
-            leading: _sidebarButton(),
+          // The tab strip is the note's header; with no tab open it is not
+          // there at all, divider included.
+          if (showTabs)
+            NoteTabStrip(
+              tabs: _tabs,
+              statusOf: (int id) => _statuses[id]!,
+              renamingTab: _renamingTab,
+              leading: _sidebarButton(),
+              onActivate: (NoteTab tab) {
+                _tabs.activate(tab.id);
+                unawaited(_tree?.select(tab.path));
+              },
+              onClose: (NoteTab tab) => unawaited(_closeTab(tab.id)),
+              onStartRename: (NoteTab tab) =>
+                  setState(() => _renamingTab = tab.id),
+              onRename: _renameTab,
+              onRenameDone: () => setState(() => _renamingTab = null),
+              menuOf: _tabMenu,
+              onSetMode: _setActiveMode,
+            ),
+          Expanded(
+            child: Stack(
+              children: <Widget>[
+                if (notes != null && tabs.isNotEmpty)
+                  // Hidden, not removed, under Settings: the notes stay open.
+                  Offstage(
+                    offstage: _showSettings,
+                    child: IndexedStack(
+                      index: active == null
+                          ? 0
+                          : tabs.indexWhere((NoteTab t) => t.id == active.id),
+                      children: <Widget>[
+                        for (final NoteTab tab in tabs)
+                          NotePane(
+                            key: _panes[tab.id],
+                            notes: notes,
+                            path: tab.path,
+                            showHeader: false,
+                            status: _statuses[tab.id],
+                            onGone: () {
+                              _tabs.removeWithin(tab.path);
+                              _shellFocus.requestFocus();
+                            },
+                            onPathChanged: (VaultPath path) {
+                              final NoteTab? current = _tabs.tabs
+                                  .where((NoteTab t) => t.id == tab.id)
+                                  .firstOrNull;
+                              if (current != null) {
+                                _tabs.retarget(current.path, path);
+                              }
+                              unawaited(
+                                _tree?.refresh().then((_) {
+                                  if (_tabs.active?.id == tab.id) {
+                                    return _tree?.select(path);
+                                  }
+                                }),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                if (_showSettings) _settingsView(),
+                if (!_showSettings && (notes == null || tabs.isEmpty))
+                  _emptyView(),
+              ],
+            ),
           ),
-          Expanded(child: _emptyState()),
         ],
       ),
+    );
+  }
+
+  Widget _settingsView() => Material(
+    color: PlumoColors.of(context).canvas,
+    child: Column(
+      children: <Widget>[
+        AppBar(
+          primary: false,
+          automaticallyImplyLeading: false,
+          leading: _sidebarButton(),
+          title: const Text('Settings'),
+          actions: <Widget>[
+            IconButton(
+              tooltip: 'Close settings',
+              icon: const Icon(PlumoIcons.close),
+              onPressed: _closeSettings,
+            ),
+          ],
+        ),
+        Expanded(child: SettingsPage(settings: widget.settings)),
+      ],
+    ),
+  );
+
+  /// No tabs: no header either; only Show sidebar when it is hidden.
+  Widget _emptyView() {
+    final Widget? sidebarButton = _sidebarButton();
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: _emptyState()),
+        if (sidebarButton != null)
+          Positioned(left: Space.xs, top: Space.xs, child: sidebarButton),
+      ],
     );
   }
 

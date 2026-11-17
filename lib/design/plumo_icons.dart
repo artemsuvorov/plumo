@@ -10,6 +10,7 @@ abstract final class PlumoIcons {
   static const IconData check = Icons.check;
   static const IconData chevronRight = Icons.chevron_right;
   static const IconData close = Icons.close;
+  static const IconData closeOthers = Icons.tab_unselected;
   static const IconData collapseAll = Icons.unfold_less;
   static const IconData bold = Icons.format_bold;
   static const IconData bulletList = Icons.format_list_bulleted;
@@ -36,6 +37,7 @@ abstract final class PlumoIcons {
   static const IconData read = Icons.menu_book_outlined;
   static const IconData refresh = Icons.refresh;
   static const IconData rename = Icons.drive_file_rename_outline;
+  static const IconData reopen = Icons.history;
   static const IconData removeFromList = Icons.playlist_remove;
   static const IconData saved = Icons.check;
   static const IconData saving = Icons.sync;

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
 import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
+import 'package:plumo/features/workspace/presentation/note_tab_strip.dart';
 
 import '../../../support/vault_fakes.dart';
 
@@ -180,7 +182,7 @@ void main() {
     expect(find.text('Untitled'), findsNothing);
   }, variant: desktop);
 
-  testWidgets('clicking notes in the tree switches the note shown', (
+  testWidgets('notes open in tabs, and each keeps its text and mode', (
     tester,
   ) async {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
@@ -191,22 +193,30 @@ void main() {
 
     await tester.tap(find.text('a'));
     await tester.pumpAndSettle();
-    expect(find.text('alpha'), findsOne);
     await tester.enterText(editor(), 'alpha edited');
+    await tester.tap(find.byTooltip('Read'));
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.text('b'));
+    await tester.tap(inTree('b'));
     await tester.pumpAndSettle();
     expect(find.text('beta'), findsOne);
-    expect(storage.textOf('a.md'), 'alpha edited', reason: 'saved on switch');
+    // Still a tab: marked as unsaved until autosave has run.
+    expect(find.byTooltip('Unsaved changes'), findsOne);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(storage.textOf('a.md'), 'alpha edited', reason: 'autosaved');
+    expect(find.byTooltip('Close a'), findsOne);
+
+    // Back to the first tab: same text, still reading.
+    await tester.tap(find.byTooltip('a'));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha edited'), findsOne);
+    expect(find.byTooltip('Edit'), findsOne);
   }, variant: desktop);
 
-  testWidgets('a note that cannot be saved is not left without asking', (
-    tester,
-  ) async {
+  testWidgets('closing a tab that cannot be saved asks first', (tester) async {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
-    storage
-      ..addFile('a.md', 'alpha')
-      ..addFile('b.md', 'beta');
+    storage.addFile('a.md', 'alpha');
     await pumpWorkspace(tester);
     await tester.tap(find.text('a'));
     await tester.pumpAndSettle();
@@ -214,18 +224,21 @@ void main() {
     await tester.enterText(editor(), 'unsaved');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Not saved'), findsNothing, reason: 'active tab');
 
-    await tester.tap(find.text('b'));
+    await tester.tap(find.byTooltip('Close a'));
     await tester.pumpAndSettle();
     expect(find.text('Your changes are not saved'), findsOne);
     await tester.tap(find.text('Stay'));
     await tester.pumpAndSettle();
 
     expect(find.text('unsaved'), findsOne);
-    expect(find.text('beta'), findsNothing);
+    expect(find.byTooltip('Close a'), findsOne);
   }, variant: desktop);
 
-  testWidgets('opening Settings does not drop unsaved edits', (tester) async {
+  testWidgets('Settings cover the tabs, which stay open behind them', (
+    tester,
+  ) async {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
     storage.addFile('a.md', 'alpha');
     await pumpWorkspace(tester);
@@ -238,15 +251,16 @@ void main() {
 
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Your changes are not saved'), findsOne);
-    await tester.tap(find.text('Stay'));
-    await tester.pumpAndSettle();
+    expect(find.text('Your changes are not saved'), findsNothing);
+    expect(find.text('Theme'), findsOne);
+    expect(find.byType(NoteTabStrip), findsNothing);
 
+    await tester.tap(find.byTooltip('Close settings'));
+    await tester.pumpAndSettle();
     expect(find.text('unsaved'), findsOne);
-    expect(find.text('Theme'), findsNothing);
   }, variant: desktop);
 
-  testWidgets('Close note saves and closes it; Ctrl+W does the same', (
+  testWidgets('closing a tab saves it; Ctrl+W closes the active tab', (
     tester,
   ) async {
     final FakeVaultStorage storage = await givenVault(tester, 'Work');
@@ -256,10 +270,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(editor(), 'typed just now');
 
-    await tester.tap(find.byTooltip('Close note'));
+    await tester.tap(find.byTooltip('Close a'));
     await tester.pumpAndSettle();
     expect(find.byType(NotePane), findsNothing);
     expect(storage.textOf('a.md'), 'typed just now');
+    expect(find.byType(NoteTabStrip), findsNothing, reason: 'no empty strip');
 
     await tester.tap(find.text('a'));
     await tester.pumpAndSettle();
@@ -269,6 +284,138 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NotePane), findsNothing);
     expect(find.text('No note is open'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('tabs: Ctrl+Tab cycles, Ctrl+Shift+T reopens, middle click '
+      'closes', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage
+      ..addFile('a.md', 'alpha')
+      ..addFile('b.md', 'beta');
+    await pumpWorkspace(tester);
+    await tester.tap(inTree('a'));
+    await tester.pumpAndSettle();
+    await tester.tap(inTree('b'));
+    await tester.pumpAndSettle();
+
+    Future<void> keys(
+      List<LogicalKeyboardKey> held,
+      LogicalKeyboardKey key,
+    ) async {
+      for (final LogicalKeyboardKey k in held) {
+        await tester.sendKeyDownEvent(k);
+      }
+      await tester.sendKeyEvent(key);
+      for (final LogicalKeyboardKey k in held.reversed) {
+        await tester.sendKeyUpEvent(k);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await keys(<LogicalKeyboardKey>[
+      LogicalKeyboardKey.controlLeft,
+    ], LogicalKeyboardKey.tab);
+    expect(find.text('alpha'), findsOne);
+
+    // Middle click on the inactive tab b closes it.
+    final TestGesture middle = await tester.startGesture(
+      tester.getCenter(find.byTooltip('b')),
+      kind: PointerDeviceKind.mouse,
+      buttons: kMiddleMouseButton,
+    );
+    await middle.up();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close b'), findsNothing);
+
+    await keys(<LogicalKeyboardKey>[
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.shiftLeft,
+    ], LogicalKeyboardKey.keyT);
+    expect(find.text('beta'), findsOne, reason: 'reopened and active');
+  }, variant: desktop);
+
+  testWidgets('a tab is dragged to another place', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage
+      ..addFile('a.md', 'alpha')
+      ..addFile('b.md', 'beta')
+      ..addFile('c.md', 'gamma');
+    await pumpWorkspace(tester);
+    for (final String note in <String>['a', 'b', 'c']) {
+      await tester.tap(inTree(note));
+      await tester.pumpAndSettle();
+    }
+    double xOf(String title) => tester
+        .getCenter(
+          find.descendant(
+            of: find.byType(NoteTabStrip),
+            matching: find.text(title),
+          ),
+        )
+        .dx;
+    expect(xOf('a') < xOf('b') && xOf('b') < xOf('c'), isTrue);
+
+    final TestGesture drag = await tester.startGesture(
+      tester.getCenter(
+        find.descendant(
+          of: find.byType(NoteTabStrip),
+          matching: find.text('c'),
+        ),
+      ),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(-20, 0));
+    await tester.pump();
+    await drag.moveTo(
+      tester.getCenter(
+        find.descendant(
+          of: find.byType(NoteTabStrip),
+          matching: find.text('a'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    expect(xOf('c') < xOf('a'), isTrue);
+  }, variant: desktop);
+
+  testWidgets('the active tab renames its note in place', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage.addFile('a.md', 'alpha');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Rename note'));
+    await tester.pumpAndSettle();
+    await typeName(tester, 'Ideas');
+
+    expect(storage.textOf('Ideas.md'), 'alpha');
+    expect(find.byTooltip('Close Ideas'), findsOne);
+    expect(inTree('Ideas'), findsOne);
+  }, variant: desktop);
+
+  testWidgets('a deleted note loses its tab', (tester) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage
+      ..addFile('Projects/a.md', 'alpha')
+      ..addFile('b.md', 'beta');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('Projects'));
+    await tester.pumpAndSettle();
+    await tester.tap(inTree('a'));
+    await tester.pumpAndSettle();
+    await tester.tap(inTree('b'));
+    await tester.pumpAndSettle();
+
+    await chooseAction(tester, 'Projects', 'Delete');
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Close a'), findsNothing);
+    expect(find.byTooltip('Close b'), findsOne);
   }, variant: desktop);
 
   testWidgets('New folder is named in the tree; notes go into it', (
@@ -485,16 +632,10 @@ void main() {
     );
     expect(settings.width, greaterThan(200), reason: 'the whole strip');
 
-    final Rect title = tester.getRect(
-      find
-          .ancestor(
-            of: find.byTooltip('Rename note'),
-            matching: find.byType(Tooltip),
-          )
-          .first,
-    );
-    expect(title.height, greaterThanOrEqualTo(density.controlHeight));
-    expect(title.width, greaterThan(300), reason: 'the whole title area');
+    // The active tab is the title; the whole tab is the rename target.
+    final Rect title = tester.getRect(find.byTooltip('Rename note'));
+    expect(title.height, greaterThanOrEqualTo(density.tabHeight));
+    expect(title.width, greaterThanOrEqualTo(96));
   }, variant: desktop);
 
   testWidgets('shortcuts still work after the focused editor goes away', (
@@ -518,7 +659,7 @@ void main() {
     // Closing the note: Ctrl+B still toggles the sidebar.
     await tester.tap(editor());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Close note'));
+    await tester.tap(find.byTooltip('Close a'));
     await tester.pumpAndSettle();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
