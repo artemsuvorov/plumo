@@ -123,6 +123,20 @@ Outline icons, 16 px on desktop and 20–24 px on touch, colored `textMuted` and
 - **Sidebar groups (slice 3 polish):** the header row holds the vault switcher and Hide sidebar; the files row holds one group of equal icon buttons: New note, New folder, Collapse all, Refresh. The New note and New folder tooltips name the destination ("New note in Projects"); there is no separate destination label, the tree highlight already shows the selection. With no vault open, the switcher menu only switches vaults; the empty state holds the one Create a vault action. The tree highlight is the selection, which is also the destination: a folder takes new entries inside, a note puts them beside it, nothing selected means the vault root; clicking empty space below the rows deselects. Empty states name the one primary action instead of repeating it. On Android, New note is the floating primary action and New folder an icon in the top bar.
 - **Slice 3 as built:** the sidebar is 260 px by default and resizes between 220 and 360 by dragging its edge or with the arrow keys when the edge has focus; Ctrl+B hides it. The note header has a Close button. Switching notes or vaults, opening Settings, and closing the note all save first and ask before dropping edits that cannot be saved. Settings open in the main area. Since slice 5, the sidebar width and visibility are saved with the workspace layout.
 - **Command palette** and **quick open** are centered floating surfaces; the search panel occupies the sidebar.
+- **Slice 6 as built:**
+  - **Command palette** (`Ctrl+Shift+P`): a floating card pinned near the top, so it does not move while its list grows or shrinks.
+    - Type to filter: every word must start a word of the label, or appear in it, and word starts rank first.
+    - Up and Down move the highlight, Enter runs the command, Escape closes the palette.
+    - It lists only what can run now, each command with its shortcut.
+  - **Desktop menus** share one look: the popup at the pointer, and the same card drawn in place for the editor.
+    - Tab menu: Rename, splits, the location group, Close, Close others, Reopen. It shows the keys of the actions that have them.
+    - Tree-row menus show no keys, because Ctrl+N and F2 act on the selection or the open note, not on the clicked row.
+  - **Editor right-click menu:** the text actions the field offers at that moment (Cut, Copy, Paste, Select all, with keys), then Bold, Italic, and Link.
+  - **Location group** in tree rows and tabs:
+    - Copy path: the full system path.
+    - Copy relative path: the path inside the vault.
+    - Show in Explorer: opens Explorer with the entry selected. Offered only where the app has a file manager (Windows).
+  - **Touch:** every menu is a bottom sheet headed by the name it acts on. A long press on a vault, note, or folder row opens it, as the "more" button does. The editor keeps the platform's selection toolbar.
 
 Rules that protect M2 behavior:
 - One `NoteDocument` per note path. Two tabs or panes on the same note share it, so edits appear in both and there is one autosave.
@@ -155,7 +169,25 @@ Android keeps single-column navigation. It gets the same tokens and components a
 | Quick open | `Ctrl+O` or `Ctrl+P`, floating | The search screen |
 | Shortcuts | Documented map, shown in menus | Hardware keyboard gets the same map where it applies |
 
-Initial shortcut map (Windows). Working since slice 3: `Ctrl+N` new note, `Ctrl+Shift+N` new folder, `Ctrl+W` close note, `Ctrl+B` toggle sidebar, `F2` rename, `Ctrl+E` toggle edit and read, `Ctrl+S` save now. Since slice 4: `Ctrl+W` closes the active tab, `Ctrl+Tab` and `Ctrl+Shift+Tab` (or `Ctrl+PageDown` and `Ctrl+PageUp`) cycle tabs, `Ctrl+Shift+T` reopens the last closed tab. Since slice 5: `Ctrl+\` split right, `Ctrl+Shift+\` split down; a focused divider moves with the arrow keys. The full proposed map: `Ctrl+N` new note, `Ctrl+O` quick open, `Ctrl+W` close tab, `Ctrl+Tab` next tab, `Ctrl+E` toggle edit and read, `Ctrl+\` split right, `Ctrl+B` toggle sidebar, `Ctrl+Shift+P` command palette, `Ctrl+S` save now, `F2` rename. Final bindings are settled during M3.5.
+Shortcut map (Windows), settled in slice 6. Every binding is a command in the workspace (`WorkspaceKeys` holds the keys), so the same list drives the keys, the hints in menus, and the command palette:
+
+| Keys | Command |
+|---|---|
+| `Ctrl+Shift+P` | Command palette |
+| `Ctrl+N` / `Ctrl+Shift+N` | New note / New folder (in the selected folder) |
+| `F2` | Rename the open note, or the selected entry |
+| `Ctrl+S` | Save now |
+| `Ctrl+E` | Switch between reading and editing |
+| `Ctrl+W` | Close tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` (or `Ctrl+PgDn` / `Ctrl+PgUp`) | Next / previous tab |
+| `Ctrl+Shift+T` | Reopen closed tab |
+| `Ctrl+\` / `Ctrl+Shift+\` | Split right / Split down |
+| `Ctrl+B` | Show or hide the sidebar |
+| `Ctrl+,` | Open settings |
+| `Esc` | Leave Settings, an inline field, or a menu |
+| Arrow keys | Move a focused divider |
+
+In the editor: `Tab` / `Shift+Tab` indent and outdent; `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` as usual. A key does nothing when its command cannot run (no tab open, no vault). Quick open (`Ctrl+O` or `Ctrl+P`) and the search panel (`Ctrl+Shift+F`) come with slice 7.
 
 ## Implementation notes
 
