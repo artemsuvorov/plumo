@@ -72,31 +72,47 @@ class NoteTabStrip extends StatelessWidget {
           children: <Widget>[
             if (leading case final Widget leading) leading,
             Expanded(
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(left: Space.xs, top: Space.xs),
-                children: <Widget>[
-                  for (final (int index, NoteTab tab) in tabs.tabs.indexed)
-                    _DraggableTab(
-                      key: ValueKey<int>(tab.id),
-                      tab: tab,
-                      index: index,
-                      tabs: tabs,
-                      child: _TabView(
+              // Tabs that do not fit scroll; the trailing edge fades so a
+              // cut-off tab does not run straight into the mode controls.
+              // While the tabs fit, nothing reaches the faded edge.
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (Rect bounds) => LinearGradient(
+                  // Only alpha matters with dstIn; chrome is opaque.
+                  colors: <Color>[colors.chrome, Colors.transparent],
+                  stops: <double>[
+                    bounds.width <= 0
+                        ? 0
+                        : (1 - Space.l / bounds.width).clamp(0.0, 1.0),
+                    1,
+                  ],
+                ).createShader(bounds),
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: Space.xs, top: Space.xs),
+                  children: <Widget>[
+                    for (final (int index, NoteTab tab) in tabs.tabs.indexed)
+                      _DraggableTab(
+                        key: ValueKey<int>(tab.id),
                         tab: tab,
-                        active: tab.id == active?.id,
-                        emphasized: tab.id == active?.id && groupActive,
-                        status: statusOf(tab.id),
-                        renaming: tab.id == renamingTab,
-                        onActivate: () => onActivate(tab),
-                        onClose: () => onClose(tab),
-                        onStartRename: () => onStartRename(tab),
-                        onRename: (String title) => onRename(tab, title),
-                        onRenameDone: onRenameDone,
-                        menu: () => menuOf(tab),
+                        index: index,
+                        tabs: tabs,
+                        child: _TabView(
+                          tab: tab,
+                          active: tab.id == active?.id,
+                          emphasized: tab.id == active?.id && groupActive,
+                          status: statusOf(tab.id),
+                          renaming: tab.id == renamingTab,
+                          onActivate: () => onActivate(tab),
+                          onClose: () => onClose(tab),
+                          onStartRename: () => onStartRename(tab),
+                          onRename: (String title) => onRename(tab, title),
+                          onRenameDone: onRenameDone,
+                          menu: () => menuOf(tab),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
             if (active != null)
