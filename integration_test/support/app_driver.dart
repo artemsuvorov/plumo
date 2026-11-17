@@ -14,6 +14,7 @@ import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/data/json_vault_registry.dart';
 import 'package:plumo/features/vaults/data/local_vault_locations.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
+import 'package:plumo/features/workspace/data/json_workspace_layout_store.dart';
 import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
 
 /// Drives the whole app over real storage through its UI, in the steps a
@@ -103,6 +104,9 @@ class AppDriver {
           locations: LocalVaultLocations(p.join(documents.path, 'Plumo')),
         ),
         openExternalLink: openExternalLink,
+        layoutStore: JsonWorkspaceLayoutStore(
+          Directory(p.join(support.path, 'workspace')),
+        ),
       ),
     );
     await tester.pumpAndSettle();
