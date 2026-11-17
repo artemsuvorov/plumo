@@ -560,6 +560,23 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     ),
     const ContextMenuDivider(),
     ContextMenuAction(
+      label: 'Copy path',
+      icon: PlumoIcons.copy,
+      onSelected: () => unawaited(_copyPath(tab.path)),
+    ),
+    ContextMenuAction(
+      label: 'Copy relative path',
+      icon: PlumoIcons.copy,
+      onSelected: () => unawaited(_copyPath(tab.path, relative: true)),
+    ),
+    if (_vaults.canReveal)
+      ContextMenuAction(
+        label: 'Show in Explorer',
+        icon: PlumoIcons.reveal,
+        onSelected: () => unawaited(_reveal(tab.path)),
+      ),
+    const ContextMenuDivider(),
+    ContextMenuAction(
       label: 'Close',
       shortcut: shortcutLabel(WorkspaceKeys.closeTab),
       icon: PlumoIcons.close,
@@ -634,8 +651,36 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         setState(() => _renaming = row.path);
       case TreeAction.move:
         await _move(row);
+      case TreeAction.copyPath:
+        await _copyPath(row.path);
+      case TreeAction.copyRelativePath:
+        await _copyPath(row.path, relative: true);
+      case TreeAction.reveal:
+        await _reveal(row.path);
       case TreeAction.delete:
         await _delete(row);
+    }
+  }
+
+  /// Copies where [path] is: the full system path, or the path inside
+  /// the vault.
+  Future<void> _copyPath(VaultPath path, {bool relative = false}) async {
+    final VaultSummary? vault = _vault;
+    if (vault == null) {
+      return;
+    }
+    final String text = relative
+        ? path.toString()
+        : _vaults.describeEntry(vault.vault, path);
+    await Clipboard.setData(ClipboardData(text: text));
+    _showMessage('Copied $text');
+  }
+
+  /// Shows [path] selected in Explorer.
+  Future<void> _reveal(VaultPath path) async {
+    final VaultSummary? vault = _vault;
+    if (vault != null) {
+      _report(await _vaults.reveal(vault.vault, path));
     }
   }
 
@@ -776,6 +821,27 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           enabled: hasTab,
           run: () => pane()?.setMode(mode),
         ),
+      Command(
+        id: 'note.copyPath',
+        label: 'Copy path of this note',
+        icon: PlumoIcons.copy,
+        enabled: hasTab,
+        run: () => unawaited(_copyPath(tab!.path)),
+      ),
+      Command(
+        id: 'note.copyRelativePath',
+        label: 'Copy relative path of this note',
+        icon: PlumoIcons.copy,
+        enabled: hasTab,
+        run: () => unawaited(_copyPath(tab!.path, relative: true)),
+      ),
+      Command(
+        id: 'note.reveal',
+        label: 'Show this note in Explorer',
+        icon: PlumoIcons.reveal,
+        enabled: hasTab && _vaults.canReveal,
+        run: () => unawaited(_reveal(tab!.path)),
+      ),
       Command(
         id: 'tab.close',
         label: 'Close tab',
@@ -1006,6 +1072,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                         unawaited(_onTreeAction(row, action)),
                     onRename: _rename,
                     onRenameDone: () => setState(() => _renaming = null),
+                    canReveal: _vaults.canReveal,
                   ),
           ),
           // Same strip as the note's status bar beside it; the whole strip

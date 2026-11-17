@@ -4,15 +4,21 @@ import 'package:path/path.dart' as p;
 
 import '../domain/vault.dart';
 import '../domain/vault_locations.dart';
+import '../domain/vault_path.dart';
 import '../domain/vault_storage.dart';
 import 'local_vault_storage.dart';
 
 /// [VaultLocations] for local folders. App vaults live under [vaultsHome],
 /// which is `<app documents>/Plumo` (ADR-007).
+///
+/// [fileManager] shows a path selected in the system's file manager; the
+/// composition root passes one only where the platform has one (Windows
+/// Explorer).
 class LocalVaultLocations implements VaultLocations {
-  LocalVaultLocations(this.vaultsHome);
+  LocalVaultLocations(this.vaultsHome, {this.fileManager});
 
   final String vaultsHome;
+  final Future<void> Function(String path)? fileManager;
 
   String _rootPath(VaultLocation location) => switch (location) {
     AppVaultLocation(:final String folderName) => p.join(
@@ -51,6 +57,32 @@ class LocalVaultLocations implements VaultLocations {
 
   @override
   String describe(VaultLocation location) => _rootPath(location);
+
+  @override
+  String describeEntry(VaultLocation location, VaultPath path) => path.isRoot
+      ? _rootPath(location)
+      : p.joinAll(<String>[_rootPath(location), ...path.segments]);
+
+  @override
+  bool get canReveal => fileManager != null;
+
+  @override
+  Future<void> reveal(VaultLocation location, VaultPath path) async {
+    final Future<void> Function(String path)? show = fileManager;
+    if (show == null) {
+      throw const RevealFailed('There is no file manager to show it in.');
+    }
+    final String target = describeEntry(location, path);
+    if (await FileSystemEntity.type(target, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      throw const RevealFailed('It is no longer there.');
+    }
+    try {
+      await show(target);
+    } on ProcessException catch (error) {
+      throw RevealFailed('The file manager could not be started. ($error)');
+    }
+  }
 
   @override
   String defaultName(ExternalVaultLocation location) {

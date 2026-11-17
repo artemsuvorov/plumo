@@ -13,6 +13,7 @@ import 'features/workspace/data/json_workspace_layout_store.dart';
 import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/json_vault_registry.dart';
 import 'features/vaults/data/local_vault_locations.dart';
+import 'features/vaults/data/windows_explorer.dart';
 
 /// Composition root. The only place that knows platform directories
 /// (ADR-007): vaults under app documents, app metadata under app support.
@@ -26,7 +27,10 @@ Future<void> main() async {
     registry: JsonVaultRegistry(
       File(p.join(support.path, 'vault_registry.json')),
     ),
-    locations: LocalVaultLocations(p.join(documents.path, 'Plumo')),
+    locations: LocalVaultLocations(
+      p.join(documents.path, 'Plumo'),
+      fileManager: Platform.isWindows ? showInExplorer : null,
+    ),
   );
 
   runApp(

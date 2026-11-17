@@ -13,6 +13,7 @@ import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
 import 'package:plumo/features/workspace/domain/workspace_layout_store.dart';
 import 'package:plumo/features/workspace/domain/workspace_snapshot.dart';
 import 'package:plumo/features/workspace/presentation/note_tab_strip.dart';
+import 'package:plumo/features/vaults/domain/vault_locations.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
 
 import '../../../support/vault_fakes.dart';
@@ -492,11 +493,13 @@ void main() {
       PlumoIcons.newFolder,
       PlumoIcons.rename,
       PlumoIcons.move,
+      PlumoIcons.copy,
+      PlumoIcons.reveal,
       PlumoIcons.delete,
     ]) {
       expect(find.byIcon(icon), findsWidgets);
     }
-    expect(find.byType(PopupMenuDivider), findsNWidgets(2));
+    expect(find.byType(PopupMenuDivider), findsNWidgets(3));
     final double rowHeight = tester
         .getSize(
           find
@@ -948,13 +951,13 @@ void main() {
 
       await keys(tester, LogicalKeyboardKey.keyP, shift: true);
       expect(paletteField(), findsOne);
-      // Shortcuts are shown next to the commands.
-      expect(find.text(r'Ctrl+\'), findsOne);
 
       await tester.enterText(paletteField(), 'split r');
       await tester.pumpAndSettle();
       expect(find.text('Split right'), findsOne);
       expect(find.text('Split down'), findsNothing);
+      // Shortcuts are shown next to the commands.
+      expect(find.text(r'Ctrl+\'), findsOne);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
@@ -1040,6 +1043,128 @@ void main() {
 
       expect(find.text('Ctrl+W'), findsOne);
       expect(find.text('F2'), findsOne);
+    }, variant: desktop);
+  });
+
+  group('where an entry is', () {
+    /// Records what the app puts on the clipboard.
+    List<String> watchClipboard(WidgetTester tester) {
+      final List<String> copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add(
+              (call.arguments as Map<Object?, Object?>)['text']! as String,
+            );
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      return copied;
+    }
+
+    Future<void> chooseFromRow(
+      WidgetTester tester,
+      String name,
+      String action,
+    ) async {
+      await tester.tap(find.byTooltip('Actions for $name'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Copy path copies the full path; Copy relative path the '
+        'path in the vault', (tester) async {
+      (await givenVault(tester, 'Work'))
+        ..addFolder('Projects')
+        ..addFile('Projects/plan.md', 'plan');
+      await pumpWorkspace(tester);
+      await tester.tap(inTree('Projects'));
+      await tester.pumpAndSettle();
+      final List<String> copied = watchClipboard(tester);
+
+      await chooseFromRow(tester, 'plan.md', 'Copy path');
+      await chooseFromRow(tester, 'plan.md', 'Copy relative path');
+
+      expect(copied, <String>[
+        'Plumo/Work/Projects/plan.md',
+        'Projects/plan.md',
+      ]);
+      // Each copy is confirmed in the message bar.
+      expect(find.textContaining('Copied '), findsOne);
+    }, variant: desktop);
+
+    testWidgets('Show in Explorer shows the entry in the file manager', (
+      tester,
+    ) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+
+      await chooseFromRow(tester, 'a.md', 'Show in Explorer');
+
+      expect(fakes().locations.revealed, <String>['Plumo/Work/a.md']);
+    }, variant: desktop);
+
+    testWidgets('a note can be shown in Explorer from its tab', (tester) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+      await tester.tap(inTree('a'));
+      await tester.pumpAndSettle();
+
+      final TestGesture right = await tester.startGesture(
+        tester.getCenter(
+          find.descendant(
+            of: find.byType(NoteTabStrip),
+            matching: find.text('a'),
+          ),
+        ),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await right.up();
+      await right.removePointer();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show in Explorer'));
+      await tester.pumpAndSettle();
+
+      expect(fakes().locations.revealed, <String>['Plumo/Work/a.md']);
+    }, variant: desktop);
+
+    testWidgets('a file manager that fails is explained', (tester) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      fakes().locations.revealFailure = const RevealFailed(
+        'It is no longer there.',
+      );
+      await pumpWorkspace(tester);
+
+      await chooseFromRow(tester, 'a.md', 'Show in Explorer');
+
+      expect(
+        find.text(
+          'Could not show "a.md" in the file manager. It is no longer there.',
+        ),
+        findsOne,
+      );
+    }, variant: desktop);
+
+    testWidgets('without a file manager it is not offered', (tester) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      fakes().locations.fileManager = false;
+      await pumpWorkspace(tester);
+
+      await tester.tap(find.byTooltip('Actions for a.md'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Copy path'), findsOne);
+      expect(find.text('Show in Explorer'), findsNothing);
     }, variant: desktop);
   });
 }

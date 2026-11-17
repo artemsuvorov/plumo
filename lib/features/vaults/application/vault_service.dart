@@ -68,6 +68,27 @@ class VaultService {
     ];
   }
 
+  /// The full system location of [path] in [vault], for "Copy path".
+  String describeEntry(Vault vault, VaultPath path) =>
+      _locations.describeEntry(vault.location, path);
+
+  /// Whether entries can be shown in the system's file manager.
+  bool get canReveal => _locations.canReveal;
+
+  /// Shows [path] of [vault] selected in the system's file manager.
+  ///
+  /// Throws [VaultActionRejected] with what went wrong.
+  Future<void> reveal(Vault vault, VaultPath path) async {
+    try {
+      await _locations.reveal(vault.location, path);
+    } on RevealFailed catch (error) {
+      throw VaultActionRejected(
+        'Could not show "${path.isRoot ? vault.name : path.name}" in the '
+        'file manager. ${error.message}',
+      );
+    }
+  }
+
   /// Creates a new, empty vault folder named [name] under the vaults home and
   /// registers it.
   Future<Vault> createVault(String name) {

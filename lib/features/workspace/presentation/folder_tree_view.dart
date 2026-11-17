@@ -11,6 +11,9 @@ enum TreeAction {
   newFolder('New folder here'),
   rename('Rename'),
   move('Move'),
+  copyPath('Copy path'),
+  copyRelativePath('Copy relative path'),
+  reveal('Show in Explorer'),
   delete('Delete');
 
   const TreeAction(this.label);
@@ -31,9 +34,13 @@ class FolderTreeView extends StatelessWidget {
     required this.onAction,
     required this.onRename,
     required this.onRenameDone,
+    this.canReveal = false,
   });
 
   final FolderTreeController tree;
+
+  /// Whether rows offer "Show in Explorer".
+  final bool canReveal;
 
   /// The note shown in the main area, highlighted in the tree.
   final VaultPath? openNote;
@@ -90,6 +97,7 @@ class FolderTreeView extends StatelessWidget {
                 onAction: (TreeAction action) => onAction(row, action),
                 onRename: (String name) => onRename(row.path, name),
                 onRenameDone: onRenameDone,
+                canReveal: canReveal,
               );
             },
           ),
@@ -115,9 +123,11 @@ class _TreeRowView extends StatefulWidget {
     required this.onAction,
     required this.onRename,
     required this.onRenameDone,
+    required this.canReveal,
   });
 
   final TreeRow row;
+  final bool canReveal;
   final bool selected;
 
   /// Whether this note is the one shown in the main area.
@@ -161,7 +171,8 @@ class _TreeRowViewState extends State<_TreeRowView> {
     onSelected: () => widget.onAction(action),
   );
 
-  /// The row's actions in groups: create inside (folders), change, delete.
+  /// The row's actions in groups: create inside (folders), change, its
+  /// location, delete.
   List<ContextMenuEntry> _entries() => <ContextMenuEntry>[
     if (_row.isFolder) ...<ContextMenuEntry>[
       _action(TreeAction.newNote, PlumoIcons.newNote),
@@ -170,6 +181,10 @@ class _TreeRowViewState extends State<_TreeRowView> {
     ],
     _action(TreeAction.rename, PlumoIcons.rename),
     _action(TreeAction.move, PlumoIcons.move),
+    const ContextMenuDivider(),
+    _action(TreeAction.copyPath, PlumoIcons.copy),
+    _action(TreeAction.copyRelativePath, PlumoIcons.copy),
+    if (widget.canReveal) _action(TreeAction.reveal, PlumoIcons.reveal),
     const ContextMenuDivider(),
     _action(TreeAction.delete, PlumoIcons.delete, destructive: true),
   ];

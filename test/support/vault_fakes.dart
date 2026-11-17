@@ -239,6 +239,26 @@ class FakeVaultStorage implements VaultStorage {
 class FakeVaultLocations implements VaultLocations {
   final Map<String, FakeVaultStorage> folders = <String, FakeVaultStorage>{};
 
+  /// Whether a file manager is there; what it was asked to show.
+  bool fileManager = true;
+  final List<String> revealed = <String>[];
+  RevealFailed? revealFailure;
+
+  @override
+  String describeEntry(VaultLocation location, VaultPath path) =>
+      path.isRoot ? describe(location) : '${describe(location)}/$path';
+
+  @override
+  bool get canReveal => fileManager;
+
+  @override
+  Future<void> reveal(VaultLocation location, VaultPath path) async {
+    if (revealFailure case final RevealFailed failure) {
+      throw failure;
+    }
+    revealed.add(describeEntry(location, path));
+  }
+
   static String _key(VaultLocation location) => switch (location) {
     AppVaultLocation(:final String folderName) => 'app:$folderName',
     ExternalVaultLocation(:final String rootPath) => 'ext:$rootPath',

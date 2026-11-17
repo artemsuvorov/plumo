@@ -4,6 +4,7 @@ import '../../notes/application/note_service.dart';
 import '../application/serialized_vault_storage.dart';
 import '../application/vault_service.dart';
 import '../domain/vault.dart';
+import '../domain/vault_path.dart';
 import '../domain/vault_registry.dart';
 import '../domain/vault_storage.dart';
 
@@ -77,6 +78,16 @@ class VaultListViewModel extends ChangeNotifier {
 
   Future<VaultActionResult<void>> removeVault(VaultId id) =>
       _act(() => _service.removeVault(id));
+
+  /// The full system location of [path] in [vault], for "Copy path".
+  String describeEntry(Vault vault, VaultPath path) =>
+      _service.describeEntry(vault, path);
+
+  /// Whether "Show in Explorer" can be offered.
+  bool get canReveal => _service.canReveal;
+
+  Future<VaultActionResult<void>> reveal(Vault vault, VaultPath path) =>
+      _act(() => _service.reveal(vault, path), reload: false);
 
   /// Opens a vault for browsing and editing. Does not change the list
   /// state. A vault always gets the same [NoteService], because the vault

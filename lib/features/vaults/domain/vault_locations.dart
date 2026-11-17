@@ -1,4 +1,5 @@
 import 'vault.dart';
+import 'vault_path.dart';
 import 'vault_storage.dart';
 
 /// Turns [VaultLocation]s into storage. The only place that knows where the
@@ -20,6 +21,30 @@ abstract interface class VaultLocations {
 
   /// The default display name for a vault at [location].
   String defaultName(ExternalVaultLocation location);
+
+  /// The full location of [path] in the vault at [location], as the
+  /// system names it, for showing and copying ("Copy path").
+  String describeEntry(VaultLocation location, VaultPath path);
+
+  /// Whether [reveal] can show entries in the system's file manager.
+  /// Android has none the app could open on its private folders.
+  bool get canReveal;
+
+  /// Shows [path] selected in the system's file manager.
+  ///
+  /// Throws [RevealFailed] if the entry is gone or the file manager could
+  /// not be started.
+  Future<void> reveal(VaultLocation location, VaultPath path);
+}
+
+/// The file manager could not show an entry.
+final class RevealFailed implements Exception {
+  const RevealFailed(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'RevealFailed: $message';
 }
 
 final class VaultFolderTaken implements Exception {
