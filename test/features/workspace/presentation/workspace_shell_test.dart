@@ -917,6 +917,131 @@ void main() {
       expect(find.text('No note is open'), findsOne);
     }, variant: desktop);
   });
+
+  group('commands', () {
+    Future<void> keys(
+      WidgetTester tester,
+      LogicalKeyboardKey key, {
+      bool shift = false,
+    }) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (shift) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      }
+      await tester.sendKeyEvent(key);
+      if (shift) {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    Finder paletteField() => find.widgetWithText(TextField, 'Type a command');
+
+    testWidgets('Ctrl+Shift+P runs a command typed into the palette', (
+      tester,
+    ) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+      await tester.tap(inTree('a'));
+      await tester.pumpAndSettle();
+
+      await keys(tester, LogicalKeyboardKey.keyP, shift: true);
+      expect(paletteField(), findsOne);
+      // Shortcuts are shown next to the commands.
+      expect(find.text(r'Ctrl+\'), findsOne);
+
+      await tester.enterText(paletteField(), 'split r');
+      await tester.pumpAndSettle();
+      expect(find.text('Split right'), findsOne);
+      expect(find.text('Split down'), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(paletteField(), findsNothing);
+      expect(find.byType(NoteTabStrip), findsNWidgets(2));
+    }, variant: desktop);
+
+    testWidgets('arrow keys choose among the matches', (tester) async {
+      await givenVault(tester, 'Work');
+      await pumpWorkspace(tester);
+
+      await keys(tester, LogicalKeyboardKey.keyP, shift: true);
+      await tester.enterText(paletteField(), 'new');
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      // Enter in the field arrives as its "done" action.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      // The second match, New folder, names a new folder in place.
+      expect(nameField(), findsOne);
+      expect(find.byType(NotePane), findsNothing);
+    }, variant: desktop);
+
+    testWidgets('the palette offers only what can be done now', (tester) async {
+      await givenVault(tester, 'Work');
+      await pumpWorkspace(tester);
+
+      await keys(tester, LogicalKeyboardKey.keyP, shift: true);
+
+      expect(find.text('New note'), findsOne);
+      expect(find.text('Close tab'), findsNothing, reason: 'no tab is open');
+      expect(find.text('Split right'), findsNothing);
+      final double top = tester.getTopLeft(paletteField()).dy;
+      await tester.enterText(paletteField(), 'zzz');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching command'), findsOne);
+      expect(
+        tester.getTopLeft(paletteField()).dy,
+        top,
+        reason: 'the field stays put while the list shrinks',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(paletteField(), findsNothing);
+    }, variant: desktop);
+
+    testWidgets('Ctrl+, opens Settings and Escape leaves them', (tester) async {
+      await givenVault(tester, 'Work');
+      await pumpWorkspace(tester);
+
+      await keys(tester, LogicalKeyboardKey.comma);
+      expect(find.text('Theme'), findsOne);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Theme'), findsNothing);
+    }, variant: desktop);
+
+    testWidgets('the tab menu shows the shortcuts of its actions', (
+      tester,
+    ) async {
+      (await givenVault(tester, 'Work')).addFile('a.md', 'alpha');
+      await pumpWorkspace(tester);
+      await tester.tap(inTree('a'));
+      await tester.pumpAndSettle();
+
+      final TestGesture right = await tester.startGesture(
+        tester.getCenter(
+          find.descendant(
+            of: find.byType(NoteTabStrip),
+            matching: find.text('a'),
+          ),
+        ),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await right.up();
+      await right.removePointer();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ctrl+W'), findsOne);
+      expect(find.text('F2'), findsOne);
+    }, variant: desktop);
+  });
 }
 
 final class _ProblemStore implements WorkspaceLayoutStore {

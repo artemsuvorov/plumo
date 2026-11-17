@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
@@ -7,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/layout_mode.dart';
 import '../../../app/settings_page.dart';
 import '../../../design/design.dart';
+import '../../commands/presentation/command.dart';
+import '../../commands/presentation/command_palette.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../notes/presentation/note_pane.dart';
@@ -24,6 +27,7 @@ import 'folder_tree_view.dart';
 import 'note_tab_strip.dart';
 import '../domain/workspace_layout_store.dart';
 import '../domain/workspace_snapshot.dart';
+import 'workspace_keys.dart';
 import 'workspace_layout.dart';
 import 'workspace_tabs.dart';
 
@@ -527,6 +531,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   List<ContextMenuEntry> _tabMenu(NoteTab tab) => <ContextMenuEntry>[
     ContextMenuAction(
       label: 'Rename',
+      shortcut: shortcutLabel(WorkspaceKeys.rename),
       icon: PlumoIcons.rename,
       onSelected: () => setState(() {
         _layout.activateTab(tab.id);
@@ -536,11 +541,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     const ContextMenuDivider(),
     ContextMenuAction(
       label: 'Split right',
+      shortcut: shortcutLabel(WorkspaceKeys.splitRight),
       icon: PlumoIcons.splitRight,
       onSelected: () => _split(tab, SplitAxis.horizontal),
     ),
     ContextMenuAction(
       label: 'Split down',
+      shortcut: shortcutLabel(WorkspaceKeys.splitDown),
       icon: PlumoIcons.splitDown,
       onSelected: () => _split(tab, SplitAxis.vertical),
     ),
@@ -555,6 +562,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     const ContextMenuDivider(),
     ContextMenuAction(
       label: 'Close',
+      shortcut: shortcutLabel(WorkspaceKeys.closeTab),
       icon: PlumoIcons.close,
       onSelected: () => unawaited(_closeTab(tab.id)),
     ),
@@ -566,6 +574,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (_layout.activeGroup.tabs.canReopen)
       ContextMenuAction(
         label: 'Reopen closed tab',
+        shortcut: shortcutLabel(WorkspaceKeys.reopenTab),
         icon: PlumoIcons.reopen,
         onSelected: _reopenClosed,
       ),
@@ -712,57 +721,187 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
   }
 
+  /// Everything the workspace can do from the keyboard and the command
+  /// palette, for the state shown now. Keys come from [WorkspaceKeys].
+  List<Command> _commands() {
+    final bool vault = _tree != null;
+    final NoteTab? tab = _showSettings ? null : _layout.activeTab;
+    final bool hasTab = tab != null;
+    NotePaneState? pane() => tab == null ? null : _panes[tab.id]?.currentState;
+    return <Command>[
+      Command(
+        id: 'note.new',
+        label: 'New note',
+        icon: PlumoIcons.newNote,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.newNote],
+        enabled: vault,
+        run: () => unawaited(_newNote()),
+      ),
+      Command(
+        id: 'folder.new',
+        label: 'New folder',
+        icon: PlumoIcons.newFolder,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.newFolder],
+        enabled: vault,
+        run: () => unawaited(_newFolder()),
+      ),
+      Command(
+        id: 'entry.rename',
+        label: 'Rename',
+        icon: PlumoIcons.rename,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.rename],
+        enabled: vault && (_openNote ?? _tree?.selected) != null,
+        run: _renameSelected,
+      ),
+      Command(
+        id: 'note.save',
+        label: 'Save now',
+        icon: PlumoIcons.saved,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.save],
+        enabled: hasTab,
+        run: () => pane()?.saveNow(),
+      ),
+      Command(
+        id: 'note.toggleReading',
+        label: 'Switch between reading and editing',
+        icon: PlumoIcons.read,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.toggleReading],
+        enabled: hasTab,
+        run: _toggleActiveReading,
+      ),
+      for (final EditorMode mode in EditorMode.values)
+        Command(
+          id: 'note.mode.${mode.name}',
+          label: 'Show as ${mode.label}',
+          icon: mode.isEditing ? PlumoIcons.edit : PlumoIcons.read,
+          enabled: hasTab,
+          run: () => pane()?.setMode(mode),
+        ),
+      Command(
+        id: 'tab.close',
+        label: 'Close tab',
+        icon: PlumoIcons.close,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.closeTab],
+        enabled: hasTab,
+        run: () => unawaited(_closeNote()),
+      ),
+      Command(
+        id: 'tab.closeOthers',
+        label: 'Close other tabs',
+        icon: PlumoIcons.closeOthers,
+        enabled: hasTab && _layout.activeGroup.tabs.tabs.length > 1,
+        run: () => unawaited(_closeOthers(tab!)),
+      ),
+      Command(
+        id: 'tab.next',
+        label: 'Next tab',
+        shortcuts: WorkspaceKeys.nextTab,
+        enabled: hasTab,
+        inPalette: false,
+        run: () => _layout.cycle(),
+      ),
+      Command(
+        id: 'tab.previous',
+        label: 'Previous tab',
+        shortcuts: WorkspaceKeys.previousTab,
+        enabled: hasTab,
+        inPalette: false,
+        run: () => _layout.cycle(-1),
+      ),
+      Command(
+        id: 'tab.reopen',
+        label: 'Reopen closed tab',
+        icon: PlumoIcons.reopen,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.reopenTab],
+        enabled: vault && _layout.activeGroup.tabs.canReopen,
+        run: _reopenClosed,
+      ),
+      Command(
+        id: 'split.right',
+        label: 'Split right',
+        icon: PlumoIcons.splitRight,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.splitRight],
+        enabled: hasTab,
+        run: () => _splitActive(SplitAxis.horizontal),
+      ),
+      Command(
+        id: 'split.down',
+        label: 'Split down',
+        icon: PlumoIcons.splitDown,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.splitDown],
+        enabled: hasTab,
+        run: () => _splitActive(SplitAxis.vertical),
+      ),
+      Command(
+        id: 'split.sourceBesideReading',
+        label: 'Source beside Reading',
+        icon: PlumoIcons.sourceBesideReading,
+        enabled: hasTab,
+        run: _sourceBesideReading,
+      ),
+      Command(
+        id: 'sidebar.toggle',
+        label: 'Show or hide the sidebar',
+        icon: PlumoIcons.sidebar,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.toggleSidebar],
+        run: _toggleSidebar,
+      ),
+      Command(
+        id: 'settings.open',
+        label: 'Open settings',
+        icon: PlumoIcons.settings,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.settings],
+        enabled: !_showSettings,
+        run: () => unawaited(_openSettings()),
+      ),
+      Command(
+        id: 'palette.open',
+        label: 'Command palette',
+        shortcuts: const <SingleActivator>[WorkspaceKeys.commandPalette],
+        inPalette: false,
+        run: () => unawaited(_openPalette()),
+      ),
+      // Escape leaves Settings, as it leaves inline fields and menus.
+      Command(
+        id: 'settings.close',
+        label: 'Close settings',
+        shortcuts: const <SingleActivator>[WorkspaceKeys.leave],
+        enabled: _showSettings,
+        inPalette: false,
+        run: _closeSettings,
+      ),
+    ];
+  }
+
+  bool _paletteOpen = false;
+
+  /// Shows the command palette and runs what was chosen once it is gone.
+  Future<void> _openPalette() async {
+    if (_paletteOpen) {
+      return;
+    }
+    _paletteOpen = true;
+    final Command? chosen = await showCommandPalette(
+      context,
+      commands: _commands(),
+    );
+    _paletteOpen = false;
+    if (chosen == null || !mounted) {
+      return;
+    }
+    // The palette was built from the state when it opened; run the
+    // command as it is now.
+    for (final Command command in _commands()) {
+      if (command.id == chosen.id && command.enabled) {
+        command.run();
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
-            unawaited(_newNote()),
-        const SingleActivator(
-          LogicalKeyboardKey.keyN,
-          control: true,
-          shift: true,
-        ): () =>
-            unawaited(_newFolder()),
-        const SingleActivator(LogicalKeyboardKey.keyB, control: true):
-            _toggleSidebar,
-        const SingleActivator(LogicalKeyboardKey.f2): _renameSelected,
-        // Escape leaves Settings, as it leaves inline fields and menus.
-        const SingleActivator(LogicalKeyboardKey.escape): _closeSettings,
-        const SingleActivator(LogicalKeyboardKey.keyW, control: true): () =>
-            unawaited(_closeNote()),
-        const SingleActivator(LogicalKeyboardKey.tab, control: true): () =>
-            _layout.cycle(),
-        const SingleActivator(
-          LogicalKeyboardKey.tab,
-          control: true,
-          shift: true,
-        ): () =>
-            _layout.cycle(-1),
-        const SingleActivator(LogicalKeyboardKey.pageDown, control: true): () =>
-            _layout.cycle(),
-        const SingleActivator(LogicalKeyboardKey.pageUp, control: true): () =>
-            _layout.cycle(-1),
-        const SingleActivator(
-          LogicalKeyboardKey.keyT,
-          control: true,
-          shift: true,
-        ): _reopenClosed,
-        const SingleActivator(
-          LogicalKeyboardKey.backslash,
-          control: true,
-        ): () =>
-            _splitActive(SplitAxis.horizontal),
-        const SingleActivator(
-          LogicalKeyboardKey.backslash,
-          control: true,
-          shift: true,
-        ): () =>
-            _splitActive(SplitAxis.vertical),
-        // In the editor the pane handles Ctrl+E itself.
-        const SingleActivator(LogicalKeyboardKey.keyE, control: true):
-            _toggleActiveReading,
-      },
+      bindings: shortcutBindings(_commands),
       // Holds focus when nothing inside does, so the shortcuts work from
       // the start.
       child: FocusScope(

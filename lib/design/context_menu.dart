@@ -19,11 +19,16 @@ final class ContextMenuAction extends ContextMenuEntry {
     required this.icon,
     required this.onSelected,
     this.destructive = false,
+    this.shortcut,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback onSelected;
+
+  /// The keys that do the same, shown at the end of the row, such as
+  /// `Ctrl+W`.
+  final String? shortcut;
 
   /// Shown in the danger color. The label still says what it does, so the
   /// color is never the only signal.
@@ -78,6 +83,11 @@ Future<void> showContextMenu(
                       ? text.copyWith(color: colors.danger)
                       : text,
                 ),
+                if (entry.shortcut case final String keys) ...<Widget>[
+                  const Spacer(),
+                  const SizedBox(width: Space.l),
+                  Text(keys, style: text.copyWith(color: colors.textMuted)),
+                ],
               ],
             ),
           ),

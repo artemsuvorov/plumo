@@ -277,6 +277,9 @@ class NotePaneState extends State<NotePane> {
   /// Switches between reading and the last editing mode, as Ctrl+E does.
   void toggleReading() => _toggleReading();
 
+  /// Saves the note now, as Ctrl+S does in the editor.
+  void saveNow() => _flushBestEffort();
+
   /// Tells whoever shows this pane's status (a tab) what changed.
   void _publish() {
     final NoteDocument? document = _document;
