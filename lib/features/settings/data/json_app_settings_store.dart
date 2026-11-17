@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../core/atomic_file.dart';
+import '../../notes/domain/editor_mode.dart';
 import '../domain/app_settings.dart';
 
 /// [AppSettingsStore] kept as one versioned JSON file in app support
@@ -70,9 +71,12 @@ class JsonAppSettingsStore implements AppSettingsStore {
         'the stored settings file is kept unchanged in this session',
       );
     }
-    final String text = const JsonEncoder.withIndent('  ').convert(
-      <String, Object>{'version': formatVersion, 'theme': settings.theme.name},
-    );
+    final String text = const JsonEncoder.withIndent('  ')
+        .convert(<String, Object>{
+          'version': formatVersion,
+          'theme': settings.theme.name,
+          'defaultMode': settings.defaultMode.name,
+        });
     try {
       await _file.parent.create(recursive: true);
       await writeFileAtomically(_file, utf8.encode('$text\n'));
@@ -83,7 +87,13 @@ class JsonAppSettingsStore implements AppSettingsStore {
 
   static AppSettings _decode(Map<String, Object?> json) {
     final String? theme = json['theme'] as String?;
+    final String? mode = json['defaultMode'] as String?;
     return AppSettings(
+      // Added in slice 4 of M3.5. Older files lack it, so the format
+      // version did not change.
+      defaultMode:
+          EditorMode.values.asNameMap()[mode] ??
+          AppSettings.defaults.defaultMode,
       // An unknown value falls back to the default for that setting only.
       theme:
           ThemePreference.values.asNameMap()[theme] ??

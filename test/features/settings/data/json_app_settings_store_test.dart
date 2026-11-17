@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:plumo/features/notes/domain/editor_mode.dart';
 import 'package:plumo/features/settings/data/json_app_settings_store.dart';
 import 'package:plumo/features/settings/domain/app_settings.dart';
 
@@ -91,6 +92,30 @@ void main() {
       throwsA(isA<SettingsNotSaved>()),
     );
     expect(await file.readAsString(), newer);
+  });
+
+  test('the mode notes open in is saved and loaded', () async {
+    await store.save(
+      const AppSettings(
+        theme: ThemePreference.dark,
+        defaultMode: EditorMode.reading,
+      ),
+    );
+
+    final SettingsLoad loaded = await JsonAppSettingsStore(file).load();
+
+    expect(loaded.settings.defaultMode, EditorMode.reading);
+    expect(loaded.settings.theme, ThemePreference.dark);
+  });
+
+  test('a file from before the mode setting opens in Live Preview', () async {
+    await file.writeAsString('{"version": 1, "theme": "light"}');
+
+    final SettingsLoad loaded = await store.load();
+
+    expect(loaded.settings.defaultMode, EditorMode.livePreview);
+    expect(loaded.settings.theme, ThemePreference.light);
+    expect(loaded.problem, isNull);
   });
 
   test('an unknown value falls back for that setting only', () async {

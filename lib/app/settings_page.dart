@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../design/design.dart';
+import '../features/notes/domain/editor_mode.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/domain/app_settings.dart';
 import 'about_page.dart';
@@ -13,8 +14,12 @@ class SettingsPage extends StatelessWidget {
 
   final SettingsController settings;
 
-  Future<void> _setTheme(BuildContext context, ThemePreference theme) async {
-    final String? problem = await settings.setTheme(theme);
+  Future<void> _setTheme(BuildContext context, ThemePreference theme) =>
+      _report(context, settings.setTheme(theme));
+
+  /// Shows why a change could not be saved, if it could not.
+  Future<void> _report(BuildContext context, Future<String?> change) async {
+    final String? problem = await change;
     if (problem != null && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(problem)));
@@ -57,6 +62,26 @@ class SettingsPage extends StatelessWidget {
                     selected: <ThemePreference>{settings.settings.theme},
                     onSelectionChanged: (Set<ThemePreference> chosen) =>
                         _setTheme(context, chosen.single),
+                  ),
+                ),
+                const SectionLabel('Notes'),
+                _SettingRow(
+                  icon: PlumoIcons.viewMode,
+                  label: 'Notes open in',
+                  control: SegmentedButton<EditorMode>(
+                    showSelectedIcon: false,
+                    segments: <ButtonSegment<EditorMode>>[
+                      for (final EditorMode mode in EditorMode.values)
+                        ButtonSegment<EditorMode>(
+                          value: mode,
+                          label: Text(mode.label),
+                        ),
+                    ],
+                    selected: <EditorMode>{settings.settings.defaultMode},
+                    onSelectionChanged: (Set<EditorMode> chosen) => _report(
+                      context,
+                      settings.setDefaultMode(chosen.single),
+                    ),
                   ),
                 ),
                 const SectionLabel('Plumo'),
@@ -114,10 +139,15 @@ class _SettingRow extends StatelessWidget {
               children: <Widget>[
                 Icon(icon),
                 SizedBox(width: density.isTouch ? Space.l : Space.s),
-                Text(label),
+                Flexible(child: Text(label)),
               ],
             ),
-            control,
+            // A choice wider than the screen (large text on a phone)
+            // scrolls sideways instead of overflowing or shrinking.
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: control,
+            ),
           ],
         ),
       ),

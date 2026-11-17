@@ -1,3 +1,5 @@
+import '../../notes/domain/editor_mode.dart';
+
 /// Which theme the app uses.
 enum ThemePreference {
   /// Light or dark, following the system setting.
@@ -13,21 +15,32 @@ enum ThemePreference {
 /// App-wide preferences. App metadata: stored in app support storage,
 /// never inside a vault.
 final class AppSettings {
-  const AppSettings({this.theme = ThemePreference.system});
+  const AppSettings({
+    this.theme = ThemePreference.system,
+    this.defaultMode = EditorMode.livePreview,
+  });
 
   static const AppSettings defaults = AppSettings();
 
   final ThemePreference theme;
 
-  AppSettings copyWith({ThemePreference? theme}) =>
-      AppSettings(theme: theme ?? this.theme);
+  /// The mode notes open in. Each open note then keeps its own mode.
+  final EditorMode defaultMode;
+
+  AppSettings copyWith({ThemePreference? theme, EditorMode? defaultMode}) =>
+      AppSettings(
+        theme: theme ?? this.theme,
+        defaultMode: defaultMode ?? this.defaultMode,
+      );
 
   @override
   bool operator ==(Object other) =>
-      other is AppSettings && other.theme == theme;
+      other is AppSettings &&
+      other.theme == theme &&
+      other.defaultMode == defaultMode;
 
   @override
-  int get hashCode => theme.hashCode;
+  int get hashCode => Object.hash(theme, defaultMode);
 }
 
 /// What loading the settings found.

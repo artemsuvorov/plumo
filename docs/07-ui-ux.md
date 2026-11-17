@@ -64,7 +64,7 @@ A note is shown in one of three modes (M3). All three work on the same source te
 
 Rules:
 - Switching modes never changes the file and never loses unsaved text, the undo history, or (approximately) the scroll position.
-- A note opens in Live Preview on both platforms. The mode belongs to the open page and is not remembered per note yet; remembering it and making the default a setting are M3.5 work.
+- A note opens in the mode chosen in Settings ("Notes open in": Source, Live Preview, or Reading; Live Preview by default). Each open tab keeps its own mode while it is open. The mode is not stored per note file.
 - Both platforms have the same controls in M3: a Read/Edit button in the app bar, a view menu with the three modes, and Ctrl+E where there is a keyboard. Edit returns to the editing mode used last. Source beside Reading for the same note is done with a split panel (M3.5).
 - Android: the note screen is either the editing screen (Source or Live Preview) or the Reading screen, switched with the Read/Edit button.
 - Syntax that Reading or Live Preview does not support is shown as literal text.

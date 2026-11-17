@@ -2,7 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/design/design.dart';
+import 'package:plumo/features/markdown/presentation/markdown_view.dart';
+import 'package:plumo/features/notes/domain/editor_mode.dart';
 import 'package:plumo/features/settings/domain/app_settings.dart';
+import 'package:plumo/features/vaults/application/vault_service.dart';
+import 'package:plumo/features/vaults/domain/vault.dart';
 
 import '../support/vault_fakes.dart';
 
@@ -56,5 +60,36 @@ void main() {
 
     expect(colorsOnScreen(tester), PlumoColors.dark);
     expect(store.settings.theme, ThemePreference.dark);
+  });
+
+  testWidgets('notes open in the mode chosen in Settings', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ({
+      VaultService service,
+      InMemoryVaultRegistry registry,
+      FakeVaultLocations locations,
+    })
+    fakes = fakeVaultService();
+    final Vault vault = await fakes.service.createVault('Work');
+    await fakes.service.openVault(vault.id);
+    fakes.locations.folder(vault.location).addFile('a.md', '# A');
+    await tester.pumpWidget(
+      PlumoApp(
+        vaultService: fakes.service,
+        layout: AppLayout.workspace,
+        settingsStore: InMemoryAppSettingsStore(
+          const AppSettings(defaultMode: EditorMode.reading),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Edit'), findsOne, reason: 'opened in Reading');
+    expect(find.byType(MarkdownView), findsOne);
   });
 }

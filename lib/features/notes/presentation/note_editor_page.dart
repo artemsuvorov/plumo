@@ -7,7 +7,7 @@ import '../../vaults/domain/vault_path.dart';
 import '../application/note_service.dart';
 import 'note_pane.dart';
 
-export 'note_pane.dart' show EditorMode;
+export '../domain/editor_mode.dart';
 
 /// A note on a screen of its own, left with Back (Android, and narrow
 /// layouts). The editing itself is [NotePane].
@@ -20,7 +20,7 @@ class NoteEditorPage extends StatefulWidget {
     required this.notes,
     required this.path,
     this.parser = const MarkdownParser(),
-    this.initialMode = EditorMode.livePreview,
+    this.initialMode,
   });
 
   final NoteService notes;
@@ -30,7 +30,7 @@ class NoteEditorPage extends StatefulWidget {
   final MarkdownParser parser;
 
   /// The mode a note opens in.
-  final EditorMode initialMode;
+  final EditorMode? initialMode;
 
   @override
   State<NoteEditorPage> createState() => _NoteEditorPageState();

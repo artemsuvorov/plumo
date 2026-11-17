@@ -16,7 +16,11 @@ import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../application/note_document.dart';
 import '../application/note_service.dart';
+import '../domain/editor_mode.dart';
 import '../domain/entry_name.dart';
+import 'default_editor_mode.dart';
+
+export '../domain/editor_mode.dart';
 
 /// What a pane tells its host: shown in the note's tab.
 @immutable
@@ -47,25 +51,6 @@ final class PaneStatus {
   int get hashCode => Object.hash(mode, saveState, hasUnsavedChanges, loaded);
 }
 
-/// How a note is shown. All three are views of the same open document and
-/// the same text; choosing one never changes the note.
-enum EditorMode {
-  /// The raw Markdown, every character plain to see.
-  source('Source'),
-
-  /// Editable text with formatting shown inline and syntax markers faded.
-  livePreview('Live Preview'),
-
-  /// The rendered note, read-only.
-  reading('Reading');
-
-  const EditorMode(this.label);
-
-  final String label;
-
-  bool get isEditing => this != EditorMode.reading;
-}
-
 /// Shows one note in Source, Live Preview, or Reading mode, with autosave,
 /// a header with the mode controls, and notices about saving.
 ///
@@ -87,7 +72,7 @@ class NotePane extends StatefulWidget {
     required this.notes,
     required this.path,
     this.parser = const MarkdownParser(),
-    this.initialMode = EditorMode.livePreview,
+    this.initialMode,
     this.leading,
     this.primary = false,
     this.onGone,
@@ -104,7 +89,7 @@ class NotePane extends StatefulWidget {
   final MarkdownParser parser;
 
   /// The mode a note opens in.
-  final EditorMode initialMode;
+  final EditorMode? initialMode;
 
   /// Shown before the title, such as a back button.
   final Widget? leading;
@@ -149,11 +134,15 @@ class NotePaneState extends State<NotePane> {
   final FocusNode _pageFocus = FocusNode(debugLabel: 'note pane');
   late final AppLifecycleListener _lifecycle;
 
-  late EditorMode _mode = widget.initialMode;
+  /// The mode the note opened in: its own, or the default from settings.
+  late final EditorMode _openingMode =
+      widget.initialMode ?? DefaultEditorMode.of(context);
+
+  late EditorMode _mode = _openingMode;
 
   /// The editing mode to return to from Reading.
-  late EditorMode _editingMode = widget.initialMode.isEditing
-      ? widget.initialMode
+  late EditorMode _editingMode = _openingMode.isEditing
+      ? _openingMode
       : EditorMode.livePreview;
 
   /// How far the editor was scrolled when Reading was opened, 0 to 1.

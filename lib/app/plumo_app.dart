@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../design/design.dart';
 import '../features/markdown/domain/link_target.dart';
 import '../features/markdown/presentation/external_links.dart';
+import '../features/notes/presentation/default_editor_mode.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../features/vaults/application/vault_service.dart';
@@ -109,6 +110,10 @@ class _PlumoAppState extends State<PlumoApp> {
         theme: _light,
         darkTheme: _dark,
         themeMode: _modeOf(_settings.settings.theme),
+        builder: (BuildContext context, Widget? child) => DefaultEditorMode(
+          mode: _settings.settings.defaultMode,
+          child: child!,
+        ),
         home: home,
       ),
       child: switch (widget.layout ??
