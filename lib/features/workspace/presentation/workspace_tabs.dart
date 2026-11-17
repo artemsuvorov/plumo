@@ -23,6 +23,11 @@ final class NoteTab {
 /// Closed notes are remembered so they can be reopened. Paths follow
 /// renames and moves; deleted notes lose their tabs.
 class WorkspaceTabs extends ChangeNotifier {
+  /// [nextId] hands out tab ids; groups of one workspace share it, so ids
+  /// are unique across groups.
+  WorkspaceTabs({int Function()? nextId}) : _nextIdOf = nextId;
+
+  final int Function()? _nextIdOf;
   final List<NoteTab> _tabs = <NoteTab>[];
   final List<VaultPath> _closed = <VaultPath>[];
   int? _activeId;
@@ -65,7 +70,7 @@ class WorkspaceTabs extends ChangeNotifier {
       activate(existing.id);
       return existing;
     }
-    final NoteTab tab = NoteTab(_nextId++, path);
+    final NoteTab tab = NoteTab(_nextIdOf?.call() ?? _nextId++, path);
     final int activeIndex = _activeId == null ? -1 : _indexOf(_activeId!);
     _tabs.insert(activeIndex < 0 ? _tabs.length : activeIndex + 1, tab);
     _closed.remove(path);
