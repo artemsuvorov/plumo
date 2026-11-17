@@ -56,10 +56,7 @@ Future<void> showContextMenu(
   if (PlumoDensity.of(context).isTouch) {
     return _showSheet(context, entries: entries, title: title);
   }
-  final PlumoColors colors = PlumoColors.of(context);
   final PlumoDensity density = PlumoDensity.of(context);
-  final TextStyle text = PlumoTypography.of(context).body
-      .copyWith(color: colors.text);
   final RenderBox overlay =
       Overlay.of(context).context.findRenderObject()! as RenderBox;
   final int? chosen = await showMenu<int>(
@@ -77,27 +74,7 @@ Future<void> showContextMenu(
             value: index,
             height: density.rowHeight,
             padding: const EdgeInsets.symmetric(horizontal: Space.m),
-            child: Row(
-              children: <Widget>[
-                Icon(
-                  entry.icon,
-                  size: density.iconSize,
-                  color: entry.destructive ? colors.danger : colors.textMuted,
-                ),
-                const SizedBox(width: Space.s),
-                Text(
-                  entry.label,
-                  style: entry.destructive
-                      ? text.copyWith(color: colors.danger)
-                      : text,
-                ),
-                if (entry.shortcut case final String keys) ...<Widget>[
-                  const Spacer(),
-                  const SizedBox(width: Space.l),
-                  Text(keys, style: text.copyWith(color: colors.textMuted)),
-                ],
-              ],
-            ),
+            child: ContextMenuRow(action: entry),
           ),
         },
     ],
@@ -170,6 +147,120 @@ Future<void> _showSheet(
   );
   if (chosen != null) {
     (entries[chosen] as ContextMenuAction).onSelected();
+  }
+}
+
+/// The inside of one menu row: icon, label, and the shortcut hint at the
+/// end. Shared by the popup menu and [AnchoredContextMenu], so every
+/// desktop menu looks the same.
+class ContextMenuRow extends StatelessWidget {
+  const ContextMenuRow({super.key, required this.action});
+
+  final ContextMenuAction action;
+
+  @override
+  Widget build(BuildContext context) {
+    final PlumoColors colors = PlumoColors.of(context);
+    final PlumoDensity density = PlumoDensity.of(context);
+    final TextStyle text = PlumoTypography.of(context).body
+        .copyWith(color: action.destructive ? colors.danger : colors.text);
+    return Row(
+      children: <Widget>[
+        Icon(
+          action.icon,
+          size: density.iconSize,
+          color: action.destructive ? colors.danger : colors.textMuted,
+        ),
+        const SizedBox(width: Space.s),
+        Text(action.label, style: text),
+        if (action.shortcut case final String keys) ...<Widget>[
+          const Spacer(),
+          const SizedBox(width: Space.l),
+          Text(keys, style: text.copyWith(color: colors.textMuted)),
+        ],
+      ],
+    );
+  }
+}
+
+/// A context menu drawn in place at [anchor] (global coordinates), for
+/// widgets that build their menu themselves, such as a text field's
+/// `contextMenuBuilder`. Same card and rows as [showContextMenu]; it
+/// stays on screen, flipping or shifting like the platform menu does.
+/// Choosing an entry runs it; the owner removes the menu.
+class AnchoredContextMenu extends StatelessWidget {
+  const AnchoredContextMenu({
+    super.key,
+    required this.anchor,
+    required this.entries,
+  });
+
+  final Offset anchor;
+  final List<ContextMenuEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final PlumoColors colors = PlumoColors.of(context);
+    final PlumoDensity density = PlumoDensity.of(context);
+    final PopupMenuThemeData menu = PopupMenuTheme.of(context);
+    final Offset screenPadding = Offset(
+      Space.s,
+      MediaQuery.paddingOf(context).top + Space.s,
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        screenPadding.dx,
+        screenPadding.dy,
+        screenPadding.dx,
+        Space.s,
+      ),
+      child: CustomSingleChildLayout(
+        delegate: DesktopTextSelectionToolbarLayoutDelegate(
+          anchor: anchor - screenPadding,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: _menuMinWidth),
+          child: IntrinsicWidth(
+            child: Material(
+              color: menu.color,
+              elevation: menu.elevation ?? 0,
+              shadowColor: menu.shadowColor,
+              shape: menu.shape,
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding:
+                    menu.menuPadding ??
+                    const EdgeInsets.symmetric(vertical: Space.xs),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    for (final ContextMenuEntry entry in entries)
+                      switch (entry) {
+                        ContextMenuDivider() => Divider(
+                          height: Space.s,
+                          color: colors.border,
+                        ),
+                        ContextMenuAction() => InkWell(
+                          onTap: entry.onSelected,
+                          child: Container(
+                            height: density.rowHeight,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Space.m,
+                            ),
+                            alignment: Alignment.centerLeft,
+                            child: ContextMenuRow(action: entry),
+                          ),
+                        ),
+                      },
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

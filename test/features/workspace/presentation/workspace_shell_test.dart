@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1167,6 +1168,72 @@ void main() {
       expect(find.text('Show in Explorer'), findsNothing);
     }, variant: desktop);
   });
+
+  testWidgets('right-click in the editor shows text actions and '
+      'formatting in the menu look', (tester) async {
+    (await givenVault(tester, 'Work')).addFile('a.md', 'make bold');
+    await pumpWorkspace(tester);
+    await tester.tap(inTree('a'));
+    await tester.pumpAndSettle();
+    final EditableText field = tester.widget<EditableText>(editor());
+    // Focus the editor first; focusing places the caret.
+    field.focusNode.requestFocus();
+    await tester.pump();
+    field.controller.selection = const TextSelection(
+      baseOffset: 5,
+      extentOffset: 9,
+    );
+    await tester.pump();
+    // Something to paste, so Paste is offered.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async => switch (call.method) {
+        'Clipboard.hasStrings' => <String, Object>{'value': true},
+        'Clipboard.getData' => <String, Object>{'text': 'x'},
+        _ => null,
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    // Right-click on the selected word; elsewhere would move the caret.
+    final RenderEditable text = tester
+        .state<EditableTextState>(editor())
+        .renderEditable;
+    final List<TextSelectionPoint> ends = text.getEndpointsForSelection(
+      field.controller.selection,
+    );
+    final Offset onWord = text.localToGlobal(
+      Offset(
+        (ends.first.point.dx + ends.last.point.dx) / 2,
+        ends.first.point.dy - text.preferredLineHeight / 2,
+      ),
+    );
+
+    final TestGesture right = await tester.startGesture(
+      onWord,
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await right.up();
+    await right.removePointer();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AnchoredContextMenu), findsOne);
+    for (final String label in <String>['Copy', 'Paste', 'Bold', 'Link']) {
+      expect(find.text(label), findsOne);
+    }
+    expect(find.text('Ctrl+V'), findsOne);
+
+    await tester.tap(find.text('Bold'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AnchoredContextMenu), findsNothing);
+    expect(field.controller.text, 'make **bold**');
+  }, variant: desktop);
 }
 
 final class _ProblemStore implements WorkspaceLayoutStore {

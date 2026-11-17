@@ -13,6 +13,7 @@ abstract final class PlumoIcons {
   static const IconData closeOthers = Icons.tab_unselected;
   static const IconData collapseAll = Icons.unfold_less;
   static const IconData copy = Icons.content_copy_outlined;
+  static const IconData cut = Icons.content_cut;
   static const IconData bold = Icons.format_bold;
   static const IconData bulletList = Icons.format_list_bulleted;
   static const IconData heading = Icons.title;
@@ -35,6 +36,7 @@ abstract final class PlumoIcons {
   static const IconData newFolder = Icons.create_new_folder_outlined;
   static const IconData newNote = Icons.note_add_outlined;
   static const IconData note = Icons.description_outlined;
+  static const IconData paste = Icons.content_paste;
   static const IconData read = Icons.menu_book_outlined;
   static const IconData refresh = Icons.refresh;
   static const IconData rename = Icons.drive_file_rename_outline;
@@ -42,6 +44,7 @@ abstract final class PlumoIcons {
   static const IconData reveal = Icons.folder_open_outlined;
   static const IconData removeFromList = Icons.playlist_remove;
   static const IconData saved = Icons.check;
+  static const IconData selectAll = Icons.select_all;
   static const IconData saving = Icons.sync;
   static const IconData sidebar = Icons.view_sidebar_outlined;
   static const IconData sourceBesideReading = Icons.vertical_split_outlined;

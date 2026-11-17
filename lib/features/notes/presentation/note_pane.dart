@@ -455,8 +455,59 @@ class NotePaneState extends State<NotePane> {
     );
   }
 
+  /// The editor's right-click menu on desktop: the text actions the
+  /// field offers now (with their keys), then Markdown formatting. Touch
+  /// keeps the platform's selection toolbar.
+  Widget _editorMenu(
+    BuildContext context,
+    NoteDocument document,
+    EditableTextState field,
+  ) {
+    final List<ContextMenuEntry> text = <ContextMenuEntry>[
+      for (final ContextMenuButtonItem item in field.contextMenuButtonItems)
+        if (_textActions[item.type] case (
+          final String label,
+          final IconData icon,
+          final String keys,
+        ))
+          ContextMenuAction(
+            label: label,
+            icon: icon,
+            shortcut: keys,
+            onSelected: () => item.onPressed?.call(),
+          ),
+    ];
+    ContextMenuAction format(
+      String label,
+      IconData icon,
+      TextEditingValue Function(TextEditingValue) edit,
+    ) => ContextMenuAction(
+      label: label,
+      icon: icon,
+      onSelected: () {
+        field.hideToolbar();
+        _applyEdit(document, edit(_controller.value));
+      },
+    );
+    return AnchoredContextMenu(
+      anchor: field.contextMenuAnchors.primaryAnchor,
+      entries: <ContextMenuEntry>[
+        ...text,
+        if (text.isNotEmpty) const ContextMenuDivider(),
+        format('Bold', PlumoIcons.bold, (v) => toggleInline(v, '**')),
+        format('Italic', PlumoIcons.italic, (v) => toggleInline(v, '*')),
+        format('Link', PlumoIcons.link, insertLink),
+      ],
+    );
+  }
+
   Widget _textField(NoteDocument document, MarkdownStyle look, double inset) {
+    final bool touch = PlumoDensity.of(context).isTouch;
     return TextField(
+      contextMenuBuilder: touch
+          ? _platformMenu
+          : (BuildContext context, EditableTextState field) =>
+                _editorMenu(context, document, field),
       controller: _controller,
       undoController: _undo,
       focusNode: _editorFocus,
@@ -835,3 +886,19 @@ class _IndentIntent extends Intent {
 class _OutdentIntent extends Intent {
   const _OutdentIntent();
 }
+
+Widget _platformMenu(BuildContext context, EditableTextState field) =>
+    AdaptiveTextSelectionToolbar.editableText(editableTextState: field);
+
+/// The text actions of the desktop editor menu, by the field's own type.
+const Map<ContextMenuButtonType, (String, IconData, String)> _textActions =
+    <ContextMenuButtonType, (String, IconData, String)>{
+      ContextMenuButtonType.cut: ('Cut', PlumoIcons.cut, 'Ctrl+X'),
+      ContextMenuButtonType.copy: ('Copy', PlumoIcons.copy, 'Ctrl+C'),
+      ContextMenuButtonType.paste: ('Paste', PlumoIcons.paste, 'Ctrl+V'),
+      ContextMenuButtonType.selectAll: (
+        'Select all',
+        PlumoIcons.selectAll,
+        'Ctrl+A',
+      ),
+    };
