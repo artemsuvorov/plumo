@@ -1,6 +1,6 @@
 # ADR-010: A split view of our own
 
-- Status: Proposed; the owner reviews it with slice 5 (owner adjustment 3 of the M3.5 plan asked for this comparison)
+- Status: Accepted (2026-11-18, with slice 5; owner adjustment 3 of the M3.5 plan asked for this comparison)
 - Date: 2026-11-17
 - Spike: `docs/spikes/M3.5-split-view.md`, code in `spikes/split_spike/`
 
