@@ -14,3 +14,4 @@ export 'bar_strip.dart';
 export 'context_menu.dart';
 export 'inline_name_field.dart';
 export 'notice_bar.dart';
+export 'split_view.dart';
