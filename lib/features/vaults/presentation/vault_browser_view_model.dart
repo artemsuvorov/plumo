@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../notes/application/note_service.dart';
 import '../domain/vault_path.dart';
 import '../domain/vault_storage.dart';
+import '../domain/visible_entries.dart' as domain;
 import 'vault_list_view_model.dart';
 
 sealed class VaultBrowserState {
@@ -114,28 +115,9 @@ class VaultBrowserViewModel extends ChangeNotifier {
     return result;
   }
 
-  /// The entries the browser shows: folders and `.md` files. Hidden entries
-  /// (starting with `.`) are left out. The workspace tree uses the same
-  /// rule.
-  static List<VaultEntry> visibleEntries(List<VaultEntry> entries) {
-    final List<VaultEntry> visible = entries
-        .where(
-          (VaultEntry e) =>
-              !e.path.name.startsWith('.') &&
-              (e.isDirectory || e.path.extension == '.md'),
-        )
-        .toList();
-    visible.sort((VaultEntry a, VaultEntry b) {
-      if (a.isDirectory != b.isDirectory) {
-        return a.isDirectory ? -1 : 1;
-      }
-      final int byName = a.path.name.toLowerCase().compareTo(
-        b.path.name.toLowerCase(),
-      );
-      return byName != 0 ? byName : a.path.name.compareTo(b.path.name);
-    });
-    return visible;
-  }
+  /// The entries the browser shows; see [visibleEntries].
+  static List<VaultEntry> visibleEntries(List<VaultEntry> entries) =>
+      domain.visibleEntries(entries);
 
   void _setState(VaultBrowserState state) {
     if (_disposed) {
