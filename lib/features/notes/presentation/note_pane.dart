@@ -18,6 +18,35 @@ import '../application/note_document.dart';
 import '../application/note_service.dart';
 import '../domain/entry_name.dart';
 
+/// What a pane tells its host: shown in the note's tab.
+@immutable
+final class PaneStatus {
+  const PaneStatus({
+    this.mode = EditorMode.livePreview,
+    this.saveState,
+    this.hasUnsavedChanges = false,
+    this.loaded = false,
+  });
+
+  final EditorMode mode;
+  final SaveState? saveState;
+
+  /// Edits not on disk yet: typed and not saved, or a save failed.
+  final bool hasUnsavedChanges;
+  final bool loaded;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PaneStatus &&
+      other.mode == mode &&
+      other.saveState == saveState &&
+      other.hasUnsavedChanges == hasUnsavedChanges &&
+      other.loaded == loaded;
+
+  @override
+  int get hashCode => Object.hash(mode, saveState, hasUnsavedChanges, loaded);
+}
+
 /// How a note is shown. All three are views of the same open document and
 /// the same text; choosing one never changes the note.
 enum EditorMode {
@@ -64,6 +93,8 @@ class NotePane extends StatefulWidget {
     this.onGone,
     this.onPathChanged,
     this.onCloseRequested,
+    this.showHeader = true,
+    this.status,
   });
 
   final NoteService notes;
@@ -93,6 +124,13 @@ class NotePane extends StatefulWidget {
   /// Offered as a Close button in the header when set (the workspace;
   /// a screen is left with Back instead).
   final VoidCallback? onCloseRequested;
+
+  /// False when the host shows the note's title and mode controls itself,
+  /// as the workspace's tab strip does.
+  final bool showHeader;
+
+  /// Receives the pane's mode and save state, for a tab to show.
+  final ValueNotifier<PaneStatus>? status;
 
   @override
   State<NotePane> createState() => NotePaneState();
@@ -235,10 +273,31 @@ class NotePaneState extends State<NotePane> {
       }
       _mode = mode;
     });
+    _publish();
   }
 
   void _toggleReading() =>
       _setMode(_mode.isEditing ? EditorMode.reading : _editingMode);
+
+  /// The mode the note is shown in.
+  EditorMode get mode => _mode;
+
+  /// Shows the note in [mode], as the view menu does.
+  void setMode(EditorMode mode) => _setMode(mode);
+
+  /// Switches between reading and the last editing mode, as Ctrl+E does.
+  void toggleReading() => _toggleReading();
+
+  /// Tells whoever shows this pane's status (a tab) what changed.
+  void _publish() {
+    final NoteDocument? document = _document;
+    widget.status?.value = PaneStatus(
+      mode: _mode,
+      saveState: document?.state,
+      hasUnsavedChanges: document?.hasUnsavedChanges ?? false,
+      loaded: document != null,
+    );
+  }
 
   @override
   void dispose() {
@@ -274,6 +333,7 @@ class NotePaneState extends State<NotePane> {
     _controller.text = document.text;
     _documentChanges = document.changes.listen((_) => _onDocumentChanged());
     setState(() => _document = document);
+    _publish();
   }
 
   void _onDocumentChanged() {
@@ -302,6 +362,7 @@ class NotePaneState extends State<NotePane> {
       );
     }
     setState(() {});
+    _publish();
   }
 
   void _flushBestEffort() => unawaited(_document?.flush());
@@ -448,48 +509,49 @@ class NotePaneState extends State<NotePane> {
           color: PlumoColors.of(context).canvas,
           child: Column(
             children: <Widget>[
-              AppBar(
-                primary: widget.primary,
-                automaticallyImplyLeading: false,
-                leading: widget.leading,
-                title: _title(document),
-                actions: <Widget>[
-                  // On desktop the save state is in the status bar.
-                  if (document != null && touch)
-                    _SaveIndicator(state: document.state),
-                  if (document != null) ...<Widget>[
-                    IconButton(
-                      onPressed: _toggleReading,
-                      tooltip: _mode.isEditing ? 'Read' : 'Edit',
-                      icon: Icon(
-                        _mode.isEditing ? PlumoIcons.read : PlumoIcons.edit,
+              if (widget.showHeader)
+                AppBar(
+                  primary: widget.primary,
+                  automaticallyImplyLeading: false,
+                  leading: widget.leading,
+                  title: _title(document),
+                  actions: <Widget>[
+                    // On desktop the save state is in the status bar.
+                    if (document != null && touch)
+                      _SaveIndicator(state: document.state),
+                    if (document != null) ...<Widget>[
+                      IconButton(
+                        onPressed: _toggleReading,
+                        tooltip: _mode.isEditing ? 'Read' : 'Edit',
+                        icon: Icon(
+                          _mode.isEditing ? PlumoIcons.read : PlumoIcons.edit,
+                        ),
                       ),
-                    ),
-                    PopupMenuButton<EditorMode>(
-                      tooltip: 'View mode',
-                      // Not the "more" icon: that one means actions on an
-                      // item everywhere else.
-                      icon: const Icon(PlumoIcons.viewMode),
-                      onSelected: _setMode,
-                      itemBuilder: (BuildContext context) =>
-                          <PopupMenuEntry<EditorMode>>[
-                            for (final EditorMode mode in EditorMode.values)
-                              CheckedPopupMenuItem<EditorMode>(
-                                value: mode,
-                                checked: mode == _mode,
-                                child: Text(mode.label),
-                              ),
-                          ],
-                    ),
+                      PopupMenuButton<EditorMode>(
+                        tooltip: 'View mode',
+                        // Not the "more" icon: that one means actions on an
+                        // item everywhere else.
+                        icon: const Icon(PlumoIcons.viewMode),
+                        onSelected: _setMode,
+                        itemBuilder: (BuildContext context) =>
+                            <PopupMenuEntry<EditorMode>>[
+                              for (final EditorMode mode in EditorMode.values)
+                                CheckedPopupMenuItem<EditorMode>(
+                                  value: mode,
+                                  checked: mode == _mode,
+                                  child: Text(mode.label),
+                                ),
+                            ],
+                      ),
+                    ],
+                    if (widget.onCloseRequested case final VoidCallback close)
+                      IconButton(
+                        tooltip: 'Close note',
+                        icon: const Icon(PlumoIcons.close),
+                        onPressed: close,
+                      ),
                   ],
-                  if (widget.onCloseRequested case final VoidCallback close)
-                    IconButton(
-                      tooltip: 'Close note',
-                      icon: const Icon(PlumoIcons.close),
-                      onPressed: close,
-                    ),
-                ],
-              ),
+                ),
               Expanded(
                 child: switch ((document, loadError)) {
                   (_, final String message?) => Center(
