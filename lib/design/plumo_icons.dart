@@ -44,6 +44,7 @@ abstract final class PlumoIcons {
   static const IconData reveal = Icons.folder_open_outlined;
   static const IconData removeFromList = Icons.playlist_remove;
   static const IconData saved = Icons.check;
+  static const IconData search = Icons.search;
   static const IconData selectAll = Icons.select_all;
   static const IconData saving = Icons.sync;
   static const IconData sidebar = Icons.view_sidebar_outlined;

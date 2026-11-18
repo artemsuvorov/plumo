@@ -60,6 +60,11 @@ abstract final class WorkspaceKeys {
     SingleActivator(LogicalKeyboardKey.keyO, control: true),
     SingleActivator(LogicalKeyboardKey.keyP, control: true),
   ];
+  static const SingleActivator search = SingleActivator(
+    LogicalKeyboardKey.keyF,
+    control: true,
+    shift: true,
+  );
   static const SingleActivator commandPalette = SingleActivator(
     LogicalKeyboardKey.keyP,
     control: true,

@@ -11,6 +11,7 @@ import '../../commands/presentation/command.dart';
 import '../../commands/presentation/command_palette.dart';
 import '../../search/application/note_catalog.dart';
 import '../../search/domain/title_search.dart';
+import '../../search/presentation/title_search_panel.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../notes/presentation/note_pane.dart';
@@ -922,6 +923,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         run: () => unawaited(_openSettings()),
       ),
       Command(
+        id: 'search.titles',
+        label: 'Search note titles',
+        icon: PlumoIcons.search,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.search],
+        enabled: vault,
+        run: _openSearch,
+      ),
+      Command(
         id: 'note.quickOpen',
         label: 'Quick open a note',
         icon: PlumoIcons.note,
@@ -992,6 +1001,32 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 
   bool _paletteOpen = false;
+
+  /// Whether the sidebar shows the search panel instead of the tree.
+  bool _searching = false;
+  final GlobalKey<TitleSearchPanelState> _searchPanel =
+      GlobalKey<TitleSearchPanelState>();
+
+  /// Shows the search panel in the sidebar (the sidebar too, if hidden),
+  /// with the keyboard in its field.
+  void _openSearch() {
+    if (_tree == null) {
+      return;
+    }
+    if (_narrow) {
+      _scaffold.currentState?.openDrawer();
+    }
+    setState(() {
+      _searching = true;
+      _sidebarVisible = true;
+    });
+    _searchPanel.currentState?.focus();
+  }
+
+  void _closeSearch() {
+    setState(() => _searching = false);
+    _shellFocus.requestFocus();
+  }
 
   /// Shows the command palette and runs what was chosen once it is gone.
   Future<void> _openPalette() async {
@@ -1106,16 +1141,25 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 onDone: () => setState(() => _creatingVault = false),
               ),
             ),
-          if (tree != null)
+          if (tree != null && !_searching)
             _FilesBar(
               tree: tree,
               vaultName: _vault?.vault.name ?? '',
               onNewNote: () => unawaited(_newNote()),
               onNewFolder: () => unawaited(_newFolder()),
+              onSearch: _openSearch,
             ),
           Expanded(
             child: tree == null
                 ? const SizedBox.shrink()
+                : _searching
+                ? TitleSearchPanel(
+                    key: _searchPanel,
+                    loadNotes: () => listNotes(tree.notes.storage),
+                    changes: tree,
+                    onOpen: (VaultPath path) => unawaited(_showNote(path)),
+                    onClose: _closeSearch,
+                  )
                 : FolderTreeView(
                     tree: tree,
                     openNote: _showSettings ? null : _openNote,
@@ -1400,12 +1444,14 @@ class _FilesBar extends StatelessWidget {
     required this.vaultName,
     required this.onNewNote,
     required this.onNewFolder,
+    required this.onSearch,
   });
 
   final FolderTreeController tree;
   final String vaultName;
   final VoidCallback onNewNote;
   final VoidCallback onNewFolder;
+  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -1421,6 +1467,14 @@ class _FilesBar extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
+              IconButton(
+                tooltip:
+                    'Search note titles '
+                    '(${shortcutLabel(WorkspaceKeys.search)})',
+                onPressed: onSearch,
+                icon: const Icon(PlumoIcons.search),
+              ),
+              const Spacer(),
               IconButton(
                 tooltip: 'New note in $place',
                 onPressed: onNewNote,
