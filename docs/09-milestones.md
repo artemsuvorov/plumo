@@ -245,10 +245,10 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slice 1 is built on the `m4-links-search` branch and awaits the owner's review.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 and 2 are built on the `m4-links-search` branch; slice 2 awaits the owner's review.
 
 Progress:
-- **Slice 1, wiki-link model and following links in Reading** (2026-11-19, awaiting review).
+- **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
   - The parser adapter reads `[[wiki links]]` into the document model. A separate locator finds the same links in the raw text with exact ranges for the link, target, heading, and label. A check compares the two readings; a note where they differ will never be rewritten.
   - `NoteLinkResolver` and heading anchors implement ADR-011 as pure domain code. `nameKey` is the one match key: lower case and Unicode NFC (not NFKC) through `unorm_dart`, approved by the owner on 2026-11-19. Sibling collisions and heading anchors use it too. Names, paths, and text are never normalized.
   - Reading draws wiki links. A resolved link opens its note: in the active group on Windows, as a new screen on Android (Back returns). An ambiguous link names its candidates and opens none. Missing, hidden, and invalid targets explain themselves. The picker, Create note, and scrolling to a heading are slice 2.
@@ -258,6 +258,17 @@ Progress:
     - All 38 integration tests on Windows desktop (debug), including the new `wiki_links_test.dart`.
     - 36 integration tests on the Android emulator (API 37, x86_64, debug); 2 Windows-only tests skipped.
   - Not validated: a physical arm64 device; screen-reader behavior of links in Reading.
+- **Slice 2, unresolved and ambiguous links, headings, and following from the editor** (2026-11-19, awaiting review).
+  - Reading draws a link by where it leads: one note (solid underline), several (dotted), none (muted, dashed). The state never depends on color alone, and screen readers hear "several notes" or "no note yet".
+  - An ambiguous link opens the app's menu at the link (a bottom sheet on touch) with every candidate; the user chooses. "Make this link specific" is left for slice 8, because it rewrites the note.
+  - An unresolved link offers Create note in the same menu, beside the linking note or at the path the link names (`NoteService.createNoteAt`, which creates missing folders and reuses one that exists under the same name key). Nothing is created unless chosen.
+  - A heading anchor opens the note at the heading: Reading scrolls it to the top; Source and Live Preview scroll to its line and place the caret without focusing the editor (no keyboard on Android). The caret is placed only when the locator finds as many headings as the parser. A missing heading opens the note at the top with a message.
+  - Windows: Ctrl+click on a wiki link in Source or Live Preview follows it.
+  - Validation (2026-11-19):
+    - 605 unit and widget tests; the intermediate commits were also checked on their own.
+    - All 38 integration tests on Windows desktop (debug); `wiki_links_test.dart` creates a missing note and opens a heading in the real app.
+    - 36 integration tests on the Android emulator (API 37, x86_64, debug); 2 Windows-only tests skipped.
+  - Not validated: a physical arm64 device; screen readers; Ctrl+click with a real mouse (covered by a widget test only); headings in very long notes on a slow phone.
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
