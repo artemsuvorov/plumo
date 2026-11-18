@@ -243,7 +243,38 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 ## M4 — Wiki links, backlinks, and search
 
-**Goal:** implement the basic knowledge-management value proposition.
+**Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
+
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is in progress on the `m4-links-search` branch.
+
+**Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
+
+Decisions the owner made when approving the plan (2026-11-19):
+- **Note identity** is the note's normalized vault-relative path. The title (the file name without `.md`) is an attribute used for display and lookup. No identifiers are written into note files (D-08, ADR-011).
+- **Title matching** ignores letter case. A link that matches more than one note is ambiguous and always asks the user to choose; the app never picks one.
+- **Rename and move** offer to update the links they would break. Links are never rewritten silently.
+- **Creating an unresolved target** puts the new note beside the note that holds the link, unless the link is path-qualified, which names the location.
+- **Search engine:** SQLite FTS5 is preferred, subject to the spike in slice 0. No Drift (D-09, ADR-012).
+- **Tags** are out of M4; D-07 stays open.
+
+Additional requirements (owner, 2026-11-19):
+1. Source positions of links are mapped precisely and tested; link rewriting is tested for safety. Wiki-link-like text inside code, escaped expressions, and embeds is never modified.
+2. Heading-anchor resolution is defined, including duplicate headings and punctuation (ADR-011).
+3. An index failure never blocks or fails a successful note write. The index is marked dirty and reconciled later.
+4. Tests cover SQLite/FTS5 availability in Windows and Android release builds, Unicode and Cyrillic search, incremental-versus-rebuild consistency, and recovery from a corrupt index.
+5. Removing a vault removes its per-vault index data (and its other app-managed data, such as the saved layout).
+
+Slices, in order. Each is a runnable increment with incremental commits:
+
+0. **Decisions and spike.** ADR-011 (link identity, syntax, resolution, heading anchors, rewriting). The D-09 spike: SQLite FTS5 through the `sqlite3` package against an in-memory index, on a generated vault, in Windows and Android release builds; results in `docs/spikes/M4-index-and-search.md` and ADR-012. A `links-vault` fixture. The owner reviews ADR-011, ADR-012, and the spike results before slice 1 starts.
+1. **Wiki-link model and following links in Reading.** A wiki-link node in the document model and an exact source range for every link from the scanner; the parser and the scanner agree on every fixture. A pure resolver over the list of notes. Reading draws links and opens resolved ones.
+2. **Unresolved and ambiguous links, and following from the editor.** Distinct style and Create note for unresolved links, a picker for ambiguous ones, Ctrl+click in Source and Live Preview on Windows, heading anchors per ADR-011.
+3. **Vault index.** Per-vault index in app support storage, fed by change events from the serialized vault storage after successful writes; reconciliation on vault open and app resume; dirty marking when an update fails; rebuild command; corrupt or outdated index deleted and rebuilt; per-vault data removed with the vault. Quick open and link resolution use the index. Key test: an index updated incrementally through create, edit, rename, move, and delete equals a full rebuild.
+4. **Backlinks.** Right side panel on Windows (resizable, hideable, saved with the layout), a sheet on Android; each row shows the linking note and the line around the link; ambiguous links are listed under every candidate, marked as ambiguous.
+5. **Full-text search (basic).** The search panel and the Android search screen query the index: every word must match, case ignored, prefixes count, titles rank first; a short snippet per result.
+6. **In-note find.** Ctrl+F find bar per pane with next and previous and a match count, in Source, Live Preview, and Reading; on Android from the note menu. No replace.
+7. **Link updates on rename and move.** A non-modal notice offers to update the links a rename or move would break; rewrites follow ADR-011 and report every note that could not be updated.
+8. **Optional.** `[[` suggestions in the editor; front matter shown as a muted properties block.
 
 Deliverables:
 - `[[Wiki Links]]` parser/resolution.
@@ -257,7 +288,9 @@ Acceptance:
 - Link resolution works with duplicate filenames and missing targets according to documented policy.
 - Backlinks/search update after create/edit/rename/move/delete and survive index rebuild.
 
-Estimate: 2–3 weeks.
+Out of scope for M4: tags and front-matter interpretation (D-07), aliases, embeds, unlinked mentions, graph view, replace in find, regular-expression search, renaming headings with link updates, and a file watcher (reconciliation on open and resume is the correctness path).
+
+Estimate: 3–4 weeks (the original 2–3 did not count the backlinks panel and link updates).
 
 ## M5 — Git backend technical spike
 
