@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plumo/features/links/domain/heading_anchor.dart';
 import 'package:plumo/features/markdown/data/markdown_package_parser.dart';
 import 'package:plumo/features/markdown/domain/markdown_document.dart';
 import 'package:plumo/features/markdown/domain/wiki_link.dart';
@@ -45,6 +46,22 @@ void expectExactRanges(String text, LocatedWikiLink link) {
   }
   expect(p.targetStart, greaterThanOrEqualTo(link.start + 2));
   expect(p.targetEnd, lessThanOrEqualTo(link.end - 2));
+}
+
+/// Checks that the locator finds every heading the parser finds, each
+/// starting where its text does. Returns how many there were.
+int expectHeadingStarts(String text) {
+  final List<NoteHeading> headings = headingsOf(parseMarkdown(text));
+  final List<int>? starts = locateHeadingStarts(text, headings.length);
+  expect(starts, isNotNull, reason: 'heading count differs in:\n$text');
+  for (int i = 0; i < headings.length; i++) {
+    expect(
+      headingKey(text.substring(starts![i])),
+      startsWith(headingKey(headings[i].text)),
+      reason: 'heading $i in:\n$text',
+    );
+  }
+  return headings.length;
 }
 
 void main() {
@@ -203,14 +220,30 @@ void main() {
     }
 
     int links = 0;
+    int headings = 0;
     for (int doc = 0; doc < 400; doc++) {
       final int count = 1 + next(6);
       final String text = <String>[
         for (int i = 0; i < count; i++) blocks[next(blocks.length)],
       ].join(next(4) == 0 ? '\r\n\r\n' : '\n\n');
       links += located(text).length;
+      headings += expectHeadingStarts(text);
     }
     expect(links, greaterThan(1000));
+    expect(headings, greaterThan(100));
+  });
+
+  test('heading starts: ATX, setext, in quotes and lists, not in code', () {
+    const String text =
+        '# A\n\n```\n# not a heading\n```\n\n> ## B\n\n- ### C\n\n'
+        'D line one\nline two\n---\n\n    # indented code\n';
+    expect(expectHeadingStarts(text), 4);
+    final List<int> starts = locateHeadingStarts(text, 4)!;
+    expect(text.substring(starts[0], starts[0] + 3), '# A');
+    expect(text.substring(starts[1], starts[1] + 4), '## B');
+    expect(text.substring(starts[2], starts[2] + 5), '### C');
+    expect(text.substring(starts[3], starts[3] + 10), 'D line one');
+    expect(locateHeadingStarts(text, 5), isNull, reason: 'counts must agree');
   });
 
   test('a reading the locator does not model is caught as a disagreement', () {

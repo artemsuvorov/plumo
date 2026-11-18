@@ -46,6 +46,20 @@ List<NoteHeading> headingsOf(MarkdownDocument document) {
   return out;
 }
 
+/// The index of the top-level block of [document] that holds heading
+/// [headingIndex] (as [headingsOf] counts them), or null when there is no
+/// such heading. A heading inside a quote or a list belongs to that block.
+int? blockOfHeading(MarkdownDocument document, int headingIndex) {
+  int seen = 0;
+  for (final (int index, MarkdownBlock block) in document.blocks.indexed) {
+    seen += headingsOf(MarkdownDocument(<MarkdownBlock>[block])).length;
+    if (headingIndex < seen) {
+      return index;
+    }
+  }
+  return null;
+}
+
 /// Letters, digits, and combining marks make up words. Marks count, so a
 /// letter with an accent that has no single-character form stays whole.
 final RegExp _notWordCharacter = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);

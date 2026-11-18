@@ -56,6 +56,16 @@ List<LocatedWikiLink> locateWikiLinks(String text) {
   return (links: links, agrees: agrees);
 }
 
+/// Where the headings of [text] start, in document order, or null when
+/// the locator does not find as many headings as [headingCount], the
+/// number the parser found. Then the positions cannot be trusted, and a
+/// caller shows the note without placing the caret.
+List<int>? locateHeadingStarts(String text, int headingCount) {
+  final _BlockScanner scanner = _BlockScanner(text)..runs();
+  final List<int> starts = scanner.headingStarts;
+  return starts.length == headingCount ? starts : null;
+}
+
 // --- Blocks -----------------------------------------------------------------
 
 /// A run of inline content: one paragraph, heading, or table cell, as the
@@ -117,6 +127,10 @@ final class _BlockScanner {
 
   final String text;
   final List<_Run> _runs = <_Run>[];
+
+  /// Where each heading starts, in document order: an ATX heading's line,
+  /// a setext heading's first line. Filled by [runs].
+  final List<int> headingStarts = <int>[];
 
   _Run? _paragraph;
   bool _tableOpen = false;
@@ -255,10 +269,13 @@ final class _BlockScanner {
     }
     if (_atxHeading.hasMatch(dedented)) {
       _endParagraph();
+      headingStarts.add(at);
       _runs.add(_Run()..segments.add((at, at + line.length)));
       return;
     }
     if (_paragraph != null && !_tableOpen && _setextUnderline.hasMatch(line)) {
+      // The paragraph above was a setext heading.
+      headingStarts.add(_paragraph!.segments.first.$1);
       _endParagraph();
       return;
     }
