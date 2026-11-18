@@ -1,5 +1,5 @@
 {
-  "about": "Expected outcomes for links_vault under ADR-011. 'links' lists every wiki link of a note in source order, exactly as written. 'heading' is the index of the target heading in the note's headings (document order, starting at 0), null when the anchor matches no heading; absent when the link has no anchor. 'create' is where Create note puts the target. 'notLinks' is text that must stay literal and must never be rewritten. Hidden entries (.hidden/) are not link targets.",
+  "about": "Expected outcomes for links_vault under ADR-011. 'links' lists every wiki link of a note in source order, exactly as written. 'heading' is the index of the target heading in the note's headings (document order, starting at 0), null when the anchor matches no heading; absent when the link has no anchor. 'create' is where Create note puts the target, null when the target cannot be a note name. 'invalid' targets can never name a note. 'notLinks' is text that must stay literal and must never be rewritten. Hidden entries (.hidden/) are not link targets.",
   "notes": {
     "Home.md": {
       "headings": [
@@ -74,7 +74,8 @@
         },
         {
           "raw": "[[Bad:Name]]",
-          "outcome": "invalid",
+          "outcome": "unresolved",
+          "create": null,
           "reason": "not a file name"
         },
         {

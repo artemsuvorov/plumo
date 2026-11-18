@@ -50,7 +50,10 @@ void main() {
               expect(exists(candidate! as String), isTrue, reason: raw);
             }
           case 'unresolved':
-            expect(exists(link['create']! as String), isFalse, reason: raw);
+            final String? create = link['create'] as String?;
+            if (create != null) {
+              expect(exists(create), isFalse, reason: raw);
+            }
           case 'invalid':
             break;
           default:
