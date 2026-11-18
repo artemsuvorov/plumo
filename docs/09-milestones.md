@@ -245,7 +245,19 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slice 1 is in progress on the `m4-links-search` branch.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slice 1 is built on the `m4-links-search` branch and awaits the owner's review.
+
+Progress:
+- **Slice 1, wiki-link model and following links in Reading** (2026-11-19, awaiting review).
+  - The parser adapter reads `[[wiki links]]` into the document model. A separate locator finds the same links in the raw text with exact ranges for the link, target, heading, and label. A check compares the two readings; a note where they differ will never be rewritten.
+  - `NoteLinkResolver` and heading anchors implement ADR-011 as pure domain code. `nameKey` is the one match key (lower case; NFC waits for a dependency decision).
+  - Reading draws wiki links. A resolved link opens its note: in the active group on Windows, as a new screen on Android (Back returns). An ambiguous link names its candidates and opens none. Missing, hidden, and invalid targets explain themselves. The picker, Create note, and scrolling to a heading are slice 2.
+  - Until the index (slice 3), the notes are listed from the files on every tap.
+  - Validation (2026-11-19):
+    - 578 unit and widget tests. They cover every link and heading of the `links_vault` fixture with the real note catalog, 400 generated documents (over 1,000 links) on which parser and locator agree, a deliberate disagreement, and exact ranges with CRLF and non-ASCII text.
+    - All 38 integration tests on Windows desktop (debug), including the new `wiki_links_test.dart`.
+    - 36 integration tests on the Android emulator (API 37, x86_64, debug); 2 Windows-only tests skipped.
+  - Not validated: a physical arm64 device; screen-reader behavior of links in Reading.
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
