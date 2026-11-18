@@ -618,4 +618,52 @@ void main() {
       expect(fresh.text, '');
     });
   });
+
+  group('createNoteAt, for a wiki link to a note that does not exist', () {
+    test('creates the folders on the way and an empty note', () async {
+      final VaultPath created = await notes.createNoteAt(
+        _p('Archive/2026/Old note.md'),
+      );
+
+      expect(created, _p('Archive/2026/Old note.md'));
+      expect(
+        File(p.join(root.path, 'Archive', '2026', 'Old note.md')).lengthSync(),
+        0,
+      );
+    });
+
+    test('uses a folder that exists under another case or form', () async {
+      Directory(p.join(root.path, 'Archive')).createSync();
+      Directory(p.join(root.path, 'Café')).createSync();
+
+      expect(
+        await notes.createNoteAt(_p('archive/Old.md')),
+        _p('Archive/Old.md'),
+      );
+      expect(await notes.createNoteAt(_p('CAFÉ/Menu.md')), _p('Café/Menu.md'));
+      expect(
+        Directory(root.path)
+            .listSync()
+            .map((FileSystemEntity e) => p.basename(e.path)),
+        unorderedEquals(<String>['Archive', 'Café']),
+        reason: 'no second folder',
+      );
+    });
+
+    test('refuses a name that is taken, keeping the existing note', () async {
+      File(p.join(root.path, 'Plan.md')).writeAsStringSync('mine');
+
+      await expectLater(notes.createNoteAt(_p('plan.md')), _rejected());
+      expect(File(p.join(root.path, 'Plan.md')).readAsStringSync(), 'mine');
+    });
+
+    test('refuses when a file is in the way of a folder', () async {
+      File(p.join(root.path, 'Archive')).writeAsStringSync('');
+
+      await expectLater(
+        notes.createNoteAt(_p('Archive/Old.md')),
+        _rejected('"Archive" is a file, not a folder.'),
+      );
+    });
+  });
 }

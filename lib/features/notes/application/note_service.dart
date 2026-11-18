@@ -269,6 +269,43 @@ class NoteService {
     });
   }
 
+  /// Creates an empty note at [target], such as the place a wiki link names
+  /// (ADR-011, section 5), and returns its actual path.
+  ///
+  /// Folders on the way that do not exist yet are created. A folder that
+  /// exists under the same name key is used as it is, so `archive/Old.md`
+  /// goes into an existing `Archive`. Every name is kept as written. Refuses
+  /// with [NoteActionRejected] when the note's name is taken in its folder
+  /// or when something on the way is a file; folders created before a
+  /// failure stay, empty.
+  Future<VaultPath> createNoteAt(VaultPath target) {
+    if (target.isRoot) {
+      throw const NoteActionRejected('A note needs a name.');
+    }
+    return _storage.barrier((VaultStorage inner) async {
+      VaultPath folder = VaultPath.root;
+      for (final String segment in target.parent.segments) {
+        final VaultEntry? existing = (await inner.list(folder))
+            .where((VaultEntry e) => sameName(e.path.name, segment))
+            .firstOrNull;
+        if (existing == null) {
+          folder = folder.child(segment);
+          await inner.createDirectory(folder);
+        } else if (existing.isDirectory) {
+          folder = existing.path;
+        } else {
+          throw NoteActionRejected(
+            '"${existing.path}" is a file, not a folder.',
+          );
+        }
+      }
+      await _ensureNameFree(inner, folder, target.name);
+      final VaultPath note = folder.child(target.name);
+      await inner.writeBytes(note, const <int>[], overwrite: false);
+      return note;
+    });
+  }
+
   /// Creates an empty note in [folder] without asking for a title:
   /// `Untitled.md`, or `Untitled 2.md` and so on when that is taken.
   /// Returns its path. The user renames it later if they want to.
