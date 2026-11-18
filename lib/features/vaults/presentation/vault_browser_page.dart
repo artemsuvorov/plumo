@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/design.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/presentation/note_editor_page.dart';
+import '../../search/application/note_catalog.dart';
+import '../../search/presentation/title_search_page.dart';
 import '../domain/vault_path.dart';
 import '../../notes/domain/entry_name.dart';
 import '../domain/vault_storage.dart';
@@ -74,6 +76,19 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
       MaterialPageRoute<void>(
         builder: (BuildContext context) =>
             NoteEditorPage(notes: widget.notes, path: note),
+      ),
+    );
+    await _viewModel.load();
+  }
+
+  /// Opens the search screen over the whole vault.
+  Future<void> _search() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => TitleSearchPage(
+          loadNotes: () => listNotes(widget.notes.storage),
+          onOpen: _openNote,
+        ),
       ),
     );
     await _viewModel.load();
@@ -190,6 +205,11 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           appBar: AppBar(
             title: _title(),
             actions: <Widget>[
+              IconButton(
+                tooltip: 'Search note titles',
+                onPressed: _search,
+                icon: const Icon(PlumoIcons.search),
+              ),
               if (loaded)
                 IconButton(
                   tooltip: 'New folder',

@@ -316,6 +316,33 @@ void main() {
     });
   });
 
+  testWidgets('search finds notes by title in the whole vault and opens '
+      'them; back keeps the query', (tester) async {
+    storage
+      ..addFile('Inbox.md', 'inbox')
+      ..addFolder('Projects')
+      ..addFile('Projects/Plan.md', 'the plan');
+    await pumpBrowser(tester);
+
+    await tester.tap(find.byTooltip('Search note titles'));
+    await tester.pumpAndSettle();
+    final Finder field = find.widgetWithText(TextField, 'Search note titles');
+    expect(field, findsOne);
+    await tester.enterText(field, 'pla');
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 note'), findsOne);
+    expect(find.text('Projects'), findsOne, reason: 'its folder');
+    await tester.tap(find.byType(MatchedText));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoteEditorPage), findsOne);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('1 note'), findsOne);
+    expect(tester.widget<TextField>(field).controller!.text, 'pla');
+  });
+
   group('rename', () {
     testWidgets('renames a note in place, starting from its title', (
       tester,
