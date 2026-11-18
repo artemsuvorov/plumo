@@ -1378,6 +1378,49 @@ void main() {
       expect(results(), findsOne);
     }, variant: desktop);
   });
+
+  testWidgets('a row menu is reachable with the keyboard alone', (
+    tester,
+  ) async {
+    (await givenVault(tester, 'Work'))
+      ..addFolder('Projects')
+      ..addFile('a.md', 'alpha');
+    await pumpWorkspace(tester);
+    final Finder more = find.byTooltip('Actions for a.md');
+
+    // Tab until the row's "more" button has focus; it shows itself then.
+    bool focused() {
+      final BuildContext? at = FocusManager.instance.primaryFocus?.context;
+      final Element button = more.evaluate().single;
+      if (at == null) {
+        return false;
+      }
+      bool inside = identical(at, button);
+      at.visitAncestorElements((Element e) {
+        inside |= identical(e, button);
+        return !inside;
+      });
+      return inside;
+    }
+
+    for (int i = 0; i < 40 && !focused(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(focused(), isTrue, reason: 'Tab reaches the row menu button');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy relative path'), findsOne, reason: 'menu open');
+
+    // The first action is focused; Enter chooses it.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(nameField(), findsOne, reason: 'Rename started in place');
+  }, variant: desktop);
 }
 
 final class _ProblemStore implements WorkspaceLayoutStore {
