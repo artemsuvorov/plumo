@@ -62,3 +62,4 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-009` — Bundled fonts (Inter, JetBrains Mono) and one outline icon set behind `PlumoIcons`.
 - `ADR-010` — A split view of our own, with keyboard-resizable dividers, instead of `multi_split_view`.
 - `ADR-011` — Wiki links: path identity, syntax, resolution, heading anchors, and offered link updates.
+- `ADR-012` — Per-vault index and search on SQLite FTS5 through `package:sqlite3`, rebuildable and never blocking note writes.

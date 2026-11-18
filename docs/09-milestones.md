@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is in progress on the `m4-links-search` branch.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done on the `m4-links-search` branch and awaits the owner's review: ADR-011 and ADR-012 are proposed, the spike results are in `docs/spikes/M4-index-and-search.md`. Slice 1 starts after that review.
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 

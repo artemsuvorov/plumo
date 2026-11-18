@@ -81,7 +81,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-09 — Search engine
 
-**Status: owner prefers SQLite FTS5 through the `sqlite3` package, no Drift (2026-11-19), subject to the M4 slice 0 spike; the outcome goes to ADR-012.**
+**Status: spike done (2026-11-19), proposed in `docs/decisions/ADR-012-vault-index-and-search.md`, awaiting the owner's review.** SQLite FTS5 through `package:sqlite3` without Drift passed every check in Windows and Android release builds; results in `docs/spikes/M4-index-and-search.md`. The original direction is kept below for context.
 
 **Provisional direction:** SQLite FTS5 via Drift or direct SQLite. Search index is disposable.
 
