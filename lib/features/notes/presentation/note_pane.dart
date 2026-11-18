@@ -5,11 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
+import '../../links/domain/heading_anchor.dart';
+import '../../links/domain/link_resolution.dart';
 import '../../links/presentation/wiki_link_navigation.dart';
 import '../../markdown/application/markdown_formatting.dart';
 import '../../markdown/application/markdown_parser.dart';
 import '../../markdown/domain/markdown_document.dart';
 import '../../markdown/domain/wiki_link.dart';
+import '../../markdown/domain/wiki_link_locator.dart';
 import '../../markdown/presentation/external_links.dart';
 import '../../markdown/presentation/markdown_editing_controller.dart';
 import '../../markdown/presentation/markdown_toolbar.dart';
@@ -81,6 +84,7 @@ class NotePane extends StatefulWidget {
     this.onPathChanged,
     this.onCloseRequested,
     this.onOpenNote,
+    this.initialHeading,
     this.showHeader = true,
     this.status,
   });
@@ -116,7 +120,11 @@ class NotePane extends StatefulWidget {
   /// Opens another note when a wiki link to it is followed: in the
   /// workspace's active group on Windows, as a new screen on Android.
   /// Without it, links to other notes only explain themselves.
-  final ValueChanged<VaultPath>? onOpenNote;
+  final NoteOpener? onOpenNote;
+
+  /// A heading anchor (as written in a link) to show once the note is
+  /// open, such as when a link with `#Heading` opened it.
+  final String? initialHeading;
 
   /// False when the host shows the note's title and mode controls itself,
   /// as the workspace's tab strip does.
@@ -155,6 +163,15 @@ class NotePaneState extends State<NotePane> {
 
   /// How far the editor was scrolled when Reading was opened, 0 to 1.
   double _readingStartFraction = 0;
+
+  final GlobalKey<_ReadingPaneState> _reading = GlobalKey<_ReadingPaneState>();
+
+  /// A heading to show once the note is loaded and laid out.
+  late String? _pendingHeading = widget.initialHeading;
+
+  /// Where the last pointer went down on the editor, for a menu that a
+  /// Ctrl+click on a link opens there.
+  Offset _lastPointer = Offset.zero;
 
   NoteDocument? _document;
 
@@ -334,6 +351,142 @@ class NotePaneState extends State<NotePane> {
     _documentChanges = document.changes.listen((_) => _onDocumentChanged());
     setState(() => _document = document);
     _publish();
+    _revealPendingHeading();
+  }
+
+  /// Shows the heading [anchor] (ADR-011, section 6): Reading scrolls to
+  /// it, an editing mode scrolls to its line and puts the caret there
+  /// without taking focus (so no keyboard appears). When no heading
+  /// matches, the note stays at the top and a message says so.
+  void revealHeading(String anchor) {
+    _pendingHeading = anchor;
+    if (_document != null) {
+      _revealPendingHeading();
+    }
+  }
+
+  void _revealPendingHeading() {
+    final String? anchor = _pendingHeading;
+    if (anchor == null) {
+      return;
+    }
+    _pendingHeading = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        return;
+      }
+      final String text = _controller.text;
+      final MarkdownDocument parsed;
+      try {
+        parsed = await widget.parser.parseNote(text);
+      } on Object {
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
+      final List<NoteHeading> headings = headingsOf(parsed);
+      final int? index = resolveHeadingAnchor(headings, anchor);
+      if (index == null) {
+        _explain(
+          'There is no heading "$anchor" in '
+          '"${noteTitleOf(_document?.path ?? widget.path)}".',
+        );
+        return;
+      }
+      if (!_mode.isEditing) {
+        _reading.currentState?.revealHeading(index);
+        return;
+      }
+      final List<int>? starts = locateHeadingStarts(text, headings.length);
+      if (starts == null || _controller.text != text) {
+        _explain('The heading "$anchor" could not be placed in the text.');
+        return;
+      }
+      _showEditorOffset(starts[index]);
+    });
+    // A post-frame callback runs only once a frame comes; a link to a
+    // heading of this note changes nothing else that would bring one.
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// Puts the caret at [offset] and scrolls its line to the top of the
+  /// editor, without focusing it.
+  void _showEditorOffset(int offset) {
+    _controller.selection = TextSelection.collapsed(offset: offset);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final EditableTextState? field = _editorFocus.context
+          ?.findAncestorStateOfType<EditableTextState>();
+      if (!mounted || field == null || !_editorScroll.hasClients) {
+        return;
+      }
+      final Rect caret = field.renderEditable.getLocalRectForCaret(
+        TextPosition(offset: offset),
+      );
+      final ScrollPosition position = _editorScroll.position;
+      _editorScroll.jumpTo(
+        (position.pixels + caret.top - Space.l).clamp(
+          0.0,
+          position.maxScrollExtent,
+        ),
+      );
+    });
+  }
+
+  void _explain(String message) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Opens [note] for a followed link: a heading of this note is shown
+  /// here, another note is opened by the host.
+  void _openLinked(VaultPath note, {String? heading}) {
+    if (note == _document?.path) {
+      if (heading != null) {
+        revealHeading(heading);
+      }
+      return;
+    }
+    final NoteOpener? open = widget.onOpenNote;
+    if (open == null) {
+      _explain('Links to other notes cannot be opened here.');
+      return;
+    }
+    open(note, heading: heading);
+  }
+
+  void _followWikiLink(WikiLinkParts link, Offset position) {
+    final NoteDocument? document = _document;
+    if (document == null) {
+      return;
+    }
+    unawaited(
+      followWikiLink(
+        context,
+        link,
+        position: position,
+        from: document.path,
+        notes: widget.notes,
+        open: _openLinked,
+        onCreated: () => _reading.currentState?.refreshLinks(),
+      ),
+    );
+  }
+
+  /// Ctrl+click on a wiki link in Source or Live Preview follows it, as
+  /// a tap does in Reading (desktop).
+  void _onEditorTap() {
+    if (!HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+    final int offset = _controller.selection.baseOffset;
+    for (final LocatedWikiLink link in locateWikiLinks(_controller.text)) {
+      if (offset >= link.start && offset <= link.end) {
+        _followWikiLink(link.parts, _lastPointer);
+        return;
+      }
+    }
   }
 
   void _onDocumentChanged() {
@@ -511,7 +664,23 @@ class NotePaneState extends State<NotePane> {
 
   Widget _textField(NoteDocument document, MarkdownStyle look, double inset) {
     final bool touch = PlumoDensity.of(context).isTouch;
+    return Listener(
+      onPointerDown: (PointerDownEvent event) => _lastPointer = event.position,
+      child: _plainTextField(document, look, inset, touch),
+    );
+  }
+
+  Widget _plainTextField(
+    NoteDocument document,
+    MarkdownStyle look,
+    double inset,
+    bool touch,
+  ) {
     return TextField(
+      onTap: touch ? null : _onEditorTap,
+      // Also for a click right after another one, which would otherwise
+      // count as part of a double click and not be reported.
+      onTapAlwaysCalled: !touch,
       contextMenuBuilder: touch
           ? _platformMenu
           : (BuildContext context, EditableTextState field) =>
@@ -627,21 +796,15 @@ class NotePaneState extends State<NotePane> {
                               const SizedBox.shrink()
                             else
                               _ReadingPane(
+                                key: _reading,
                                 text: _controller.text,
                                 parser: widget.parser,
+                                notes: widget.notes,
+                                from: document.path,
                                 startFraction: _readingStartFraction,
                                 onOpenLink: (String destination) =>
                                     unawaited(followLink(context, destination)),
-                                onOpenWikiLink: (WikiLinkParts link) =>
-                                    unawaited(
-                                      followWikiLink(
-                                        context,
-                                        link,
-                                        from: document.path,
-                                        storage: widget.notes.storage,
-                                        open: widget.onOpenNote,
-                                      ),
-                                    ),
+                                onOpenWikiLink: _followWikiLink,
                               ),
                           ],
                         ),
@@ -709,8 +872,11 @@ class _StatusBar extends StatelessWidget {
 /// screen while a newer text is being parsed.
 class _ReadingPane extends StatefulWidget {
   const _ReadingPane({
+    super.key,
     required this.text,
     required this.parser,
+    required this.notes,
+    required this.from,
     required this.startFraction,
     required this.onOpenLink,
     required this.onOpenWikiLink,
@@ -719,11 +885,15 @@ class _ReadingPane extends StatefulWidget {
   final String text;
   final MarkdownParser parser;
 
+  /// For the look of wiki links: where each one leads from [from].
+  final NoteService notes;
+  final VaultPath from;
+
   /// Where to start, as a fraction of the scrollable height, so that the
   /// reader lands near the part that was being edited.
   final double startFraction;
   final ValueChanged<String> onOpenLink;
-  final ValueChanged<WikiLinkParts> onOpenWikiLink;
+  final WikiLinkTap onOpenWikiLink;
 
   @override
   State<_ReadingPane> createState() => _ReadingPaneState();
@@ -734,10 +904,91 @@ class _ReadingPaneState extends State<_ReadingPane> {
   MarkdownDocument? _document;
   bool _failed = false;
 
+  /// The vault's notes, for drawing each wiki link as resolved, ambiguous,
+  /// or unresolved. Until it is loaded, links look resolved.
+  NoteLinkResolver? _resolver;
+
+  /// The block to scroll to, and the key it carries once built.
+  int? _revealBlock;
+  final GlobalKey _revealKey = GlobalKey();
+  int? _pendingHeading;
+
   @override
   void initState() {
     super.initState();
     unawaited(_parse(first: true));
+    refreshLinks();
+  }
+
+  /// Lists the vault's notes again, after one was created.
+  void refreshLinks() {
+    unawaited(() async {
+      try {
+        final NoteLinkResolver resolver = await loadLinkResolver(
+          widget.notes.storage,
+        );
+        if (mounted) {
+          setState(() => _resolver = resolver);
+        }
+      } on StorageFailure {
+        // Links keep their plain look; following one reports the problem.
+      }
+    }());
+  }
+
+  WikiLinkState _stateOf(WikiLinkParts link) {
+    final NoteLinkResolver? resolver = _resolver;
+    if (resolver == null) {
+      return WikiLinkState.resolved;
+    }
+    return switch (resolver.resolve(link.target, from: widget.from)) {
+      ResolvedLink() => WikiLinkState.resolved,
+      AmbiguousLink() => WikiLinkState.ambiguous,
+      UnresolvedLink() || InvalidLink() => WikiLinkState.unresolved,
+    };
+  }
+
+  /// Scrolls heading [headingIndex] (as `headingsOf` counts them) to the
+  /// top. Blocks are built lazily, so this jumps near the block first and
+  /// then lets it scroll exactly into view once it is built.
+  void revealHeading(int headingIndex) {
+    final MarkdownDocument? document = _document;
+    if (document == null) {
+      // Still parsing: shown when the parse is done.
+      _pendingHeading = headingIndex;
+      return;
+    }
+    final int? block = blockOfHeading(document, headingIndex);
+    if (block == null) {
+      return;
+    }
+    setState(() => _revealBlock = block);
+    void attempt(int tries) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) {
+          return;
+        }
+        final BuildContext? target = _revealKey.currentContext;
+        if (target != null) {
+          unawaited(Scrollable.ensureVisible(target));
+          return;
+        }
+        if (tries == 0) {
+          return;
+        }
+        final ScrollPosition position = _scroll.position;
+        _scroll.jumpTo(
+          (position.maxScrollExtent * block / document.blocks.length).clamp(
+            0.0,
+            position.maxScrollExtent,
+          ),
+        );
+        attempt(tries - 1);
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
+
+    attempt(8);
   }
 
   @override
@@ -771,6 +1022,12 @@ class _ReadingPaneState extends State<_ReadingPane> {
       _document = document ?? _document;
       _failed = document == null;
     });
+    final int? pending = _pendingHeading;
+    if (document != null && pending != null) {
+      _pendingHeading = null;
+      revealHeading(pending);
+      return;
+    }
     if (first && document != null && widget.startFraction > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scroll.hasClients) {
@@ -805,6 +1062,9 @@ class _ReadingPaneState extends State<_ReadingPane> {
       scrollController: _scroll,
       onOpenLink: widget.onOpenLink,
       onOpenWikiLink: widget.onOpenWikiLink,
+      wikiLinkState: _stateOf,
+      revealBlock: _revealBlock,
+      revealKey: _revealKey,
     );
   }
 }

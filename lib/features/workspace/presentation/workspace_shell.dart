@@ -434,9 +434,21 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 
   /// Shows [path] in its tab, opening one if needed.
-  Future<void> _showNote(VaultPath path) async {
+  /// Shows [path] in the active group, scrolled to [heading] (an anchor
+  /// from a link) when given.
+  Future<void> _showNote(VaultPath path, {String? heading}) async {
     setState(() => _showSettings = false);
     _layout.open(path);
+    if (heading != null) {
+      // The tab's pane exists after the next frame; it shows the heading
+      // as soon as its note is loaded.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final NoteTab? tab = _layout.activeTab;
+        if (tab != null && tab.path == path) {
+          _panes[tab.id]?.currentState?.revealHeading(heading);
+        }
+      });
+    }
     unawaited(_tree?.select(path));
     if (_narrow) {
       _scaffold.currentState?.closeDrawer();
@@ -1327,7 +1339,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     initialMode: _initialModes[tab.id],
     showHeader: false,
     status: _statuses[tab.id],
-    onOpenNote: (VaultPath note) => unawaited(_showNote(note)),
+    onOpenNote: (VaultPath note, {String? heading}) =>
+        unawaited(_showNote(note, heading: heading)),
     onGone: () {
       _layout.removeWithin(tab.path);
       _shellFocus.requestFocus();

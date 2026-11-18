@@ -93,6 +93,23 @@ final class MarkdownStyle {
       math.max(pagePadding, (width - maxWidth) / 2);
 }
 
+/// Where a wiki link leads, as far as its look is concerned. The view does
+/// not resolve links; whoever shows it says, through
+/// [MarkdownView.wikiLinkState].
+enum WikiLinkState {
+  /// One note: drawn as a link.
+  resolved,
+
+  /// Several notes: a dotted underline, and a screen reader hears it.
+  ambiguous,
+
+  /// No note (or none it could be): muted with a dashed underline.
+  unresolved,
+}
+
+/// A wiki link was tapped at [position] (global coordinates, for a menu).
+typedef WikiLinkTap = void Function(WikiLinkParts link, Offset position);
+
 /// Shows a parsed note, read-only. Text is selectable and blocks are built
 /// only as they scroll into view.
 ///
@@ -106,14 +123,25 @@ class MarkdownView extends StatelessWidget {
     required this.document,
     this.onOpenLink,
     this.onOpenWikiLink,
+    this.wikiLinkState,
     this.scrollController,
+    this.revealBlock,
+    this.revealKey,
     this.style,
   });
 
   final MarkdownDocument document;
   final ValueChanged<String>? onOpenLink;
-  final ValueChanged<WikiLinkParts>? onOpenWikiLink;
+  final WikiLinkTap? onOpenWikiLink;
+
+  /// How each wiki link looks; all look resolved without it.
+  final WikiLinkState Function(WikiLinkParts link)? wikiLinkState;
   final ScrollController? scrollController;
+
+  /// The top-level block that carries [revealKey] once built, so that its
+  /// owner can scroll it into view (a heading a link leads to).
+  final int? revealBlock;
+  final GlobalKey? revealKey;
 
   /// Defaults to [MarkdownStyle.fromTheme].
   final MarkdownStyle? style;
@@ -143,12 +171,19 @@ class MarkdownView extends StatelessWidget {
               vertical: style.pagePadding,
             ),
             itemCount: document.blocks.length,
-            itemBuilder: (BuildContext context, int index) => _BlockView(
-              block: document.blocks[index],
-              style: style,
-              taps: (web: onOpenLink, wiki: onOpenWikiLink),
-              isFirst: index == 0,
-              spaceBelow: style.paragraphSpacing,
+            itemBuilder: (BuildContext context, int index) => KeyedSubtree(
+              key: index == revealBlock ? revealKey : null,
+              child: _BlockView(
+                block: document.blocks[index],
+                style: style,
+                taps: (
+                  web: onOpenLink,
+                  wiki: onOpenWikiLink,
+                  state: wikiLinkState,
+                ),
+                isFirst: index == 0,
+                spaceBelow: style.paragraphSpacing,
+              ),
             ),
           ),
         );
@@ -160,7 +195,8 @@ class MarkdownView extends StatelessWidget {
 /// Who hears about tapped links.
 typedef _Taps = ({
   ValueChanged<String>? web,
-  ValueChanged<WikiLinkParts>? wiki,
+  WikiLinkTap? wiki,
+  WikiLinkState Function(WikiLinkParts link)? state,
 });
 
 class _BlockView extends StatelessWidget {
@@ -444,21 +480,41 @@ class _InlineTextState extends State<_InlineText> {
 
   /// A wiki link looks like a link. Inside a Markdown link it is that
   /// link's text and is never its own link (ADR-011).
+  ///
+  /// Its state shows in the underline as well as the color, so it never
+  /// depends on color alone, and a screen reader hears it.
   InlineSpan _wikiLink(WikiLinkParts parts, String? outerLink) {
     final MarkdownStyle style = widget.style;
-    final ValueChanged<WikiLinkParts>? open = widget.taps.wiki;
+    final WikiLinkTap? open = widget.taps.wiki;
     TapGestureRecognizer? tap;
     if (outerLink == null && open != null) {
-      tap = TapGestureRecognizer()..onTap = () => open(parts);
+      tap = TapGestureRecognizer()
+        ..onTapUp = (TapUpDetails details) =>
+            open(parts, details.globalPosition);
       _recognizers.add(tap);
     }
+    final WikiLinkState state =
+        widget.taps.state?.call(parts) ?? WikiLinkState.resolved;
+    final Color color = state == WikiLinkState.unresolved
+        ? style.mutedColor
+        : style.linkColor;
     return TextSpan(
       text: parts.text,
       recognizer: tap,
+      semanticsLabel: switch (state) {
+        WikiLinkState.resolved => null,
+        WikiLinkState.ambiguous => '${parts.text} (several notes)',
+        WikiLinkState.unresolved => '${parts.text} (no note yet)',
+      },
       style: TextStyle(
-        color: style.linkColor,
+        color: color,
         decoration: TextDecoration.underline,
-        decorationColor: style.linkColor,
+        decorationColor: color,
+        decorationStyle: switch (state) {
+          WikiLinkState.resolved => TextDecorationStyle.solid,
+          WikiLinkState.ambiguous => TextDecorationStyle.dotted,
+          WikiLinkState.unresolved => TextDecorationStyle.dashed,
+        },
       ),
     );
   }

@@ -1292,6 +1292,49 @@ void main() {
     expect(find.byTooltip('Inbox'), findsOne, reason: 'the old tab stays');
   }, variant: desktop);
 
+  testWidgets('Ctrl+click on a wiki link in the editor follows it to its '
+      'heading', (tester) async {
+    final String filler = List<String>.generate(
+      80,
+      (int i) => 'Line $i.',
+    ).join('\n\n');
+    (await givenVault(tester, 'Work'))
+      ..addFile('Inbox.md', 'See [[Roadmap#Later]] soon.')
+      ..addFile('Roadmap.md', '# Roadmap\n\n$filler\n\n## Later\n\nthe plan');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('Inbox'));
+    await tester.pumpAndSettle();
+    final EditableTextState field = tester.state<EditableTextState>(editor());
+    final Offset onLink = field.renderEditable.localToGlobal(
+      field.renderEditable
+          .getLocalRectForCaret(TextPosition(offset: 'See [[Ro'.length))
+          .center,
+    );
+
+    // A plain click only places the caret.
+    await tester.tapAt(onLink, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close Roadmap'), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tapAt(onLink, kind: PointerDeviceKind.mouse);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Close Roadmap'), findsOne);
+    final TextField roadmap = tester.widget<TextField>(
+      find.descendant(
+        of: find.byType(NotePane),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(
+      roadmap.controller!.selection.baseOffset,
+      roadmap.controller!.text.indexOf('## Later'),
+    );
+    expect(roadmap.scrollController!.offset, greaterThan(0));
+  }, variant: desktop);
+
   group('search panel', () {
     Future<void> searchKeys(WidgetTester tester) async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);

@@ -21,6 +21,7 @@ class NoteEditorPage extends StatefulWidget {
     required this.path,
     this.parser = const MarkdownParser(),
     this.initialMode,
+    this.initialHeading,
   });
 
   final NoteService notes;
@@ -31,6 +32,9 @@ class NoteEditorPage extends StatefulWidget {
 
   /// The mode a note opens in.
   final EditorMode? initialMode;
+
+  /// A heading to show once the note is open (a link's `#Heading`).
+  final String? initialHeading;
 
   @override
   State<NoteEditorPage> createState() => _NoteEditorPageState();
@@ -73,17 +77,19 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             path: widget.path,
             parser: widget.parser,
             initialMode: widget.initialMode,
+            initialHeading: widget.initialHeading,
             primary: true,
             leading: const BackButton(),
             onGone: _close,
             // A linked note opens as a new screen; Back returns here.
-            onOpenNote: (VaultPath note) => unawaited(
+            onOpenNote: (VaultPath note, {String? heading}) => unawaited(
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (BuildContext context) => NoteEditorPage(
                     notes: widget.notes,
                     path: note,
                     parser: widget.parser,
+                    initialHeading: heading,
                   ),
                 ),
               ),
