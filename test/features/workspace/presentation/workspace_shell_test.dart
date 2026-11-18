@@ -1271,6 +1271,27 @@ void main() {
     expect(find.text('the plan'), findsOne);
   }, variant: desktop);
 
+  testWidgets('a wiki link followed while reading opens its note in a tab', (
+    tester,
+  ) async {
+    (await givenVault(tester, 'Work'))
+      ..addFile('Inbox.md', 'See [[roadmap|the roadmap]].')
+      ..addFolder('Projects')
+      ..addFile('Projects/Roadmap.md', 'the plan');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('Inbox'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Read'));
+    await tester.pumpAndSettle();
+
+    await tester.tapOnText(find.textRange.ofSubstring('the roadmap'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Close Roadmap'), findsOne, reason: 'a new tab');
+    expect(find.text('the plan'), findsOne);
+    expect(find.byTooltip('Inbox'), findsOne, reason: 'the old tab stays');
+  }, variant: desktop);
+
   group('search panel', () {
     Future<void> searchKeys(WidgetTester tester) async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);

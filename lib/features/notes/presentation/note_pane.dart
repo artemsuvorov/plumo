@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
+import '../../links/presentation/wiki_link_navigation.dart';
 import '../../markdown/application/markdown_formatting.dart';
 import '../../markdown/application/markdown_parser.dart';
 import '../../markdown/domain/markdown_document.dart';
+import '../../markdown/domain/wiki_link.dart';
 import '../../markdown/presentation/external_links.dart';
 import '../../markdown/presentation/markdown_editing_controller.dart';
 import '../../markdown/presentation/markdown_toolbar.dart';
@@ -78,6 +80,7 @@ class NotePane extends StatefulWidget {
     this.onGone,
     this.onPathChanged,
     this.onCloseRequested,
+    this.onOpenNote,
     this.showHeader = true,
     this.status,
   });
@@ -109,6 +112,11 @@ class NotePane extends StatefulWidget {
   /// Offered as a Close button in the header when set (the workspace;
   /// a screen is left with Back instead).
   final VoidCallback? onCloseRequested;
+
+  /// Opens another note when a wiki link to it is followed: in the
+  /// workspace's active group on Windows, as a new screen on Android.
+  /// Without it, links to other notes only explain themselves.
+  final ValueChanged<VaultPath>? onOpenNote;
 
   /// False when the host shows the note's title and mode controls itself,
   /// as the workspace's tab strip does.
@@ -624,6 +632,16 @@ class NotePaneState extends State<NotePane> {
                                 startFraction: _readingStartFraction,
                                 onOpenLink: (String destination) =>
                                     unawaited(followLink(context, destination)),
+                                onOpenWikiLink: (WikiLinkParts link) =>
+                                    unawaited(
+                                      followWikiLink(
+                                        context,
+                                        link,
+                                        from: document.path,
+                                        storage: widget.notes.storage,
+                                        open: widget.onOpenNote,
+                                      ),
+                                    ),
                               ),
                           ],
                         ),
@@ -695,6 +713,7 @@ class _ReadingPane extends StatefulWidget {
     required this.parser,
     required this.startFraction,
     required this.onOpenLink,
+    required this.onOpenWikiLink,
   });
 
   final String text;
@@ -704,6 +723,7 @@ class _ReadingPane extends StatefulWidget {
   /// reader lands near the part that was being edited.
   final double startFraction;
   final ValueChanged<String> onOpenLink;
+  final ValueChanged<WikiLinkParts> onOpenWikiLink;
 
   @override
   State<_ReadingPane> createState() => _ReadingPaneState();
@@ -784,6 +804,7 @@ class _ReadingPaneState extends State<_ReadingPane> {
       document: document,
       scrollController: _scroll,
       onOpenLink: widget.onOpenLink,
+      onOpenWikiLink: widget.onOpenWikiLink,
     );
   }
 }

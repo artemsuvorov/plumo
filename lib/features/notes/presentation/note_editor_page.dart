@@ -76,6 +76,18 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             primary: true,
             leading: const BackButton(),
             onGone: _close,
+            // A linked note opens as a new screen; Back returns here.
+            onOpenNote: (VaultPath note) => unawaited(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => NoteEditorPage(
+                    notes: widget.notes,
+                    path: note,
+                    parser: widget.parser,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

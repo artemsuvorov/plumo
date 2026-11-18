@@ -1327,6 +1327,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     initialMode: _initialModes[tab.id],
     showHeader: false,
     status: _statuses[tab.id],
+    onOpenNote: (VaultPath note) => unawaited(_showNote(note)),
     onGone: () {
       _layout.removeWithin(tab.path);
       _shellFocus.requestFocus();
