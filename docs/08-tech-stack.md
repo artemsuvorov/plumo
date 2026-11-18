@@ -117,7 +117,7 @@ Do not design around raw `File(path)` as the only storage contract.
 
 ## Local index/database
 
-**Proposed in ADR-012 after the M4 spike:** `package:sqlite3` (bundled SQLite with FTS5) without Drift, one index per vault in app support storage, owned by a background isolate. The original notes are kept below for context.
+**Decided in ADR-012 after the M4 spike:** `package:sqlite3` (bundled SQLite with FTS5) without Drift, one index per vault in app support storage, owned by a background isolate. The original notes are kept below for context.
 
 Candidate: `drift` over SQLite. It provides typed queries, migrations, and an FTS5 extension for full-text search. Use it only for derived data and application metadata. Keep Markdown files as canonical.
 

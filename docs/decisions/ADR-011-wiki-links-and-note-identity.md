@@ -1,6 +1,6 @@
 # ADR-011: Wiki links, note identity, and link updates
 
-- Status: Proposed (2026-11-19). The owner's decisions of 2026-11-19 are settled; the details below await the owner's review before M4 slice 1.
+- Status: Accepted (2026-11-19, by the owner, with ADR-012). Path normalization (section 1a) and recoverable link updates (section 8) were added at acceptance, at the owner's request.
 - Date: 2026-11-19
 - Decides: D-08 (note identity and link rename semantics)
 - Related: `docs/05-domain-and-filesystem.md` ("Wiki-link policy"), `docs/09-milestones.md` (M4), ADR-012 (index and search)
@@ -23,7 +23,17 @@ The owner decided (2026-11-19):
 - A note is identified by its `VaultPath`: the vault-relative path with `/` separators, no `.` or `..` segments, no leading slash, letter case as stored on disk. This is the key of every index entry, backlink, and layout entry.
 - A note's **title** is its file name without the `.md` extension. Titles are not unique; paths are.
 - Nothing is written into note files to identify them: no IDs, no front matter. Files stay portable.
-- Comparisons that "ignore case" use Dart's locale-independent `toLowerCase()` on both sides. Unicode normalization (NFC/NFD) is not applied, as for names in doc 05; a title typed in a different normalization form does not match. Known limitation.
+- Comparisons that "ignore case" use the match key of section 1a.
+
+### 1a. Path normalization
+
+The same rules hold on Windows and Android. Results never depend on whether a filesystem is case-sensitive, because every comparison is made in Dart, not by the filesystem.
+
+- **Form.** A `VaultPath` is a list of names joined with `/`. A `\` is accepted only when parsing and becomes `/`. No leading or trailing separator, no empty, `.`, or `..` segment. Every name satisfies the portable name rules of doc 05 (reserved Windows names, forbidden characters, no trailing dot or space) on both platforms. The storage adapter converts filesystem paths at its boundary; raw paths, long-path prefixes, and drive letters never reach a `VaultPath`.
+- **Identity is the stored form**: the names exactly as the filesystem reports them, code unit for code unit. The index, backlinks, the layout, and the link-update journal all key on it. It is never lower-cased or otherwise rewritten.
+- **Match key.** Wherever two names or paths are compared as "the same name" (link resolution, title lookup, collision checks, index lookups by name), both sides go through one function: per segment, Unicode NFC, then Dart's locale-independent `toLowerCase()`. A `.md` extension is compared through the key as well.
+- **NFC.** Names the app writes (new notes and folders, renames, created link targets, rewritten link targets) are written in NFC. Existing names on disk are never renamed to normalize them. The Dart SDK has no Unicode normalization; NFC in the key needs a dependency (`unorm_dart` is the candidate) that the owner approves separately. Until then the key is lower-case only, and names that differ only in normalization form do not match. That is a documented limitation, and adding NFC later bumps the index's derivation version (ADR-012).
+- **Entries whose keys collide.** Another tool or a case-sensitive filesystem can create two entries in one folder whose keys are equal, such as `Plan.md` and `plan.md`. Both are valid, distinct identities. Links that match both are ambiguous. The app refuses to create a third entry with the same key, and offers nothing that would merge them.
 
 ### 2. Syntax
 
@@ -102,6 +112,12 @@ A heading anchor does not affect which note a link resolves to. It only chooses 
 The backlinks of note N are the links, in any note including N, that resolve to N. An ambiguous link is listed under every candidate, marked as ambiguous. Unresolved links are kept in the index by target text so that creating or renaming a note can make them resolve without a full rebuild. Embeds and Markdown links are not backlinks in M4.
 
 ### 8. Updating links after rename or move
+
+Steps 4 and 5 below describe one note's rewrite. A link update across several notes must also be recoverable as a whole: per-note atomic writes alone are not enough (owner, 2026-11-19). Before slice 8 (link updates), slice 7 implements and records in its own ADR:
+- **Preview:** before anything is written, the user sees every note that would change and every link before and after, and confirms.
+- **Journal:** a link-update journal in app support storage, written atomically before the first note changes. It holds the original contents (or their exact bytes) and hashes of every affected note, the planned new contents' hashes, and the state of each note.
+- **Interrupted updates:** an update stopped by a crash, a kill, or a full disk is found on the next vault open. The user can finish it, undo it, or keep the notes as they are. A note is restored only when it still has exactly the content the update wrote; a note edited since is left alone and reported.
+- **Failures** are reported per note, and the original contents stay available until the user dismisses the update.
 
 After a rename or move (of a note or a folder) has succeeded:
 

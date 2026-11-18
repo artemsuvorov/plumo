@@ -1,6 +1,6 @@
 # ADR-012: Vault index and search on SQLite FTS5
 
-- Status: Proposed (2026-11-19), for the owner's review with ADR-011 before M4 slice 1
+- Status: Accepted (2026-11-19, by the owner, with ADR-011). The rebuild-concurrency rule and separate timings were added at acceptance, at the owner's request.
 - Date: 2026-11-19
 - Decides: D-09 (search engine)
 - Spike: `docs/spikes/M4-index-and-search.md`, code in `spikes/index_spike/`
@@ -65,6 +65,23 @@ The spike passed every check in release builds on Windows and on the Android emu
   - On every vault open, after the quick pass, a background pass reads and hashes every note. That took 1.5–2.2 s for 5,000 notes in the spike.
   - App resume uses the quick pass only.
   - "Rebuild index" in the command palette always starts from an empty index.
+
+### Changes during a full rebuild
+
+A rebuild or a full reconciliation reads every note, which takes seconds. Notes saved, created, renamed, moved, or deleted in that time must not be lost or overwritten by the older state the rebuild read (owner, 2026-11-19).
+- Change events are never dropped while a rebuild runs. The index isolate records the paths they touch.
+- After the rebuild's pass, every recorded path is indexed again from the file as it is now, before the index is reported complete. A path the rebuild read before the change is therefore corrected, and one read after it is simply indexed twice.
+- Saves never wait for the rebuild: storage completes the write first, and events only queue work for the index isolate.
+- Tests drive saves, creations, renames, moves, and deletions at controlled points during a rebuild (before, during, and after the pass reaches the affected note), then compare the index with a fresh rebuild.
+
+### Timings reported separately
+
+Opening an index and checking it are different costs and are measured and reported apart, in diagnostics and in milestone validation:
+- **reopen:** opening the database and loading the notes' file states;
+- **quick reconciliation:** listing and stat-ing every note and indexing what differs;
+- **full reconciliation:** reading and hashing every note;
+- **integrity check:** `quick_check` plus the FTS5 check;
+- **full rebuild.**
 
 ### Recovery
 

@@ -69,7 +69,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-08 — Note identity and link rename semantics
 
-**Status: decided by the owner (2026-11-19), recorded in `docs/decisions/ADR-011-wiki-links-and-note-identity.md`.** A note's identity is its normalized vault-relative path; the title is a display and lookup attribute; no IDs are written into files. Rename and move offer to update the links they would break and never rewrite silently. The original question is kept below for context.
+**Status: decided by the owner (2026-11-19); ADR-011 accepted (2026-11-19).** A note's identity is its normalized vault-relative path; the title is a display and lookup attribute; no IDs are written into files. Rename and move offer to update the links they would break and never rewrite silently. The original question is kept below for context.
 
 **Timing:** must be decided before M4 implementation starts.
 
@@ -81,7 +81,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-09 — Search engine
 
-**Status: spike done (2026-11-19), proposed in `docs/decisions/ADR-012-vault-index-and-search.md`, awaiting the owner's review.** SQLite FTS5 through `package:sqlite3` without Drift passed every check in Windows and Android release builds; results in `docs/spikes/M4-index-and-search.md`. The original direction is kept below for context.
+**Status: decided (2026-11-19), recorded in `docs/decisions/ADR-012-vault-index-and-search.md`, accepted by the owner.** SQLite FTS5 through `package:sqlite3` without Drift passed every check in Windows and Android release builds; results in `docs/spikes/M4-index-and-search.md`. The original direction is kept below for context.
 
 **Provisional direction:** SQLite FTS5 via Drift or direct SQLite. Search index is disposable.
 
