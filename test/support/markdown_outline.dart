@@ -70,6 +70,7 @@ String _inlines(List<MarkdownInline> inlines) => inlines
         LinkInline() =>
           '<link ${_inlines(node.children)} -> ${node.destination}>',
         ImageInline() => '<image ${node.alt} -> ${node.source}>',
+        WikiLinkInline() => '<wiki ${node.parts}>',
         LineBreakInline() => '<br>',
       },
     )

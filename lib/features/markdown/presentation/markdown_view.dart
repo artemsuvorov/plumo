@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
 import '../domain/markdown_document.dart';
+import '../domain/wiki_link.dart';
 
 /// Every visual choice of the Markdown renderer, in one place.
 ///
@@ -97,18 +98,21 @@ final class MarkdownStyle {
 ///
 /// It draws exactly what [document] says and reads nothing else, so it
 /// cannot change a note. A tapped link is reported through [onOpenLink] with
-/// its destination as written; this widget never opens anything itself.
+/// its destination as written, a tapped wiki link through [onOpenWikiLink];
+/// this widget never opens anything itself.
 class MarkdownView extends StatelessWidget {
   const MarkdownView({
     super.key,
     required this.document,
     this.onOpenLink,
+    this.onOpenWikiLink,
     this.scrollController,
     this.style,
   });
 
   final MarkdownDocument document;
   final ValueChanged<String>? onOpenLink;
+  final ValueChanged<WikiLinkParts>? onOpenWikiLink;
   final ScrollController? scrollController;
 
   /// Defaults to [MarkdownStyle.fromTheme].
@@ -142,7 +146,7 @@ class MarkdownView extends StatelessWidget {
             itemBuilder: (BuildContext context, int index) => _BlockView(
               block: document.blocks[index],
               style: style,
-              onOpenLink: onOpenLink,
+              taps: (web: onOpenLink, wiki: onOpenWikiLink),
               isFirst: index == 0,
               spaceBelow: style.paragraphSpacing,
             ),
@@ -153,18 +157,24 @@ class MarkdownView extends StatelessWidget {
   }
 }
 
+/// Who hears about tapped links.
+typedef _Taps = ({
+  ValueChanged<String>? web,
+  ValueChanged<WikiLinkParts>? wiki,
+});
+
 class _BlockView extends StatelessWidget {
   const _BlockView({
     required this.block,
     required this.style,
-    required this.onOpenLink,
+    required this.taps,
     required this.spaceBelow,
     this.isFirst = false,
   });
 
   final MarkdownBlock block;
   final MarkdownStyle style;
-  final ValueChanged<String>? onOpenLink;
+  final _Taps taps;
 
   /// Space after this block, chosen by its container.
   final double spaceBelow;
@@ -175,7 +185,7 @@ class _BlockView extends StatelessWidget {
         inlines: inlines,
         textStyle: textStyle,
         style: style,
-        onOpenLink: onOpenLink,
+        taps: taps,
       );
 
   /// Blocks inside a quote or a list item. The last one adds no space;
@@ -187,7 +197,7 @@ class _BlockView extends StatelessWidget {
         _BlockView(
           block: child,
           style: style,
-          onOpenLink: onOpenLink,
+          taps: taps,
           isFirst: index == 0,
           spaceBelow: index == blocks.length - 1 ? 0 : between,
         ),
@@ -344,13 +354,13 @@ class _InlineText extends StatefulWidget {
     required this.inlines,
     required this.textStyle,
     required this.style,
-    required this.onOpenLink,
+    required this.taps,
   });
 
   final List<MarkdownInline> inlines;
   final TextStyle textStyle;
   final MarkdownStyle style;
-  final ValueChanged<String>? onOpenLink;
+  final _Taps taps;
 
   @override
   State<_InlineText> createState() => _InlineTextState();
@@ -375,9 +385,10 @@ class _InlineTextState extends State<_InlineText> {
   List<InlineSpan> _spans(List<MarkdownInline> inlines, String? link) {
     final MarkdownStyle style = widget.style;
     GestureRecognizer? recognizer;
-    if (link != null && widget.onOpenLink != null) {
+    final ValueChanged<String>? openLink = widget.taps.web;
+    if (link != null && openLink != null) {
       final TapGestureRecognizer tap = TapGestureRecognizer()
-        ..onTap = () => widget.onOpenLink!(link);
+        ..onTap = () => openLink(link);
       _recognizers.add(tap);
       recognizer = tap;
     }
@@ -425,9 +436,31 @@ class _InlineTextState extends State<_InlineText> {
               color: link == null ? style.mutedColor : null,
             ),
           ),
+          WikiLinkInline(:final WikiLinkParts parts) => _wikiLink(parts, link),
           LineBreakInline() => const TextSpan(text: '\n'),
         },
     ];
+  }
+
+  /// A wiki link looks like a link. Inside a Markdown link it is that
+  /// link's text and is never its own link (ADR-011).
+  InlineSpan _wikiLink(WikiLinkParts parts, String? outerLink) {
+    final MarkdownStyle style = widget.style;
+    final ValueChanged<WikiLinkParts>? open = widget.taps.wiki;
+    TapGestureRecognizer? tap;
+    if (outerLink == null && open != null) {
+      tap = TapGestureRecognizer()..onTap = () => open(parts);
+      _recognizers.add(tap);
+    }
+    return TextSpan(
+      text: parts.text,
+      recognizer: tap,
+      style: TextStyle(
+        color: style.linkColor,
+        decoration: TextDecoration.underline,
+        decorationColor: style.linkColor,
+      ),
+    );
   }
 
   @override

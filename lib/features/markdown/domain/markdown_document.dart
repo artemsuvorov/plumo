@@ -5,8 +5,11 @@
 /// immutable data with no Flutter or parser-package types, so it can be
 /// built in a background isolate and used anywhere.
 ///
-/// The model has no source positions; see `source_scanner.dart` for those.
+/// The model has no source positions; `wiki_link_locator.dart` finds those
+/// of wiki links, and `source_scanner.dart` those the editor styles.
 library;
+
+import 'wiki_link.dart';
 
 final class MarkdownDocument {
   const MarkdownDocument(this.blocks);
@@ -121,6 +124,14 @@ final class LinkInline extends MarkdownInline {
   final List<MarkdownInline> children;
 }
 
+/// A `[[wiki link]]` to another note or a heading (ADR-011). Its target is
+/// not resolved here; the model only says what the link is.
+final class WikiLinkInline extends MarkdownInline {
+  const WikiLinkInline(this.parts);
+
+  final WikiLinkParts parts;
+}
+
 final class ImageInline extends MarkdownInline {
   const ImageInline(this.source, this.alt);
 
@@ -144,9 +155,60 @@ String plainTextOf(List<MarkdownInline> inlines) {
         out.write(plainTextOf(children));
       case ImageInline(:final String alt):
         out.write(alt);
+      case WikiLinkInline(:final WikiLinkParts parts):
+        out.write(parts.text);
       case LineBreakInline():
         out.write(' ');
     }
   }
   return out.toString();
+}
+
+/// The wiki links of [document] in source order: blocks from top to
+/// bottom, a table's header before its rows, a list item's blocks in order.
+List<WikiLinkInline> wikiLinksOf(MarkdownDocument document) {
+  final List<WikiLinkInline> out = <WikiLinkInline>[];
+  void inlines(List<MarkdownInline> nodes) {
+    for (final MarkdownInline node in nodes) {
+      switch (node) {
+        case WikiLinkInline():
+          out.add(node);
+        case StyledInline(:final List<MarkdownInline> children) ||
+            LinkInline(:final List<MarkdownInline> children):
+          inlines(children);
+        case TextInline() || CodeInline() || ImageInline() || LineBreakInline():
+          break;
+      }
+    }
+  }
+
+  void blocks(List<MarkdownBlock> nodes) {
+    for (final MarkdownBlock block in nodes) {
+      switch (block) {
+        case HeadingBlock(inlines: final List<MarkdownInline> content) ||
+            ParagraphBlock(inlines: final List<MarkdownInline> content):
+          inlines(content);
+        case QuoteBlock(:final List<MarkdownBlock> children):
+          blocks(children);
+        case ListBlock(:final List<ListItem> items):
+          for (final ListItem item in items) {
+            blocks(item.children);
+          }
+        case TableBlock(:final header, :final rows):
+          for (final List<MarkdownInline> cell in header) {
+            inlines(cell);
+          }
+          for (final List<List<MarkdownInline>> row in rows) {
+            for (final List<MarkdownInline> cell in row) {
+              inlines(cell);
+            }
+          }
+        case CodeBlock() || RuleBlock() || LiteralBlock():
+          break;
+      }
+    }
+  }
+
+  blocks(document.blocks);
+  return out;
 }

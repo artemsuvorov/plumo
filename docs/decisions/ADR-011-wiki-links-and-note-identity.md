@@ -48,7 +48,7 @@ Recognized forms, where `T` is a target, `H` a heading anchor, `L` a label:
 | `[[A/B/T]]` | Path-qualified link |
 
 Parsing rules:
-- A link starts at `[[` and ends at the first following `]]` on the same line. It never spans a line break.
+- A link starts at `[[` and ends at the first following `]]` on the same line. It never spans a line break. The text between the brackets contains no `[` or `]`.
 - The target is the text up to the first `#` or `|`; the heading is the text after `#` up to the first `|`; the label is the rest. A heading may contain further `#` (see heading paths below). The target, each heading segment, and the label are trimmed of spaces and tabs.
 - A trailing `.md` on the target (any case) is ignored for resolution and kept as written.
 - In a table row, `|` separates cells, so a label is written `[[T\|L]]` there; the backslash belongs to the table syntax and is kept by rewrites. An unescaped `|` inside a link in a table splits the cell, as in other Markdown editors.
@@ -56,7 +56,7 @@ Parsing rules:
   - `[[` preceded by an unescaped backslash (`\[[...]]`);
   - an embed `![[...]]` (embeds wait for attachments, M10);
   - an empty link: no target and no heading (`[[]]`, `[[ ]]`, `[[|L]]`);
-  - a target containing `[`, `]`, or a line break;
+  - text between the brackets that contains `[`, `]`, or a line break;
   - anything inside a fenced code block, an indented code block, or an inline code span (including a code span that continues onto the next line of the same paragraph);
   - anything inside the text or destination of a Markdown link or image, or inside an autolink;
   - raw HTML (rendered as literal text, ADR-008), whose contents stay literal.
@@ -99,7 +99,7 @@ A link never resolves to a folder or a non-Markdown file in M4.
 
 A heading anchor does not affect which note a link resolves to. It only chooses where the note opens.
 
-- **Headings** are the ATX and setext headings of the parsed document. Headings inside code blocks, quotes, or list items count as long as the parser reports them as headings. A heading's text is its plain text: formatting markers removed, inline code and link text kept, a wiki link contributing its label, or else its target text.
+- **Headings** are the ATX and setext headings of the parsed document. Headings inside code blocks, quotes, or list items count as long as the parser reports them as headings. A heading's text is its plain text: formatting markers removed, inline code and link text kept, a wiki link contributing what it shows: its label, or else the text between its brackets, trimmed (`Ideas#Setup` for `[[Ideas#Setup]]`).
 - **Matching key:** the text is lower-cased, every run of characters that are not Unicode letters or digits (`[^\p{L}\p{N}]+`) is replaced by one space, and the result is trimmed. The anchor gets the same treatment. So punctuation and spacing never matter: `[[Note#Setup step 1]]` matches the heading `Setup: Step 1!`, and a heading containing `#`, `|`, `[` or `]`, which cannot be written in a link, is still reachable. Cyrillic and other scripts compare by their letters.
 - An anchor whose key is empty (only punctuation) matches nothing.
 - **Duplicates:** when several headings have the same key, the first in document order is the target.

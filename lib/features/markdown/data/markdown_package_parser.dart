@@ -1,6 +1,7 @@
 import 'package:markdown/markdown.dart' as md;
 
 import '../domain/markdown_document.dart';
+import '../domain/wiki_link.dart';
 
 /// Parses Markdown source into the app's [MarkdownDocument] using
 /// `package:markdown` (CommonMark plus GitHub tables, strikethrough, task
@@ -15,6 +16,7 @@ MarkdownDocument parseMarkdown(String source) {
     extensionSet: md.ExtensionSet.gitHubFlavored,
     // Keep the text as written; nothing here is rendered as HTML.
     encodeHtml: false,
+    inlineSyntaxes: <md.InlineSyntax>[_WikiLinkSyntax()],
   );
   return MarkdownDocument(_blocks(document.parse(source)));
 }
@@ -126,7 +128,39 @@ ListItem _listItem(md.Element li) {
   return ListItem(_blocks(children), checked: checked);
 }
 
-List<MarkdownInline> _inlines(List<md.Node>? nodes) {
+/// `[[wiki links]]` (ADR-011). Custom syntaxes are tried before the
+/// built-in ones at every position, so a wiki link wins over a Markdown
+/// link starting at the same bracket. An embed (`![[...]]`) and text that
+/// is not a link (`[[]]`) are kept as literal text.
+class _WikiLinkSyntax extends md.InlineSyntax {
+  _WikiLinkSyntax() : super('!?${wikiLinkPattern.pattern}');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final String raw = match[0]!;
+    final WikiLinkParts? parts = raw.startsWith('!')
+        ? null
+        : parseWikiLinkInner(match[1]!);
+    if (parts == null) {
+      parser.addNode(md.Text(raw));
+      return true;
+    }
+    parser.addNode(_WikiLinkElement(raw, parts));
+    return true;
+  }
+}
+
+/// Carries the parsed parts to the adapter; its text is the link as
+/// written, which is what an image's alt text or a Markdown link's text
+/// shows when a wiki link appears inside one.
+class _WikiLinkElement extends md.Element {
+  _WikiLinkElement(String raw, this.parts)
+    : super('wikilink', <md.Node>[md.Text(raw)]);
+
+  final WikiLinkParts parts;
+}
+
+List<MarkdownInline> _inlines(List<md.Node>? nodes, {bool inLink = false}) {
   final List<MarkdownInline> out = <MarkdownInline>[];
   for (final md.Node node in nodes ?? const <md.Node>[]) {
     if (node is! md.Element) {
@@ -142,11 +176,26 @@ List<MarkdownInline> _inlines(List<md.Node>? nodes) {
       continue;
     }
     out.add(switch (node.tag) {
-      'em' => StyledInline(InlineStyle.emphasis, _inlines(node.children)),
-      'strong' => StyledInline(InlineStyle.strong, _inlines(node.children)),
-      'del' => StyledInline(InlineStyle.strikethrough, _inlines(node.children)),
+      // Inside a Markdown link's text a wiki link is not a link (ADR-011).
+      'wikilink' when inLink => TextInline(node.textContent),
+      'wikilink' => WikiLinkInline((node as _WikiLinkElement).parts),
+      'em' => StyledInline(
+        InlineStyle.emphasis,
+        _inlines(node.children, inLink: inLink),
+      ),
+      'strong' => StyledInline(
+        InlineStyle.strong,
+        _inlines(node.children, inLink: inLink),
+      ),
+      'del' => StyledInline(
+        InlineStyle.strikethrough,
+        _inlines(node.children, inLink: inLink),
+      ),
       'code' => CodeInline(node.textContent),
-      'a' => LinkInline(node.attributes['href'] ?? '', _inlines(node.children)),
+      'a' => LinkInline(
+        node.attributes['href'] ?? '',
+        _inlines(node.children, inLink: true),
+      ),
       'img' => ImageInline(
         node.attributes['src'] ?? '',
         node.attributes['alt'] ?? '',
