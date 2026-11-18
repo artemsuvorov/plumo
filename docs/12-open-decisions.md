@@ -69,6 +69,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-08 — Note identity and link rename semantics
 
+**Status: decided by the owner (2026-11-19), recorded in `docs/decisions/ADR-011-wiki-links-and-note-identity.md`.** A note's identity is its normalized vault-relative path; the title is a display and lookup attribute; no IDs are written into files. Rename and move offer to update the links they would break and never rewrite silently. The original question is kept below for context.
+
 **Timing:** must be decided before M4 implementation starts.
 
 **Question:** Are notes identified by file path/title, embedded stable ID, or a hybrid?
@@ -78,6 +80,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 **Next action:** define link lookup and rename behavior using test fixtures before creating a large vault index.
 
 ## D-09 — Search engine
+
+**Status: owner prefers SQLite FTS5 through the `sqlite3` package, no Drift (2026-11-19), subject to the M4 slice 0 spike; the outcome goes to ADR-012.**
 
 **Provisional direction:** SQLite FTS5 via Drift or direct SQLite. Search index is disposable.
 

@@ -166,6 +166,8 @@ This is a candidate convention, not a mandatory schema. If front matter is absen
 
 ## Wiki-link policy
 
+**Decided for M4 in `docs/decisions/ADR-011-wiki-links-and-note-identity.md`:** a note is identified by its vault-relative path; supported forms are `[[Note]]`, `[[Note|text]]`, `[[Folder/Note]]`, and `[[Note#Heading]]`; titles match ignoring case; ambiguous links always ask; unresolved targets are created beside the linking note; rename and move offer to update links and never rewrite silently; heading anchors ignore case and punctuation. The ADR is authoritative; the original notes are kept below for context.
+
 Start with `[[Note Name]]`. Later, consider:
 - `[[Note Name|display text]]`
 - `[[Folder/Note Name]]`
