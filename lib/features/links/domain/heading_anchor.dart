@@ -1,4 +1,5 @@
 import '../../markdown/domain/markdown_document.dart';
+import '../../vaults/domain/name_key.dart';
 
 /// A heading of a note, in document order.
 final class NoteHeading {
@@ -45,13 +46,15 @@ List<NoteHeading> headingsOf(MarkdownDocument document) {
   return out;
 }
 
-final RegExp _notLetterOrDigit = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+/// Letters, digits, and combining marks make up words. Marks count, so a
+/// letter with an accent that has no single-character form stays whole.
+final RegExp _notWordCharacter = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);
 
-/// The matching key of a heading or an anchor: lower case, every run of
-/// characters that are not letters or digits one space, trimmed. So
-/// punctuation and spacing never matter.
+/// The matching key of a heading or an anchor: its [nameKey] (Unicode NFC,
+/// lower case), with every run of characters that are not letters, marks,
+/// or digits one space, trimmed. So punctuation and spacing never matter.
 String headingKey(String text) =>
-    text.toLowerCase().replaceAll(_notLetterOrDigit, ' ').trim();
+    nameKey(text).replaceAll(_notWordCharacter, ' ').trim();
 
 /// The index in [headings] that [anchor] leads to, or null when none
 /// matches (ADR-011, section 6).

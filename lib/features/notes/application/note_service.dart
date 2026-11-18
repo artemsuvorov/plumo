@@ -1,5 +1,6 @@
 import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
+import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../domain/entry_name.dart';
 import 'note_document.dart';
@@ -302,7 +303,8 @@ class NoteService {
   }
 
   /// The first [candidate] name, numbered from 1, that no entry of
-  /// [folder] uses in any letter case.
+  /// [folder] uses under the same name key (letter case and Unicode form
+  /// ignored, see `nameKey`).
   static Future<String> _freeName(
     VaultStorage storage,
     VaultPath folder,
@@ -311,9 +313,7 @@ class NoteService {
     final List<VaultEntry> entries = await storage.list(folder);
     for (int n = 1; ; n++) {
       final String name = candidate(n);
-      if (!entries.any(
-        (VaultEntry e) => sameNameIgnoringCase(e.path.name, name),
-      )) {
+      if (!entries.any((VaultEntry e) => sameName(e.path.name, name))) {
         return name;
       }
     }
@@ -338,9 +338,10 @@ class NoteService {
     }
   }
 
-  /// Rejects [name] when [folder] already has an entry with that name in any
-  /// letter case, other than [except]. Applied on every platform, so a vault
-  /// never holds two names that Windows could not tell apart.
+  /// Rejects [name] when [folder] already has an entry with the same name
+  /// key (letter case and Unicode form ignored, see `nameKey`), other than
+  /// [except]. Applied on every platform, so a vault never holds two names
+  /// that Windows, or a person, could not tell apart.
   static Future<void> _ensureNameFree(
     VaultStorage storage,
     VaultPath folder,
@@ -348,7 +349,7 @@ class NoteService {
     VaultPath? except,
   }) async {
     for (final VaultEntry entry in await storage.list(folder)) {
-      if (entry.path != except && sameNameIgnoringCase(entry.path.name, name)) {
+      if (entry.path != except && sameName(entry.path.name, name)) {
         throw NoteActionRejected(
           '"${entry.path.name}" already exists in this folder.',
         );

@@ -17,6 +17,7 @@ dependencies:
   file_selector: ^1.1.0
   markdown: 7.3.1
   url_launcher: 6.3.3
+  unorm_dart: ^0.3.3
 
 dev_dependencies:
   flutter_test:

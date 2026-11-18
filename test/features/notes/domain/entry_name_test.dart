@@ -106,9 +106,4 @@ void main() {
     expect(noteTitleOf(VaultPath.parse('v1.2 notes.MD')), 'v1.2 notes');
     expect(noteTitleOf(VaultPath.parse('image.png')), 'image.png');
   });
-
-  test('sameNameIgnoringCase compares without letter case', () {
-    expect(sameNameIgnoringCase('Idea.md', 'idea.MD'), isTrue);
-    expect(sameNameIgnoringCase('Idea.md', 'Idea 2.md'), isFalse);
-  });
 }

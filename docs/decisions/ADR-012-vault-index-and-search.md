@@ -34,10 +34,11 @@ The spike passed every check in release builds on Windows and on the Android emu
 
 ### Contents
 
-- `notes`: path (the note's identity, ADR-011), title, lower-cased title key, size, modification time, SHA-256 of the bytes.
+- `notes`: path (the note's identity, ADR-011, stored exactly as on disk), title, title key, size, modification time, SHA-256 of the bytes.
 - `headings`: note, position in document order, level, text, and the matching key of ADR-011.
-- `links`: source note, position in source order, target, heading, label, and lower-cased target key, plus the source range for showing the line around a link. Resolution happens at query time against `notes`, so creating, renaming, or deleting one note never requires reprocessing the notes that link to it.
+- `links`: source note, position in source order, target, heading, label (all as written), and target key, plus the source range for showing the line around a link. Resolution happens at query time against `notes`, so creating, renaming, or deleting one note never requires reprocessing the notes that link to it.
 - `notes_fts`: an FTS5 table over title and body, `tokenize = 'unicode61 remove_diacritics 2'`, whose row ID is the note's row.
+- **Keys:** every key column (title key, target key, path-segment keys, heading keys) is computed by ADR-011's one comparison function, `nameKey` (NFC and lower case), and by nothing else, so the index resolves exactly as the pure resolver does. A test resolves the `links_vault` fixture and the Unicode-equivalence cases through the index and through `NoteLinkResolver` and requires equal answers. Keys are derived data; the stored path and text are never normalized. A change to `nameKey` bumps the derivation version.
 - **Versions:** `PRAGMA user_version` holds the schema version. A `meta` row holds the **derivation version**, which is bumped whenever the parser, the link locator, or the heading rules change what the index would contain. Any mismatch in either deletes the index and rebuilds it.
 
 ### Ownership and threading

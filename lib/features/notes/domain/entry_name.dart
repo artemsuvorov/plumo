@@ -52,12 +52,6 @@ String noteTitleOf(VaultPath note) {
       : name;
 }
 
-/// Whether two names would be the same entry on a case-insensitive
-/// filesystem. Such siblings are not allowed anywhere, so a vault stays
-/// portable to Windows.
-bool sameNameIgnoringCase(String a, String b) =>
-    a.toLowerCase() == b.toLowerCase();
-
 void _check(String name) {
   if (name.isEmpty) {
     throw const InvalidEntryName('Enter a name.');

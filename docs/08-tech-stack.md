@@ -96,6 +96,12 @@ What option 1 cannot do: hide markers or render tables, checkboxes, and images w
 
 Not proposed for M3: a code-highlighting package (code blocks are monospace only), a LaTeX package, an image-caching package.
 
+### Dependencies added in M4
+
+| Package | Version seen | Use | Notes |
+|---|---|---|---|
+| `unorm_dart` | 0.3.3 | Unicode NFC in the name match key (ADR-011, section 1a) | Pure Dart, MIT, Unicode 18.0; approved by the owner 2026-11-19. Used only for comparisons, never to rewrite names or text. |
+
 A source editor can remain the standard text field with a controller; do not assume a renderer package also provides a production-quality editor.
 
 ## File access

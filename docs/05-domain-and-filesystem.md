@@ -142,7 +142,7 @@ Plumo handles encoding and line endings transparently. There are no user-facing 
 - Names starting with a dot are rejected for entries created in the app, because the browser does not show such entries.
 - Two entries in one folder must not differ only in letter case. This is enforced on Android as well, where the filesystem would allow it.
 - A name collision is rejected with a message. The app never adds a numeric suffix and never replaces the existing entry.
-- Unicode normalization of names (NFC/NFD) is not handled yet.
+- Names are stored exactly as typed. For comparisons (collisions, links), names that differ only in Unicode normalization form (NFC/NFD) or letter case are the same name; compatibility characters such as `ﬁ` are not folded. The rule and its key function are in ADR-011, section 1a.
 
 ### Metadata
 
