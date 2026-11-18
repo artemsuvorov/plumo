@@ -1,0 +1,307 @@
+{
+  "platform": "windows 3.14.0",
+  "checks": [
+    {
+      "name": "sqlite and fts5 available",
+      "ok": true,
+      "detail": {
+        "sqlite": "3.54.1",
+        "sourceId": "2026-10-16 14:45:20",
+        "fts5": true,
+        "trigramTokenizer": true
+      }
+    },
+    {
+      "name": "unicode and cyrillic search",
+      "ok": true,
+      "detail": {
+        "remove_diacritics=0": {
+          "список": [
+            0
+          ],
+          "СПИСОК": [
+            0
+          ],
+          "спис": [
+            0
+          ],
+          "ёжик": [
+            1
+          ],
+          "ЁЛКА": [
+            1
+          ],
+          "ежик": [],
+          "мой": [
+            2
+          ],
+          "мои": [
+            3
+          ],
+          "café": [
+            4
+          ],
+          "CAFÉ": [
+            4
+          ],
+          "cafe": [],
+          "日本": [
+            5
+          ],
+          "ノート": [],
+          "straße": [
+            6
+          ],
+          "strasse": []
+        },
+        "remove_diacritics=1": {
+          "список": [
+            0
+          ],
+          "СПИСОК": [
+            0
+          ],
+          "спис": [
+            0
+          ],
+          "ёжик": [
+            1
+          ],
+          "ЁЛКА": [
+            1
+          ],
+          "ежик": [],
+          "мой": [
+            2
+          ],
+          "мои": [
+            3
+          ],
+          "café": [
+            4
+          ],
+          "CAFÉ": [
+            4
+          ],
+          "cafe": [
+            4
+          ],
+          "日本": [
+            5
+          ],
+          "ノート": [],
+          "straße": [
+            6
+          ],
+          "strasse": []
+        },
+        "remove_diacritics=2": {
+          "список": [
+            0
+          ],
+          "СПИСОК": [
+            0
+          ],
+          "спис": [
+            0
+          ],
+          "ёжик": [
+            1
+          ],
+          "ЁЛКА": [
+            1
+          ],
+          "ежик": [],
+          "мой": [
+            2
+          ],
+          "мои": [
+            3
+          ],
+          "café": [
+            4
+          ],
+          "CAFÉ": [
+            4
+          ],
+          "cafe": [
+            4
+          ],
+          "日本": [
+            5
+          ],
+          "ノート": [],
+          "straße": [
+            6
+          ],
+          "strasse": []
+        }
+      }
+    },
+    {
+      "name": "query input is never fts syntax",
+      "ok": true,
+      "detail": {
+        "NOT": 1,
+        "OR": 1,
+        "\"": 0,
+        "near(": 1,
+        "text*": 1,
+        "-x": 0,
+        "title:a": 0,
+        "^a": 1,
+        "": 0,
+        "   ": 0,
+        "\"quoted\"": 1
+      }
+    },
+    {
+      "name": "incremental equals rebuild",
+      "ok": true,
+      "detail": {
+        "notes": 401,
+        "operations": 74,
+        "queriesCompared": 9
+      }
+    },
+    {
+      "name": "corrupt index is detected and rebuilt",
+      "ok": true,
+      "detail": {
+        "garbage header": {
+          "detected": "SqliteException 26: file is not a database",
+          "afterRebuild": "ok"
+        },
+        "truncated to half": {
+          "detected": "SqliteException 11: database disk image is malformed",
+          "afterRebuild": "ok"
+        },
+        "scrambled pages in the middle": {
+          "detected": "quick_check: *** in database main ***\nTree 10 page 225 cell 1: invalid page number 1684107893\nTree 10 page 225 cell 0: Rowid 198 out of order\nMultiple uses for ...",
+          "afterRebuild": "ok"
+        },
+        "empty file": {
+          "detected": "NOT DETECTED",
+          "afterRebuild": "ok"
+        },
+        "newer schema version": {
+          "detected": "StateError: Index schema 99, expected 1",
+          "afterRebuild": "ok"
+        }
+      }
+    },
+    {
+      "name": "index write failures are catchable",
+      "ok": true,
+      "detail": {
+        "readOnly": "SqliteException 8",
+        "busy": "SqliteException 5"
+      }
+    }
+  ],
+  "benchmark": {
+    "notes": 5000,
+    "vaultBytes": 15664107,
+    "statAllFilesMs": 329.723,
+    "readHashAllFilesMs": 2160.921,
+    "sqliteBuildMs": 1672.398,
+    "sqliteFileBytes": 31985664,
+    "sqliteReopenAndLoadStatesMs": 12.468,
+    "sqliteUpdateOneNoteMs": 2.254,
+    "sqliteQueries": {
+      "kalomiru": {
+        "hits": 70,
+        "ms": 0.39
+      },
+      "kalo": {
+        "hits": 1005,
+        "ms": 2.058
+      },
+      "kalomiru tesavo": {
+        "hits": 1,
+        "ms": 0.779
+      },
+      "proj": {
+        "hits": 4516,
+        "ms": 6.635
+      },
+      "project meeting": {
+        "hits": 4189,
+        "ms": 7.992
+      },
+      "architecture sync release": {
+        "hits": 3914,
+        "ms": 8.913
+      },
+      "список": {
+        "hits": 1506,
+        "ms": 1.962
+      },
+      "спис": {
+        "hits": 1506,
+        "ms": 2.319
+      },
+      "ёжик заметка": {
+        "hits": 905,
+        "ms": 2.211
+      },
+      "zzzz": {
+        "hits": 0,
+        "ms": 0.112
+      }
+    },
+    "sqliteSnippetQueryMs": 26.583,
+    "sqliteSampleSnippet": "# Бюджет [ёжик] 3272\n\n## Pattern задача\n\nexample goal kekadaka language about nukasawi data…",
+    "sqliteBacklinksMs": 0.028,
+    "sqliteIntegrityCheckMs": 678.864,
+    "memoryBuildMs": 15372.141,
+    "memorySaveMs": 218.406,
+    "memorySnapshotBytes": 16392676,
+    "memoryLoadAndPrepareMs": 15870.443,
+    "memoryUpdateOneNoteMs": 15540.274,
+    "memoryQueries": {
+      "kalomiru": {
+        "hits": 70,
+        "ms": 0.116
+      },
+      "kalo": {
+        "hits": 1005,
+        "ms": 9.966
+      },
+      "kalomiru tesavo": {
+        "hits": 1,
+        "ms": 0.008
+      },
+      "proj": {
+        "hits": 4516,
+        "ms": 41.08
+      },
+      "project meeting": {
+        "hits": 4189,
+        "ms": 50.023
+      },
+      "architecture sync release": {
+        "hits": 3914,
+        "ms": 54.346
+      },
+      "список": {
+        "hits": 1506,
+        "ms": 15.205
+      },
+      "спис": {
+        "hits": 1506,
+        "ms": 16.034
+      },
+      "ёжик заметка": {
+        "hits": 905,
+        "ms": 10.672
+      },
+      "zzzz": {
+        "hits": 0,
+        "ms": 0.001
+      }
+    },
+    "memoryBacklinksMs": 0.3
+  },
+  "mode": "release"
+}
