@@ -183,6 +183,18 @@ Progress:
     - Explorer opened with the file selected for a path with spaces.
     - Real-app screenshots on Windows and Android.
   - Not done (optional): drag a note to a folder, drag a tab to a pane. Quick open waits for slice 7.
+- **Slice 7, search panel shell:** implemented (2026-11-18); awaiting the owner's review.
+  - Titles only, as planned: the panel and its keyboard flow are in place for M4's engine.
+  - Windows: a sidebar search panel (Ctrl+Shift+F) and quick open (Ctrl+O, Ctrl+P), both built on one title matcher; quick open reuses the command palette's card, now a shared quick pick.
+  - Android: a full-screen search from the vault screen's top bar.
+  - The rule for which entries are shown moved into the vaults domain so search applies it too.
+  - Fixed on the way: quick open's folder column floated mid-row (a regression from making the palette card shared).
+  - Validation (2026-11-18):
+    - 533 unit and widget tests.
+    - 37 integration tests on Windows desktop, including search from the panel.
+    - 35 integration tests on the Android emulator, including search from the screen (2 Windows-only tests skipped).
+    - Real-app screenshots on Windows and Android.
+  - Not done: full-text search, in-note find, and an index (M4).
 
 M3.5 is deliberately separate from M3: M3 changes what the editor can do, M3.5 changes how the whole app looks and how its panes are arranged. Neither blocks M4 technically; the owner chooses the order after M3.
 

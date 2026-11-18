@@ -136,7 +136,15 @@ Outline icons, 16 px on desktop and 20–24 px on touch, colored `textMuted` and
     - Copy path: the full system path.
     - Copy relative path: the path inside the vault.
     - Show in Explorer: opens Explorer with the entry selected. Offered only where the app has a file manager (Windows).
-  - **Touch:** every menu is a bottom sheet headed by the name it acts on. A long press on a vault, note, or folder row opens it, as the "more" button does. The editor keeps the platform's selection toolbar.
+  - **Touch (slice 6):** every menu is a bottom sheet headed by the name it acts on. A long press on a vault, note, or folder row opens it, as the "more" button does. The editor keeps the platform's selection toolbar.
+- **Slice 7 as built (titles only until M4):**
+  - **Search panel** (`Ctrl+Shift+F`, the search button in the files bar, or the palette): it takes the place of the tree in the sidebar, with the keyboard in its field.
+    - Typing lists the notes in every folder whose titles contain every word typed, ignoring case: exact titles first, then prefixes, then word starts.
+    - Matched parts are bold and the folder is shown beside the title; a live line says how many match.
+    - Up and Down move, Enter opens the highlighted note and keeps the panel, Escape clears the field and then closes the panel.
+  - **Quick open** (`Ctrl+O` or `Ctrl+P`): the palette's card over all notes, folder at the end of each row; Enter opens the note in the active group.
+  - **Android:** a search button in the vault screen's top bar opens a full-screen search over the whole vault; back returns to the results with the query kept.
+  - The note list is walked from the files when the panel or screen opens and whenever the tree changes; nothing is stored. M4 replaces this with an index and full-text search.
 
 Rules that protect M2 behavior:
 - One `NoteDocument` per note path. Two tabs or panes on the same note share it, so edits appear in both and there is one autosave.
@@ -174,6 +182,8 @@ Shortcut map (Windows), settled in slice 6. Every binding is a command in the wo
 | Keys | Command |
 |---|---|
 | `Ctrl+Shift+P` | Command palette |
+| `Ctrl+O` or `Ctrl+P` | Quick open: find a note by title |
+| `Ctrl+Shift+F` | Search note titles in the sidebar |
 | `Ctrl+N` / `Ctrl+Shift+N` | New note / New folder (in the selected folder) |
 | `F2` | Rename the open note, or the selected entry |
 | `Ctrl+S` | Save now |
@@ -187,7 +197,7 @@ Shortcut map (Windows), settled in slice 6. Every binding is a command in the wo
 | `Esc` | Leave Settings, an inline field, or a menu |
 | Arrow keys | Move a focused divider |
 
-In the editor: `Tab` / `Shift+Tab` indent and outdent; `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` as usual. A key does nothing when its command cannot run (no tab open, no vault). Quick open (`Ctrl+O` or `Ctrl+P`) and the search panel (`Ctrl+Shift+F`) come with slice 7.
+In the editor: `Tab` / `Shift+Tab` indent and outdent; `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` as usual. A key does nothing when its command cannot run (no tab open, no vault).
 
 ## Implementation notes
 
