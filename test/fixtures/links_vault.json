@@ -1,0 +1,217 @@
+{
+  "about": "Expected outcomes for links_vault under ADR-011. 'links' lists every wiki link of a note in source order, exactly as written. 'heading' is the index of the target heading in the note's headings (document order, starting at 0), null when the anchor matches no heading; absent when the link has no anchor. 'create' is where Create note puts the target. 'notLinks' is text that must stay literal and must never be rewritten. Hidden entries (.hidden/) are not link targets.",
+  "notes": {
+    "Home.md": {
+      "headings": [
+        "Home",
+        "Links",
+        "Not links"
+      ],
+      "links": [
+        {
+          "raw": "[[Plan]]",
+          "outcome": "ambiguous",
+          "candidates": [
+            "Personal/Plan.md",
+            "Work/Plan.md"
+          ]
+        },
+        {
+          "raw": "[[work/plan]]",
+          "outcome": "resolved",
+          "note": "Work/Plan.md"
+        },
+        {
+          "raw": "[[Personal/Plan.md|my plan]]",
+          "outcome": "resolved",
+          "note": "Personal/Plan.md",
+          "label": "my plan"
+        },
+        {
+          "raw": "[[ideas]]",
+          "outcome": "resolved",
+          "note": "Ideas.md"
+        },
+        {
+          "raw": "[[Ideas#setup step 1]]",
+          "outcome": "resolved",
+          "note": "Ideas.md",
+          "heading": 1
+        },
+        {
+          "raw": "[[Ideas#Details#Notes]]",
+          "outcome": "resolved",
+          "note": "Ideas.md",
+          "heading": 4
+        },
+        {
+          "raw": "[[Ideas#Nowhere]]",
+          "outcome": "resolved",
+          "note": "Ideas.md",
+          "heading": null
+        },
+        {
+          "raw": "[[#Links|back to top]]",
+          "outcome": "resolved",
+          "note": "Home.md",
+          "heading": 1,
+          "label": "back to top"
+        },
+        {
+          "raw": "[[Missing note]]",
+          "outcome": "unresolved",
+          "create": "Missing note.md"
+        },
+        {
+          "raw": "[[Archive/Old]]",
+          "outcome": "unresolved",
+          "create": "Archive/Old.md"
+        },
+        {
+          "raw": "[[../Escape]]",
+          "outcome": "invalid",
+          "reason": "dot segment"
+        },
+        {
+          "raw": "[[Bad:Name]]",
+          "outcome": "invalid",
+          "reason": "not a file name"
+        },
+        {
+          "raw": "[[список дел]]",
+          "outcome": "resolved",
+          "note": "Заметки/Список дел.md"
+        },
+        {
+          "raw": "[[Secret]]",
+          "outcome": "unresolved",
+          "create": "Secret.md"
+        },
+        {
+          "raw": "[[/Work/Sub/Deep]]",
+          "outcome": "resolved",
+          "note": "Work/Sub/Deep.md"
+        },
+        {
+          "raw": "[[Ideas\\|Ideas in a table]]",
+          "outcome": "resolved",
+          "note": "Ideas.md",
+          "label": "Ideas in a table"
+        }
+      ],
+      "notLinks": [
+        "`[[Not a link]]`",
+        "\\[[Escaped]]",
+        "![[Embed.png]]",
+        "[[Inside]]",
+        "[[]]",
+        "[[|label only]]",
+        "[[Split"
+      ]
+    },
+    "Ideas.md": {
+      "headings": [
+        "Ideas",
+        "Setup: Step 1!",
+        "Notes",
+        "Details",
+        "Notes"
+      ],
+      "links": [
+        {
+          "raw": "[[Home]]",
+          "outcome": "resolved",
+          "note": "Home.md"
+        },
+        {
+          "raw": "[[Ideas]]",
+          "outcome": "resolved",
+          "note": "Ideas.md"
+        },
+        {
+          "raw": "[[Ideas#Details#Notes]]",
+          "outcome": "resolved",
+          "note": "Ideas.md",
+          "heading": 4
+        }
+      ],
+      "notLinks": [
+        "[[In a fenced block]]",
+        "[[In an indented block]]",
+        "[[In a code span]]"
+      ]
+    },
+    "Work/Plan.md": {
+      "headings": [
+        "Work plan"
+      ],
+      "links": [
+        {
+          "raw": "[[Home]]",
+          "outcome": "resolved",
+          "note": "Home.md"
+        },
+        {
+          "raw": "[[Ideas#notes]]",
+          "outcome": "resolved",
+          "note": "Ideas.md",
+          "heading": 2
+        }
+      ],
+      "notLinks": []
+    },
+    "Personal/Plan.md": {
+      "headings": [
+        "Personal plan"
+      ],
+      "links": [
+        {
+          "raw": "[[home|Start]]",
+          "outcome": "resolved",
+          "note": "Home.md",
+          "label": "Start"
+        }
+      ],
+      "notLinks": []
+    },
+    "Work/Sub/Deep.md": {
+      "headings": [
+        "Deep"
+      ],
+      "links": [
+        {
+          "raw": "[[Plan]]",
+          "outcome": "ambiguous",
+          "candidates": [
+            "Personal/Plan.md",
+            "Work/Plan.md"
+          ]
+        },
+        {
+          "raw": "[[Work/Plan]]",
+          "outcome": "resolved",
+          "note": "Work/Plan.md"
+        },
+        {
+          "raw": "[[New idea]]",
+          "outcome": "unresolved",
+          "create": "Work/Sub/New idea.md"
+        }
+      ],
+      "notLinks": []
+    },
+    "Заметки/Список дел.md": {
+      "headings": [
+        "Список дел"
+      ],
+      "links": [
+        {
+          "raw": "[[Home]]",
+          "outcome": "resolved",
+          "note": "Home.md"
+        }
+      ],
+      "notLinks": []
+    }
+  }
+}
