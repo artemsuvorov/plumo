@@ -7,6 +7,175 @@ import '../../../design/design.dart';
 import '../domain/markdown_document.dart';
 import '../domain/wiki_link.dart';
 
+/// A run of text that Reading shows in one piece: a heading, a paragraph,
+/// a table cell, or a code or literal block. [block] is the top-level
+/// block it is in; [container] is what the renderer draws it from,
+/// compared by identity.
+typedef ReadingText = ({int block, Object container, String text});
+
+/// A range of a [ReadingText]'s text to highlight, and whether it is the
+/// current match of Find in note.
+typedef FoundRange = ({int start, int end, bool current});
+
+/// The ranges to highlight in a [ReadingText.container], in order.
+typedef FoundRanges = List<FoundRange> Function(Object container);
+
+/// Every run of text of [document] as [MarkdownView] shows it, in reading
+/// order: what Find in note searches in Reading.
+List<ReadingText> readingTexts(MarkdownDocument document) {
+  final List<ReadingText> out = <ReadingText>[];
+  void add(int block, Object container, String text) =>
+      out.add((block: block, container: container, text: text));
+  void visit(int index, MarkdownBlock block) {
+    switch (block) {
+      case HeadingBlock(:final List<MarkdownInline> inlines):
+      case ParagraphBlock(:final List<MarkdownInline> inlines):
+        add(index, inlines, readingTextOf(inlines));
+      case CodeBlock(:final String text):
+      case LiteralBlock(:final String text):
+        add(index, block, text);
+      case QuoteBlock(:final List<MarkdownBlock> children):
+        for (final MarkdownBlock child in children) {
+          visit(index, child);
+        }
+      case ListBlock(:final List<ListItem> items):
+        for (final ListItem item in items) {
+          for (final MarkdownBlock child in item.children) {
+            visit(index, child);
+          }
+        }
+      case TableBlock(:final header, :final rows):
+        for (final List<List<MarkdownInline>> row
+            in <List<List<MarkdownInline>>>[header, ...rows]) {
+          for (final List<MarkdownInline> cell in row) {
+            add(index, cell, readingTextOf(cell));
+          }
+        }
+      case RuleBlock():
+        break;
+    }
+  }
+
+  for (final (int index, MarkdownBlock block) in document.blocks.indexed) {
+    visit(index, block);
+  }
+  return out;
+}
+
+/// The text Reading shows for [inlines]: the same text the renderer puts
+/// in its spans, so that offsets into it are offsets into what is drawn.
+String readingTextOf(List<MarkdownInline> inlines) {
+  final StringBuffer out = StringBuffer();
+  void visit(List<MarkdownInline> nodes) {
+    for (final MarkdownInline node in nodes) {
+      switch (node) {
+        case TextInline(:final String text):
+        case CodeInline(:final String text):
+          out.write(text);
+        case StyledInline(:final List<MarkdownInline> children):
+        case LinkInline(:final List<MarkdownInline> children):
+          visit(children);
+        case ImageInline(:final String alt):
+          out.write(_imageText(alt));
+        case WikiLinkInline(:final WikiLinkParts parts):
+          out.write(parts.text);
+        case LineBreakInline():
+          out.write('\n');
+      }
+    }
+  }
+
+  visit(inlines);
+  return out.toString();
+}
+
+String _imageText(String alt) => alt.isEmpty ? '[image]' : '[image: $alt]';
+
+/// [spans] with the [ranges] of their text highlighted: a background behind
+/// every match and, for the current one, a stronger background and an
+/// underline (not color alone). Links keep their taps and screen-reader
+/// labels.
+List<InlineSpan> _withFound(
+  List<InlineSpan> spans,
+  List<FoundRange> ranges,
+  PlumoColors colors,
+) {
+  int offset = 0;
+  int first = 0;
+  TextStyle look(bool current) => current
+      ? TextStyle(
+          backgroundColor: colors.findCurrent,
+          decoration: TextDecoration.underline,
+        )
+      : TextStyle(backgroundColor: colors.findMatch);
+
+  InlineSpan visit(InlineSpan span) {
+    if (span is! TextSpan) {
+      return span;
+    }
+    final String? text = span.text;
+    List<InlineSpan>? pieces;
+    if (text != null && text.isNotEmpty) {
+      final int start = offset;
+      final int end = start + text.length;
+      offset = end;
+      while (first < ranges.length && ranges[first].end <= start) {
+        first++;
+      }
+      TextSpan piece(int from, int to, TextStyle? style) => TextSpan(
+        text: text.substring(from - start, to - start),
+        style: style,
+        recognizer: span.recognizer,
+        mouseCursor: span.mouseCursor,
+        // The whole label once, so a link is still heard as one.
+        semanticsLabel: span.semanticsLabel == null
+            ? null
+            : (from == start ? span.semanticsLabel : ''),
+      );
+      final List<InlineSpan> out = <InlineSpan>[];
+      int at = start;
+      int k = first;
+      while (at < end) {
+        if (k >= ranges.length || ranges[k].start >= end) {
+          out.add(piece(at, end, null));
+          break;
+        }
+        final FoundRange range = ranges[k];
+        if (range.start > at) {
+          out.add(piece(at, range.start, null));
+          at = range.start;
+        }
+        final int to = math.min(range.end, end);
+        out.add(piece(at, to, look(range.current)));
+        at = to;
+        k++;
+      }
+      if (out.length > 1 || (out.single as TextSpan).style != null) {
+        pieces = out;
+      }
+    }
+    final List<InlineSpan>? children = span.children?.map(visit).toList();
+    if (pieces == null) {
+      return children == null
+          ? span
+          : TextSpan(
+              text: span.text,
+              style: span.style,
+              recognizer: span.recognizer,
+              mouseCursor: span.mouseCursor,
+              semanticsLabel: span.semanticsLabel,
+              children: children,
+            );
+    }
+    return TextSpan(
+      style: span.style,
+      children: <InlineSpan>[...pieces, ...?children],
+    );
+  }
+
+  return <InlineSpan>[for (final InlineSpan span in spans) visit(span)];
+}
+
 /// Every visual choice of the Markdown renderer, in one place.
 ///
 /// The block and inline widgets below read only this, and it is built from
@@ -127,6 +296,7 @@ class MarkdownView extends StatelessWidget {
     this.scrollController,
     this.revealBlock,
     this.revealKey,
+    this.found,
     this.style,
   });
 
@@ -142,6 +312,9 @@ class MarkdownView extends StatelessWidget {
   /// owner can scroll it into view (a heading a link leads to).
   final int? revealBlock;
   final GlobalKey? revealKey;
+
+  /// Matches of Find in note to highlight, by [ReadingText.container].
+  final FoundRanges? found;
 
   /// Defaults to [MarkdownStyle.fromTheme].
   final MarkdownStyle? style;
@@ -181,6 +354,7 @@ class MarkdownView extends StatelessWidget {
                   wiki: onOpenWikiLink,
                   state: wikiLinkState,
                 ),
+                found: found,
                 isFirst: index == 0,
                 spaceBelow: style.paragraphSpacing,
               ),
@@ -205,12 +379,14 @@ class _BlockView extends StatelessWidget {
     required this.style,
     required this.taps,
     required this.spaceBelow,
+    this.found,
     this.isFirst = false,
   });
 
   final MarkdownBlock block;
   final MarkdownStyle style;
   final _Taps taps;
+  final FoundRanges? found;
 
   /// Space after this block, chosen by its container.
   final double spaceBelow;
@@ -222,7 +398,32 @@ class _BlockView extends StatelessWidget {
         textStyle: textStyle,
         style: style,
         taps: taps,
+        found: found,
       );
+
+  /// The text of a code or literal block, with its matches highlighted.
+  Widget _plain(
+    BuildContext context,
+    String text,
+    TextStyle textStyle, {
+    bool softWrap = true,
+  }) {
+    final List<FoundRange> ranges = found?.call(block) ?? const <FoundRange>[];
+    if (ranges.isEmpty) {
+      return Text(text, style: textStyle, softWrap: softWrap);
+    }
+    return Text.rich(
+      TextSpan(
+        children: _withFound(
+          <InlineSpan>[TextSpan(text: text)],
+          ranges,
+          PlumoColors.of(context),
+        ),
+      ),
+      style: textStyle,
+      softWrap: softWrap,
+    );
+  }
 
   /// Blocks inside a quote or a list item. The last one adds no space;
   /// its container does.
@@ -234,6 +435,7 @@ class _BlockView extends StatelessWidget {
           block: child,
           style: style,
           taps: taps,
+          found: found,
           isFirst: index == 0,
           spaceBelow: index == blocks.length - 1 ? 0 : between,
         ),
@@ -257,7 +459,7 @@ class _BlockView extends StatelessWidget {
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.all(Space.m),
-          child: Text(block.text, style: style.code, softWrap: false),
+          child: _plain(context, block.text, style.code, softWrap: false),
         ),
       ),
       QuoteBlock() => Container(
@@ -336,7 +538,7 @@ class _BlockView extends StatelessWidget {
         ),
       ),
       RuleBlock() => Divider(color: style.ruleColor, height: Space.l),
-      LiteralBlock() => Text(block.text, style: style.body),
+      LiteralBlock() => _plain(context, block.text, style.body),
     };
     final bool heading = block is HeadingBlock;
     return Padding(
@@ -391,12 +593,14 @@ class _InlineText extends StatefulWidget {
     required this.textStyle,
     required this.style,
     required this.taps,
+    this.found,
   });
 
   final List<MarkdownInline> inlines;
   final TextStyle textStyle;
   final MarkdownStyle style;
   final _Taps taps;
+  final FoundRanges? found;
 
   @override
   State<_InlineText> createState() => _InlineTextState();
@@ -465,7 +669,7 @@ class _InlineTextState extends State<_InlineText> {
           ),
           // Images are not loaded (M10). Their description stands in.
           ImageInline() => TextSpan(
-            text: node.alt.isEmpty ? '[image]' : '[image: ${node.alt}]',
+            text: _imageText(node.alt),
             recognizer: recognizer,
             style: TextStyle(
               fontStyle: FontStyle.italic,
@@ -522,8 +726,15 @@ class _InlineTextState extends State<_InlineText> {
   @override
   Widget build(BuildContext context) {
     _disposeRecognizers();
+    final List<InlineSpan> spans = _spans(widget.inlines, null);
+    final List<FoundRange> ranges =
+        widget.found?.call(widget.inlines) ?? const <FoundRange>[];
     return Text.rich(
-      TextSpan(children: _spans(widget.inlines, null)),
+      TextSpan(
+        children: ranges.isEmpty
+            ? spans
+            : _withFound(spans, ranges, PlumoColors.of(context)),
+      ),
       style: widget.textStyle,
     );
   }

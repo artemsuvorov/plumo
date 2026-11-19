@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:plumo/design/design.dart';
 import 'package:plumo/features/markdown/presentation/markdown_editing_controller.dart';
+import 'package:plumo/features/markdown/presentation/markdown_view.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/notes/presentation/find_bar.dart';
 import 'package:plumo/features/notes/presentation/note_editor_page.dart';
@@ -329,6 +331,139 @@ void main() {
 
       expect(status(tester), '1 of 2');
       expect(find.byType(FindBar), findsOne);
+    });
+  });
+
+  group('in Reading', () {
+    // Reading searches the formatted text: "**cat**" is "cat", the code
+    // "`cat`" is "cat", and the wiki link [[Cat|kitty]] is "kitty".
+    const String note =
+        '# Cat\n\nA **cat**, `cat` and [cat](https://example.com).\n\n'
+        '[[Cat|kitty]] cat\n';
+
+    /// The texts drawn with the current match's background in Reading.
+    List<String> currentInReading(WidgetTester tester) {
+      final PlumoColors colors = PlumoColors.of(
+        tester.element(find.byType(MarkdownView)),
+      );
+      final List<String> out = <String>[];
+      for (final RichText r in tester.widgetList<RichText>(
+        find.descendant(
+          of: find.byType(MarkdownView),
+          matching: find.byType(RichText),
+        ),
+      )) {
+        r.text.visitChildren((InlineSpan span) {
+          if (span is TextSpan &&
+              span.style?.backgroundColor == colors.findCurrent) {
+            out.add(span.text ?? '');
+          }
+          return true;
+        });
+      }
+      return out;
+    }
+
+    testWidgets('Ctrl+F finds in what is shown and walks it round', (
+      tester,
+    ) async {
+      await openEditor(tester, note, mode: EditorMode.reading);
+
+      await ctrlF(tester);
+      expect(find.byType(FindBar), findsOne);
+      await search(tester, 'cat');
+      expect(status(tester), '1 of 5');
+      expect(currentInReading(tester), <String>['Cat']);
+
+      for (final String expected in <String>[
+        '2 of 5',
+        '3 of 5',
+        '4 of 5',
+        '5 of 5',
+        '1 of 5',
+      ]) {
+        await next(tester);
+        expect(status(tester), expected);
+      }
+      await previous(tester);
+      expect(status(tester), '5 of 5');
+      expect(currentInReading(tester), <String>['cat']);
+
+      await search(tester, 'kitty');
+      expect(status(tester), '1 of 1');
+      expect(currentInReading(tester), <String>['kitty']);
+
+      expect(disk.textOf('Idea.md'), note);
+      expect(disk.writeCount, 0);
+    });
+
+    testWidgets('an empty query and no match show nothing', (tester) async {
+      await openEditor(tester, note, mode: EditorMode.reading);
+      await ctrlF(tester);
+
+      expect(status(tester), '');
+      await next(tester);
+      expect(currentInReading(tester), isEmpty);
+
+      await search(tester, 'dog');
+      expect(status(tester), 'No matches');
+      await next(tester);
+      await previous(tester);
+      expect(currentInReading(tester), isEmpty);
+    });
+
+    testWidgets('matches ignore case and Unicode form', (tester) async {
+      await openEditor(
+        tester,
+        '**CAFE\u0301** and caf\u00E9.\n',
+        mode: EditorMode.reading,
+      );
+      await ctrlF(tester);
+
+      await search(tester, 'caf\u00E9');
+      expect(status(tester), '1 of 2');
+      expect(currentInReading(tester), <String>['CAFE\u0301']);
+    });
+
+    testWidgets('a match far down is scrolled into view', (tester) async {
+      final String long = <String>[
+        for (int i = 0; i < 150; i++) 'Filler paragraph $i.',
+        'The needle is here.',
+        for (int i = 0; i < 20; i++) 'Tail paragraph $i.',
+      ].join('\n\n');
+      await openEditor(tester, '$long\n', mode: EditorMode.reading);
+      expect(find.text('The needle is here.').hitTestable(), findsNothing);
+      await ctrlF(tester);
+
+      await search(tester, 'needle');
+
+      expect(status(tester), '1 of 1');
+      expect(find.text('The needle is here.').hitTestable(), findsOne);
+    });
+
+    testWidgets('switching modes keeps the bar and counts again', (
+      tester,
+    ) async {
+      await openEditor(tester, note);
+      await focusEditorAt(tester, 0);
+      await ctrlF(tester);
+      await search(tester, 'cat');
+      expect(status(tester), '1 of 6', reason: 'the source has [[Cat|...');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MarkdownView), findsOne);
+      expect(find.byType(FindBar), findsOne);
+      expect(status(tester), '1 of 5');
+
+      await tester.tap(find.byTooltip('Edit'));
+      await tester.pumpAndSettle();
+      expect(status(tester), '1 of 6');
+      expect(editor(tester).text, note);
+      expect(disk.writeCount, 0);
     });
   });
 }

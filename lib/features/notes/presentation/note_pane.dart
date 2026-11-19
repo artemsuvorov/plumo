@@ -187,6 +187,10 @@ class NotePaneState extends State<NotePane> {
   int _current = -1;
   String _foundIn = '';
 
+  /// The matches in Reading, in reading order, which is where they are in
+  /// the formatted text rather than in the source.
+  List<_ReadingMatch> _readingFound = const <_ReadingMatch>[];
+
   NoteDocument? _document;
 
   /// This pane's hold on the note, released when the pane goes away.
@@ -292,19 +296,20 @@ class NotePaneState extends State<NotePane> {
     if (mode == _mode) {
       return;
     }
-    if (!mode.isEditing && _finding) {
-      closeFind();
-    }
     setState(() {
       if (mode.isEditing) {
         _editingMode = mode;
         _controller.styling = _stylingOf(mode);
       } else {
         _readingStartFraction = _scrollFraction(_editorScroll);
-        _pageFocus.requestFocus();
+        (_finding ? _findFocus : _pageFocus).requestFocus();
       }
       _mode = mode;
     });
+    if (_finding) {
+      // Matches are counted in what the mode shows, so they start over.
+      _refind();
+    }
     _publish();
   }
 
@@ -377,14 +382,13 @@ class NotePaneState extends State<NotePane> {
   // --- Find in note -----------------------------------------------------------
 
   /// Opens the find bar (Ctrl+F), with the selected text as the query when
-  /// a short piece of one line is selected. Find works in the editing
-  /// modes.
+  /// a short piece of one line is selected in the editor.
   void openFind() {
-    if (_document == null || !_mode.isEditing) {
+    if (_document == null) {
       return;
     }
     final TextSelection selection = _controller.selection;
-    if (selection.isValid && !selection.isCollapsed) {
+    if (_mode.isEditing && selection.isValid && !selection.isCollapsed) {
       final String selected = selection.textInside(_controller.text);
       if (selected.length <= 100 && !selected.contains('\n')) {
         _findQuery.text = selected;
@@ -408,6 +412,7 @@ class NotePaneState extends State<NotePane> {
     setState(() {
       _finding = false;
       _found = const <TextMatch>[];
+      _readingFound = const <_ReadingMatch>[];
       _current = -1;
     });
     _controller.clearFound();
@@ -420,6 +425,10 @@ class NotePaneState extends State<NotePane> {
   /// the first one at or after the caret, and is scrolled into view; the
   /// selection does not move until the user goes to a match.
   void _refind() {
+    if (!_mode.isEditing) {
+      _refindReading(keepCurrent: false);
+      return;
+    }
     final String text = _controller.text;
     final List<TextMatch> found = findInText(text, _findQuery.text);
     final int caret = _controller.selection.isValid
@@ -443,10 +452,49 @@ class NotePaneState extends State<NotePane> {
     }
   }
 
+  /// Finds the query in the formatted note that Reading shows. The current
+  /// match is the first one, or, when the note was formatted again, the
+  /// one at the same place in the order; its block is scrolled into view.
+  void _refindReading({required bool keepCurrent}) {
+    final MarkdownDocument? document = _reading.currentState?.document;
+    final String query = _findQuery.text;
+    final List<_ReadingMatch> found = <_ReadingMatch>[
+      if (document != null)
+        for (final ReadingText run in readingTexts(document))
+          for (final TextMatch m in findInText(run.text, query))
+            (
+              block: run.block,
+              container: run.container,
+              start: m.start,
+              end: m.end,
+            ),
+    ];
+    final int current = found.isEmpty
+        ? -1
+        : keepCurrent
+        ? _current.clamp(0, found.length - 1)
+        : 0;
+    setState(() {
+      _readingFound = found;
+      _current = current;
+    });
+    if (current >= 0 && !keepCurrent) {
+      _reading.currentState?.revealBlock(found[current].block);
+    }
+  }
+
+  /// The ranges to highlight in one run of Reading's text.
+  List<FoundRange> _foundRangesIn(Object container) => <FoundRange>[
+    for (final (int i, _ReadingMatch m) in _readingFound.indexed)
+      if (identical(m.container, container))
+        (start: m.start, end: m.end, current: i == _current),
+  ];
+
   /// After an edit while the bar is open: the matches of the new text,
   /// keeping the current position as near as possible.
   void _textMayHaveChanged() {
-    if (!_finding || _controller.text == _foundIn) {
+    // Reading counts again once the new text is formatted (onParsed).
+    if (!_finding || !_mode.isEditing || _controller.text == _foundIn) {
       return;
     }
     final List<TextMatch> found = findInText(_controller.text, _findQuery.text);
@@ -463,6 +511,15 @@ class NotePaneState extends State<NotePane> {
   /// While the current match is not yet selected, "next" selects it: it is
   /// the first one at or after the caret.
   void _step(int by) {
+    if (!_mode.isEditing) {
+      if (_readingFound.isEmpty) {
+        return;
+      }
+      final int next = (_current + by) % _readingFound.length;
+      setState(() => _current = next);
+      _reading.currentState?.revealBlock(_readingFound[next].block);
+      return;
+    }
     if (_found.isEmpty) {
       return;
     }
@@ -493,10 +550,11 @@ class NotePaneState extends State<NotePane> {
     if (_findQuery.text.isEmpty) {
       return '';
     }
-    if (_found.isEmpty) {
+    final int count = _mode.isEditing ? _found.length : _readingFound.length;
+    if (count == 0) {
       return 'No matches';
     }
-    return '${_current + 1} of ${_found.length}';
+    return '${_current + 1} of $count';
   }
 
   /// Scrolls the editor so that [offset] is in view, a third from the top
@@ -941,6 +999,9 @@ class NotePaneState extends State<NotePane> {
       },
       child: Focus(
         focusNode: _pageFocus,
+        // So that the keys above work in a note that opens in Reading; the
+        // editor takes the keyboard itself in a new, empty note.
+        autofocus: !_mode.isEditing,
         child: Material(
           color: PlumoColors.of(context).canvas,
           child: Column(
@@ -1012,7 +1073,9 @@ class NotePaneState extends State<NotePane> {
                           query: _findQuery,
                           focusNode: _findFocus,
                           status: _findStatus,
-                          canMove: _found.isNotEmpty,
+                          canMove: _mode.isEditing
+                              ? _found.isNotEmpty
+                              : _readingFound.isNotEmpty,
                           onChanged: (_) => _refind(),
                           onNext: () => _step(1),
                           onPrevious: () => _step(-1),
@@ -1039,6 +1102,14 @@ class NotePaneState extends State<NotePane> {
                                 onOpenLink: (String destination) =>
                                     unawaited(followLink(context, destination)),
                                 onOpenWikiLink: _followWikiLink,
+                                found: _finding && !_mode.isEditing
+                                    ? _foundRangesIn
+                                    : null,
+                                onParsed: () {
+                                  if (_finding && !_mode.isEditing) {
+                                    _refindReading(keepCurrent: true);
+                                  }
+                                },
                               ),
                           ],
                         ),
@@ -1136,10 +1207,18 @@ class _ReadingPane extends StatefulWidget {
     required this.startFraction,
     required this.onOpenLink,
     required this.onOpenWikiLink,
+    this.found,
+    this.onParsed,
   });
 
   final String text;
   final MarkdownParser parser;
+
+  /// Matches of Find in note to highlight.
+  final FoundRanges? found;
+
+  /// Called after the text was formatted again.
+  final VoidCallback? onParsed;
 
   /// For the look of wiki links: where each one leads from [from].
   final NoteService notes;
@@ -1218,6 +1297,18 @@ class _ReadingPaneState extends State<_ReadingPane> {
     if (block == null) {
       return;
     }
+    revealBlock(block);
+  }
+
+  /// The note as formatted, once it is.
+  MarkdownDocument? get document => _document;
+
+  /// Scrolls top-level [block] to the top, as [revealHeading] does.
+  void revealBlock(int block) {
+    final MarkdownDocument? document = _document;
+    if (document == null) {
+      return;
+    }
     setState(() => _revealBlock = block);
     void attempt(int tries) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1278,6 +1369,9 @@ class _ReadingPaneState extends State<_ReadingPane> {
       _document = document ?? _document;
       _failed = document == null;
     });
+    if (document != null) {
+      widget.onParsed?.call();
+    }
     final int? pending = _pendingHeading;
     if (document != null && pending != null) {
       _pendingHeading = null;
@@ -1321,9 +1415,13 @@ class _ReadingPaneState extends State<_ReadingPane> {
       wikiLinkState: _stateOf,
       revealBlock: _revealBlock,
       revealKey: _revealKey,
+      found: widget.found,
     );
   }
 }
+
+/// A match of Find in note in Reading: where in which run of text.
+typedef _ReadingMatch = ({int block, Object container, int start, int end});
 
 /// Save state as an icon plus words, so it does not depend on color.
 class _SaveIndicator extends StatelessWidget {
