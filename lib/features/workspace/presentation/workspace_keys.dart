@@ -52,6 +52,11 @@ abstract final class WorkspaceKeys {
     LogicalKeyboardKey.keyB,
     control: true,
   );
+  static const SingleActivator toggleBacklinks = SingleActivator(
+    LogicalKeyboardKey.keyB,
+    control: true,
+    shift: true,
+  );
   static const SingleActivator settings = SingleActivator(
     LogicalKeyboardKey.comma,
     control: true,

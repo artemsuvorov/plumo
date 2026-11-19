@@ -264,6 +264,8 @@ class WorkspaceLayout extends ChangeNotifier {
     EditorMode? Function(int tabId)? modeOf,
     double? sidebarWidth,
     bool sidebarVisible = true,
+    double? panelWidth,
+    bool panelVisible = false,
   }) {
     LayoutSpec describe(LayoutNode node) => switch (node) {
       GroupNode(:final WorkspaceTabs tabs) => GroupSpec(
@@ -290,6 +292,8 @@ class WorkspaceLayout extends ChangeNotifier {
       activeGroup: all.indexWhere((GroupNode g) => g.id == _activeGroupId),
       sidebarWidth: sidebarWidth,
       sidebarVisible: sidebarVisible,
+      panelWidth: panelWidth,
+      panelVisible: panelVisible,
     );
   }
 

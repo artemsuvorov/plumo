@@ -9,6 +9,8 @@ import '../../../app/settings_page.dart';
 import '../../../design/design.dart';
 import '../../commands/presentation/command.dart';
 import '../../index/application/vault_index.dart';
+import '../../index/domain/backlink.dart';
+import '../../links/presentation/backlinks_view.dart';
 import '../../commands/presentation/command_palette.dart';
 import '../../search/domain/title_search.dart';
 import '../../search/presentation/title_search_panel.dart';
@@ -40,6 +42,9 @@ const Duration _saveDelay = Duration(milliseconds: 500);
 const double _minSidebar = 220;
 const double _maxSidebar = 360;
 const double _defaultSidebar = 260;
+const double _minPanel = 220;
+const double _maxPanel = 480;
+const double _defaultPanel = 300;
 
 /// The Windows workspace: one persistent screen with the vault switcher
 /// and folder tree in a sidebar and the open notes as tabs in the main
@@ -122,6 +127,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   bool _creatingVault = false;
   bool _sidebarVisible = true;
   double _sidebarWidth = _defaultSidebar;
+
+  /// The right-hand panel with the active note's backlinks.
+  bool _panelVisible = false;
+  double _panelWidth = _defaultPanel;
   bool _startPending = true;
   bool _narrow = false;
 
@@ -192,6 +201,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       },
       sidebarWidth: _sidebarWidth,
       sidebarVisible: _sidebarVisible,
+      panelWidth: _panelWidth,
+      panelVisible: _panelVisible,
     );
     try {
       await _store.save(vault.vault.id, snapshot);
@@ -238,6 +249,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         _maxSidebar,
       );
       _sidebarVisible = saved.sidebarVisible;
+      _panelWidth = (saved.panelWidth ?? _defaultPanel).clamp(
+        _minPanel,
+        _maxPanel,
+      );
+      _panelVisible = saved.panelVisible;
     });
     _restoring = false;
     final VaultPath? active = _layout.activeTab?.path;
@@ -761,6 +777,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _scheduleSave();
   }
 
+  /// Shows or hides the backlinks panel (Ctrl+Shift+B).
+  void _togglePanel() {
+    setState(() => _panelVisible = !_panelVisible);
+    _scheduleSave();
+  }
+
   void _closeSettings() {
     if (_showSettings) {
       setState(() => _showSettings = false);
@@ -932,6 +954,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         icon: PlumoIcons.sidebar,
         shortcuts: const <SingleActivator>[WorkspaceKeys.toggleSidebar],
         run: _toggleSidebar,
+      ),
+      Command(
+        id: 'backlinks.toggle',
+        label: 'Show or hide backlinks',
+        icon: PlumoIcons.backlinks,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.toggleBacklinks],
+        enabled: !_narrow,
+        run: _togglePanel,
       ),
       Command(
         id: 'settings.open',
@@ -1113,6 +1143,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     if (_sidebarVisible) ...<Widget>[
                       SizedBox(width: _sidebarWidth, child: _sidebar()),
                       _ResizeHandle(
+                        label: 'Resize sidebar',
                         onResize: (double delta) => setState(
                           () => _sidebarWidth = (_sidebarWidth + delta).clamp(
                             _minSidebar,
@@ -1122,6 +1153,23 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                       ),
                     ],
                     Expanded(child: main),
+                    if (_panelVisible) ...<Widget>[
+                      _ResizeHandle(
+                        label: 'Resize backlinks',
+                        // The handle is on the panel's left: dragging left
+                        // widens it.
+                        onResize: (double delta) {
+                          setState(
+                            () => _panelWidth = (_panelWidth - delta).clamp(
+                              _minPanel,
+                              _maxPanel,
+                            ),
+                          );
+                          _scheduleSave();
+                        },
+                      ),
+                      SizedBox(width: _panelWidth, child: _backlinksPanel()),
+                    ],
                   ],
                 ),
               ),
@@ -1140,6 +1188,67 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           onPressed: _toggleSidebar,
         )
       : null;
+
+  /// Opens the backlinks panel; shown at the end of the active group's tab
+  /// strip while the panel is hidden.
+  Widget? _backlinksButton() => _narrow || _panelVisible
+      ? null
+      : IconButton(
+          tooltip: 'Show backlinks',
+          icon: const Icon(PlumoIcons.backlinks),
+          onPressed: _togglePanel,
+        );
+
+  /// The active note's backlinks, from the vault's index.
+  Widget _backlinksPanel() {
+    final PlumoColors colors = PlumoColors.of(context);
+    final VaultPath? note = _openNote;
+    final NoteService? notes = _notes;
+    return ColoredBox(
+      color: colors.chrome,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          BarStrip(
+            child: Row(
+              children: <Widget>[
+                const Expanded(
+                  child: Text(
+                    'Backlinks',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Hide backlinks',
+                  icon: const Icon(PlumoIcons.close),
+                  onPressed: _togglePanel,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: note == null || notes == null
+                ? Padding(
+                    padding: const EdgeInsets.all(Space.l),
+                    child: Text(
+                      'Open a note to see the notes that link to it.',
+                      style: TextStyle(color: colors.textMuted),
+                    ),
+                  )
+                : BacklinksView(
+                    index: switch (notes.catalog) {
+                      final VaultIndex index => index,
+                      _ => null,
+                    },
+                    note: note,
+                    onOpen: (Backlink link) =>
+                        unawaited(_showNote(link.source)),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _sidebar() {
     final PlumoColors colors = PlumoColors.of(context);
@@ -1316,6 +1425,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               renamingTab: _renamingTab,
               // Show sidebar sits at the top left, in the first group only.
               leading: firstGroup ? _sidebarButton() : null,
+              trailing: groupActive ? _backlinksButton() : null,
               onActivate: (NoteTab tab) {
                 _layout.activateTab(tab.id);
                 unawaited(_tree?.select(tab.path));
@@ -1649,8 +1759,10 @@ class _VaultSwitcher extends StatelessWidget {
 /// The edge between the sidebar and the main area. Drag it, or focus it
 /// and use the arrow keys, to resize the sidebar.
 class _ResizeHandle extends StatefulWidget {
-  const _ResizeHandle({required this.onResize});
+  const _ResizeHandle({required this.label, required this.onResize});
 
+  /// What screen readers call the handle.
+  final String label;
   final ValueChanged<double> onResize;
 
   @override
@@ -1664,7 +1776,7 @@ class _ResizeHandleState extends State<_ResizeHandle> {
   Widget build(BuildContext context) {
     final PlumoColors colors = PlumoColors.of(context);
     return Semantics(
-      label: 'Resize sidebar',
+      label: widget.label,
       slider: true,
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.resizeColumn,

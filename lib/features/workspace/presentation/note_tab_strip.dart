@@ -29,6 +29,7 @@ class NoteTabStrip extends StatelessWidget {
     required this.menuOf,
     required this.onSetMode,
     this.leading,
+    this.trailing,
     this.groupActive = true,
   });
 
@@ -51,6 +52,9 @@ class NoteTabStrip extends StatelessWidget {
 
   /// Shown before the tabs, such as Show sidebar.
   final Widget? leading;
+
+  /// Shown after the mode controls, such as Show backlinks.
+  final Widget? trailing;
 
   /// Whether this strip's group is the active one. With splits, only the
   /// active group's tab shows full text color; the others stay muted.
@@ -121,6 +125,7 @@ class NoteTabStrip extends StatelessWidget {
                 builder: (BuildContext context, PaneStatus status, _) =>
                     _ModeControls(mode: status.mode, onSetMode: onSetMode),
               ),
+            if (trailing case final Widget trailing) trailing,
           ],
         ),
       ),

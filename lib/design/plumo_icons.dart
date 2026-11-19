@@ -15,6 +15,9 @@ abstract final class PlumoIcons {
   static const IconData copy = Icons.content_copy_outlined;
   static const IconData cut = Icons.content_cut;
   static const IconData bold = Icons.format_bold;
+
+  /// Links that come in: backlinks.
+  static const IconData backlinks = Icons.call_received;
   static const IconData bulletList = Icons.format_list_bulleted;
   static const IconData heading = Icons.title;
   static const IconData italic = Icons.format_italic;

@@ -113,6 +113,11 @@ class JsonWorkspaceLayoutStore implements WorkspaceLayoutStore {
             'width': ?snapshot.sidebarWidth,
             'visible': snapshot.sidebarVisible,
           },
+          // Added in M4; files without it open with the panel hidden.
+          'panel': <String, Object?>{
+            'width': ?snapshot.panelWidth,
+            'visible': snapshot.panelVisible,
+          },
           'activeGroup': snapshot.activeGroup,
           'root': _encode(snapshot.root),
         });
@@ -155,11 +160,15 @@ class JsonWorkspaceLayoutStore implements WorkspaceLayoutStore {
   static WorkspaceSnapshot _decode(Map<String, Object?> json) {
     final Map<String, Object?> sidebar =
         (json['sidebar'] as Map<String, Object?>?) ?? const <String, Object?>{};
+    final Map<String, Object?> panel =
+        (json['panel'] as Map<String, Object?>?) ?? const <String, Object?>{};
     return WorkspaceSnapshot(
       root: _decodeSpec(json['root']! as Map<String, Object?>),
       activeGroup: (json['activeGroup'] as int?) ?? 0,
       sidebarWidth: (sidebar['width'] as num?)?.toDouble(),
       sidebarVisible: (sidebar['visible'] as bool?) ?? true,
+      panelWidth: (panel['width'] as num?)?.toDouble(),
+      panelVisible: (panel['visible'] as bool?) ?? false,
     );
   }
 

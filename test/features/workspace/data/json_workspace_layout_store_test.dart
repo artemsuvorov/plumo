@@ -57,6 +57,8 @@ void main() {
     activeGroup: 2,
     sidebarWidth: 300,
     sidebarVisible: false,
+    panelWidth: 340,
+    panelVisible: true,
   );
 
   test('nothing saved gives no snapshot and no problem', () async {
@@ -90,8 +92,26 @@ void main() {
     expect(back.activeGroup, 2);
     expect(back.sidebarWidth, 300);
     expect(back.sidebarVisible, isFalse);
+    expect(back.panelWidth, 340);
+    expect(back.panelVisible, isTrue);
     expect(files(), <String>['${vault.value}.json'], reason: 'no temp files');
   });
+
+  test(
+    'a layout saved before the backlinks panel opens with it hidden',
+    () async {
+      Directory(p.join(dir.path, 'workspace')).createSync(recursive: true);
+      fileOf(vault).writeAsStringSync(
+        '{"version": 1, "sidebar": {"visible": true}, "activeGroup": 0, '
+        '"root": {"type": "group", "tabs": [], "active": 0}}',
+      );
+
+      final WorkspaceSnapshot back = (await store.load(vault)).snapshot!;
+
+      expect(back.panelVisible, isFalse);
+      expect(back.panelWidth, isNull);
+    },
+  );
 
   test('each vault has its own layout', () async {
     await store.save(vault, sample());

@@ -56,6 +56,8 @@ final class WorkspaceSnapshot {
     this.activeGroup = 0,
     this.sidebarWidth,
     this.sidebarVisible = true,
+    this.panelWidth,
+    this.panelVisible = false,
   });
 
   static const WorkspaceSnapshot empty = WorkspaceSnapshot(
@@ -70,6 +72,10 @@ final class WorkspaceSnapshot {
   /// Null for the default width.
   final double? sidebarWidth;
   final bool sidebarVisible;
+
+  /// The right-hand panel (backlinks). Null for the default width.
+  final double? panelWidth;
+  final bool panelVisible;
 
   /// Every note the snapshot opens, for checking that they still exist.
   Iterable<VaultPath> get paths sync* {
@@ -128,6 +134,8 @@ final class WorkspaceSnapshot {
       activeGroup: activeGroup,
       sidebarWidth: sidebarWidth,
       sidebarVisible: sidebarVisible,
+      panelWidth: panelWidth,
+      panelVisible: panelVisible,
     );
   }
 }
