@@ -1,5 +1,7 @@
 import '../../search/application/note_catalog.dart';
 import '../../vaults/domain/vault_change.dart';
+import '../../vaults/domain/vault_path.dart';
+import '../domain/backlink.dart';
 import 'vault_indexer.dart';
 
 /// One vault's index as the app uses it, from the UI isolate. The work
@@ -12,6 +14,11 @@ import 'vault_indexer.dart';
 abstract interface class VaultIndex implements NoteCatalog {
   /// Passes on a change the app made; returns at once.
   void notify(VaultChange change);
+
+  /// The links that lead to [note] (ADR-011, section 7), or null while the
+  /// index cannot answer (opening, rebuilding, or dirty). Never found by
+  /// scanning the files; ask again when [busyChanges] reports idle.
+  Future<List<Backlink>?> backlinks(VaultPath note);
 
   /// Whether the index is updating; [busyChanges] reports changes.
   bool get busy;
