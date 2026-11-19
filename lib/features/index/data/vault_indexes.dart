@@ -49,6 +49,15 @@ final class VaultIndexes {
     }
   }
 
+  /// Closes every open index, as when the app stops.
+  Future<void> closeAll() async {
+    final List<Future<VaultIndex>> open = _open.values.toList();
+    _open.clear();
+    for (final Future<VaultIndex> index in open) {
+      await (await index).close();
+    }
+  }
+
   /// Closes the index of [vault] and deletes its data, for a vault being
   /// removed. Throws [FileSystemException] if the data cannot be deleted.
   Future<void> forget(VaultId vault) async {

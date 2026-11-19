@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/design/design.dart';
+import 'package:plumo/features/index/data/vault_indexes.dart';
 import 'package:plumo/features/markdown/domain/link_target.dart';
 import 'package:plumo/features/markdown/presentation/markdown_editing_controller.dart';
 import 'package:plumo/features/notes/domain/entry_name.dart';
@@ -13,6 +14,7 @@ import 'package:plumo/features/notes/presentation/note_pane.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/data/json_vault_registry.dart';
 import 'package:plumo/features/vaults/data/local_vault_locations.dart';
+import 'package:plumo/features/vaults/domain/vault.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/workspace/data/json_workspace_layout_store.dart';
 import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
@@ -73,6 +75,9 @@ class AppDriver {
     Directory documents,
     Directory support,
   ) async {
+    // An open index holds its database file.
+    await _indexes?.closeAll();
+    _indexes = null;
     for (final Directory dir in <Directory>[documents, support]) {
       for (int attempt = 0; ; attempt++) {
         try {
@@ -94,6 +99,12 @@ class AppDriver {
   /// app widget with new services. A real process restart is part of the
   /// manual checklist.
   Future<void> start({ExternalLinkOpener? openExternalLink}) async {
+    // A restarted app starts its indexes again; the old ones stop, as they
+    // would with the process.
+    await _indexes?.closeAll();
+    final VaultIndexes indexes = _indexes = VaultIndexes(
+      Directory(p.join(support.path, 'indexes')),
+    );
     await tester.pumpWidget(
       PlumoApp(
         key: UniqueKey(),
@@ -107,10 +118,16 @@ class AppDriver {
         layoutStore: JsonWorkspaceLayoutStore(
           Directory(p.join(support.path, 'workspace')),
         ),
+        openCatalog: (Vault vault, String rootPath, storage) =>
+            indexes.open(vault.id, rootPath, storage),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  /// The indexes of the app [start] last started, as `main.dart` has them.
+  static VaultIndexes? _indexes;
+  VaultIndexes get indexes => _indexes!;
 
   File noteFile(String relativePath) => File(
     p.joinAll(<String>[documents.path, 'Plumo', ...relativePath.split('/')]),
