@@ -123,6 +123,34 @@ void main() {
     );
   });
 
+  test('syntax right after words in any script still parses', () {
+    // Runs of words pass through as text in one step (for speed); what
+    // follows them must still be seen: autolinks, emphasis, and links.
+    final ParagraphBlock p =
+        parseMarkdown(
+              'Ёжик www.example.com и *важно*, **жирно** ~~нет~~ '
+              'Смотри[[Note]]и https://example.com/a конец',
+            ).blocks.single
+            as ParagraphBlock;
+    final List<MarkdownInline> inlines = p.inlines;
+    expect(
+      inlines.whereType<LinkInline>().map((LinkInline l) => l.destination),
+      <String>['http://www.example.com', 'https://example.com/a'],
+    );
+    expect(
+      inlines.whereType<StyledInline>().map(
+        (StyledInline s) => '${s.style.name}:${plainTextOf(s.children)}',
+      ),
+      <String>['emphasis:важно', 'strong:жирно', 'strikethrough:нет'],
+    );
+    expect(inlines.whereType<WikiLinkInline>().single.parts.target, 'Note');
+    expect(
+      plainTextOf(inlines),
+      'Ёжик www.example.com и важно, жирно нет СмотриNoteи '
+      'https://example.com/a конец',
+    );
+  });
+
   test('link destinations are reported as written, not validated', () {
     final ParagraphBlock p =
         parseMarkdown('[x](javascript:alert(1))').blocks.single

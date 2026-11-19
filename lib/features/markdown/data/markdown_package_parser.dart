@@ -16,7 +16,17 @@ MarkdownDocument parseMarkdown(String source) {
     extensionSet: md.ExtensionSet.gitHubFlavored,
     // Keep the text as written; nothing here is rendered as HTML.
     encodeHtml: false,
-    inlineSyntaxes: <md.InlineSyntax>[_WikiLinkSyntax()],
+    inlineSyntaxes: <md.InlineSyntax>[
+      _WikiLinkSyntax(),
+      // Registering any syntax makes the package step through text one
+      // character at a time; this passes whole runs of words (ASCII or
+      // not) as text again, stopping before whitespace as its own fast
+      // path does, so autolinks and emphasis still see their characters.
+      // Safe because the wiki-link syntax starts only at [ or !.
+      md.TextSyntax(
+        r'[ \tA-Za-z0-9\u0080-\uFFFF]*[A-Za-z0-9\u0080-\uFFFF](?=\s)',
+      ),
+    ],
   );
   return MarkdownDocument(_blocks(document.parse(source)));
 }
