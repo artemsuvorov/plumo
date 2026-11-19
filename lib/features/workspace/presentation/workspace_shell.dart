@@ -13,7 +13,7 @@ import '../../index/domain/backlink.dart';
 import '../../links/presentation/backlinks_view.dart';
 import '../../commands/presentation/command_palette.dart';
 import '../../search/domain/title_search.dart';
-import '../../search/presentation/title_search_panel.dart';
+import '../../search/presentation/search_panel.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../notes/presentation/note_pane.dart';
@@ -972,8 +972,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         run: () => unawaited(_openSettings()),
       ),
       Command(
-        id: 'search.titles',
-        label: 'Search note titles',
+        id: 'search.notes',
+        label: 'Search notes',
         icon: PlumoIcons.search,
         shortcuts: const <SingleActivator>[WorkspaceKeys.search],
         enabled: vault,
@@ -1063,8 +1063,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   /// Whether the sidebar shows the search panel instead of the tree.
   bool _searching = false;
-  final GlobalKey<TitleSearchPanelState> _searchPanel =
-      GlobalKey<TitleSearchPanelState>();
+  final GlobalKey<SearchPanelState> _searchPanel =
+      GlobalKey<SearchPanelState>();
 
   /// Shows the search panel in the sidebar (the sidebar too, if hidden),
   /// with the keyboard in its field.
@@ -1291,10 +1291,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             child: tree == null
                 ? const SizedBox.shrink()
                 : _searching
-                ? TitleSearchPanel(
+                ? SearchPanel(
                     key: _searchPanel,
-                    loadNotes: tree.notes.catalog.notes,
-                    changes: tree,
+                    index: switch (tree.notes.catalog) {
+                      final VaultIndex index => index,
+                      _ => null,
+                    },
                     onOpen: (VaultPath path) => unawaited(_showNote(path)),
                     onClose: _closeSearch,
                   )
@@ -1610,7 +1612,7 @@ class _FilesBar extends StatelessWidget {
             children: <Widget>[
               IconButton(
                 tooltip:
-                    'Search note titles '
+                    'Search notes '
                     '(${shortcutLabel(WorkspaceKeys.search)})',
                 onPressed: onSearch,
                 icon: const Icon(PlumoIcons.search),

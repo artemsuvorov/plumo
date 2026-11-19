@@ -146,6 +146,7 @@ Outline icons, 16 px on desktop and 20–24 px on touch, colored `textMuted` and
   - **Quick open** (`Ctrl+O` or `Ctrl+P`): the palette's card over all notes, folder at the end of each row; Enter opens the note in the active group.
   - **Android:** a search button in the vault screen's top bar opens a full-screen search over the whole vault; back returns to the results with the query kept.
   - The note list is walked from the files when the panel or screen opens and whenever the tree changes; nothing is stored. M4 replaces this with an index and full-text search.
+- **Full-text search as built (M4 slice 5):** the search panel and the Android search screen ask the vault's index for notes whose title or text contains every word typed (as a word or its start), ignoring case and Unicode form. Notes with every word in the title come first, shown in semibold; the others follow. Each row shows the title and folder and, under them, a few words of the text around the match with the matched words in bold. The live line says how many notes match, or that the index is updating (the search runs again when it is ready), or that search is unavailable without an index. Nothing scans the files. Keyboard and back behave as in slice 7. Quick open still matches titles over the note list.
 
 Rules that protect M2 behavior:
 - One `NoteDocument` per note path. Two tabs or panes on the same note share it, so edits appear in both and there is one autosave.
@@ -174,7 +175,7 @@ Android keeps single-column navigation. It gets the same tokens and components a
 | Context menu | Right-click on notes, folders, tabs, and the editor | Long-press, bottom sheet |
 | Menu look | One `ContextMenu` component: interface text (`ui.body`), an icon per action, dividers between groups (create, change, delete), compact rows (row height), Delete in the danger color with its word and icon. Menus from the vault switcher share the row look through the menu theme. | The same component at touch density |
 | Drag-and-drop | Note to folder; tab reorder; tab to split | Not in M3.5 |
-| Search panel | In the sidebar, `Ctrl+Shift+F`; titles only until M4 | Full-screen search from the top bar |
+| Search panel | In the sidebar, `Ctrl+Shift+F`; titles and text (M4) | Full-screen search from the top bar |
 | Quick open | `Ctrl+O` or `Ctrl+P`, floating | The search screen |
 | Shortcuts | Documented map, shown in menus | Hardware keyboard gets the same map where it applies |
 
@@ -184,7 +185,7 @@ Shortcut map (Windows), settled in slice 6. Every binding is a command in the wo
 |---|---|
 | `Ctrl+Shift+P` | Command palette |
 | `Ctrl+O` or `Ctrl+P` | Quick open: find a note by title |
-| `Ctrl+Shift+F` | Search note titles in the sidebar |
+| `Ctrl+Shift+F` | Search notes in the sidebar |
 | `Ctrl+N` / `Ctrl+Shift+N` | New note / New folder (in the selected folder) |
 | `F2` | Rename the open note, or the selected entry |
 | `Ctrl+S` | Save now |

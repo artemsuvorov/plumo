@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/design.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/presentation/note_editor_page.dart';
-import '../../search/presentation/title_search_page.dart';
+import '../../index/application/vault_index.dart';
+import '../../search/presentation/search_page.dart';
 import '../domain/vault_path.dart';
 import '../../notes/domain/entry_name.dart';
 import '../domain/vault_storage.dart';
@@ -84,8 +85,11 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
   Future<void> _search() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => TitleSearchPage(
-          loadNotes: widget.notes.catalog.notes,
+        builder: (BuildContext context) => SearchPage(
+          index: switch (widget.notes.catalog) {
+            final VaultIndex index => index,
+            _ => null,
+          },
           onOpen: _openNote,
         ),
       ),
@@ -205,7 +209,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
             title: _title(),
             actions: <Widget>[
               IconButton(
-                tooltip: 'Search note titles',
+                tooltip: 'Search notes',
                 onPressed: _search,
                 icon: const Icon(PlumoIcons.search),
               ),

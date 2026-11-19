@@ -13,11 +13,13 @@ import 'package:plumo/features/vaults/domain/vault_storage.dart';
 import 'package:plumo/features/workspace/presentation/folder_tree_view.dart';
 import 'package:plumo/features/workspace/domain/workspace_layout_store.dart';
 import 'package:plumo/features/workspace/domain/workspace_snapshot.dart';
-import 'package:plumo/features/search/presentation/title_search_panel.dart';
+import 'package:plumo/features/search/presentation/note_search.dart';
+import 'package:plumo/features/search/presentation/search_panel.dart';
 import 'package:plumo/features/workspace/presentation/note_tab_strip.dart';
 import 'package:plumo/features/vaults/domain/vault_locations.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
 
+import '../../../support/test_index.dart';
 import '../../../support/vault_fakes.dart';
 
 void main() {
@@ -59,6 +61,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1280, 800),
     WorkspaceLayoutStore? layoutStore,
+    TestIndexes? index,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -70,6 +73,7 @@ void main() {
         vaultService: fakes().service,
         layout: AppLayout.workspace,
         layoutStore: layoutStore,
+        openCatalog: index?.open,
       ),
     );
     await tester.pumpAndSettle();
@@ -1345,12 +1349,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Finder searchField() =>
-        find.widgetWithText(TextField, 'Search note titles');
+    Finder searchField() => find.widgetWithText(TextField, 'Search notes');
 
     Finder results() => find.descendant(
-      of: find.byType(TitleSearchPanel),
-      matching: find.byType(MatchedText),
+      of: find.byType(SearchPanel),
+      matching: find.byType(SearchResultRow),
     );
 
     Future<FakeVaultStorage> threeNotes(WidgetTester tester) async {
@@ -1364,15 +1367,16 @@ void main() {
     }
 
     testWidgets('Ctrl+Shift+F shows the panel with the keyboard in it; '
-        'titles in every folder match', (tester) async {
+        'titles and text in every folder match', (tester) async {
       await threeNotes(tester);
-      await pumpWorkspace(tester);
+      final TestIndexes index = TestIndexes();
+      await pumpWorkspace(tester, index: index);
 
       await searchKeys(tester);
 
       expect(searchField(), findsOne);
       expect(find.byType(FolderTreeView), findsNothing);
-      expect(find.text('Type to search note titles'), findsOne);
+      expect(find.text('Type to search notes'), findsOne);
       await tester.enterText(searchField(), 'plan');
       await tester.pumpAndSettle();
 
@@ -1381,38 +1385,65 @@ void main() {
       // The folder is shown beside the title.
       expect(
         find.descendant(
-          of: find.byType(TitleSearchPanel),
+          of: find.byType(SearchPanel),
           matching: find.text('Projects'),
         ),
         findsNWidgets(2),
       );
+
+      // Text matches too, after the title matches.
+      await tester.enterText(searchField(), 'inbox');
+      await tester.pumpAndSettle();
+      expect(results(), findsOne);
+      await tester.enterText(searchField(), 'the');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SearchResultRow>(results()).hit.note.toString(),
+        'Projects/Plan.md',
+      );
+      await index.closeAll();
     }, variant: desktop);
 
     testWidgets('Down and Enter open the highlighted note; the panel '
         'stays', (tester) async {
       await threeNotes(tester);
-      await pumpWorkspace(tester);
+      final TestIndexes index = TestIndexes();
+      await pumpWorkspace(tester, index: index);
       await searchKeys(tester);
       await tester.enterText(searchField(), 'plan');
       await tester.pumpAndSettle();
+      final String second = tester
+          .widgetList<SearchResultRow>(results())
+          .elementAt(1)
+          .hit
+          .note
+          .toString();
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      expect(find.text('notes'), findsOne, reason: 'Planning notes opened');
+      final String opened = second == 'Projects/Plan.md' ? 'the plan' : 'notes';
+      expect(
+        find.descendant(of: find.byType(NotePane), matching: find.text(opened)),
+        findsOne,
+        reason: '$second opened',
+      );
       expect(searchField(), findsOne);
+      await index.closeAll();
     }, variant: desktop);
 
     testWidgets('Escape clears the field, then closes the panel', (
       tester,
     ) async {
       await threeNotes(tester);
-      await pumpWorkspace(tester);
+      final TestIndexes index = TestIndexes();
+      await pumpWorkspace(tester, index: index);
       await searchKeys(tester);
       await tester.enterText(searchField(), 'inbox');
       await tester.pumpAndSettle();
+      expect(results(), findsOne);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
@@ -1423,12 +1454,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(searchField(), findsNothing);
       expect(find.byType(FolderTreeView), findsOne);
+      await index.closeAll();
     }, variant: desktop);
 
     testWidgets('a note created while searching is found', (tester) async {
       await threeNotes(tester);
-      await pumpWorkspace(tester);
-      await tester.tap(find.byTooltip(RegExp('^Search note titles')));
+      final TestIndexes index = TestIndexes();
+      await pumpWorkspace(tester, index: index);
+      await tester.tap(find.byTooltip(RegExp('^Search notes')));
       await tester.pumpAndSettle();
       await tester.enterText(searchField(), 'untitled');
       await tester.pumpAndSettle();
@@ -1440,6 +1473,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(results(), findsOne);
+      await index.closeAll();
+    }, variant: desktop);
+
+    testWidgets('without an index, search lists nothing and says why', (
+      tester,
+    ) async {
+      await threeNotes(tester);
+      await pumpWorkspace(tester);
+      await searchKeys(tester);
+      await tester.enterText(searchField(), 'plan');
+      await tester.pumpAndSettle();
+
+      expect(results(), findsNothing);
+      expect(find.textContaining('could not be started'), findsOne);
     }, variant: desktop);
   });
 

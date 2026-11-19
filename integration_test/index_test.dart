@@ -56,8 +56,8 @@ void main() {
         .writeAsStringSync('from elsewhere');
     await app.start();
 
-    await app.tapWhenShown(find.byTooltip(RegExp('^Search note titles')));
-    final Finder field = find.widgetWithText(TextField, 'Search note titles');
+    await app.tapWhenShown(find.byTooltip(RegExp('^Search notes')));
+    final Finder field = find.widgetWithText(TextField, 'Search notes');
     await app.pumpUntilFound(field);
     await tester.enterText(field, 'outs');
     await app.pumpUntilFound(find.text('1 note'));

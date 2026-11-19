@@ -12,6 +12,7 @@ import 'package:plumo/features/vaults/presentation/vault_browser_page.dart';
 
 import '../../../support/vault_fakes.dart';
 import '../../../support/plumo_test_theme.dart';
+import '../../../support/test_index.dart';
 
 void main() {
   late FakeVaultStorage storage;
@@ -19,13 +20,18 @@ void main() {
 
   setUp(() => storage = FakeVaultStorage());
 
-  Future<void> pumpBrowser(WidgetTester tester) async {
+  Future<void> pumpBrowser(WidgetTester tester, {TestIndexes? index}) async {
+    final SerializedVaultStorage vault = SerializedVaultStorage(storage);
+    notes = NoteService(
+      vault,
+      catalog: index == null ? null : await index.openFor(vault),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: plumoTestTheme,
         home: VaultBrowserPage(
           title: 'Personal',
-          notes: notes = NoteService(SerializedVaultStorage(storage)),
+          notes: notes,
           directory: VaultPath.root,
         ),
       ),
@@ -316,31 +322,55 @@ void main() {
     });
   });
 
-  testWidgets('search finds notes by title in the whole vault and opens '
-      'them; back keeps the query', (tester) async {
+  testWidgets('search finds notes by title and text in the whole vault and '
+      'opens them; back keeps the query', (tester) async {
     storage
-      ..addFile('Inbox.md', 'inbox')
+      ..addFile('Inbox.md', 'inbox about a plane')
       ..addFolder('Projects')
       ..addFile('Projects/Plan.md', 'the plan');
-    await pumpBrowser(tester);
+    final TestIndexes index = TestIndexes();
+    await pumpBrowser(tester, index: index);
 
-    await tester.tap(find.byTooltip('Search note titles'));
+    await tester.tap(find.byTooltip('Search notes'));
     await tester.pumpAndSettle();
-    final Finder field = find.widgetWithText(TextField, 'Search note titles');
+    final Finder field = find.widgetWithText(TextField, 'Search notes');
     expect(field, findsOne);
     await tester.enterText(field, 'pla');
     await tester.pumpAndSettle();
 
-    expect(find.text('1 note'), findsOne);
+    expect(find.text('2 notes'), findsOne);
+    // The title match comes first, with its folder; then the text match.
+    final List<String> titles = <String>[
+      for (final ListTile tile in tester.widgetList<ListTile>(
+        find.byType(ListTile),
+      ))
+        (tile.title! as Text).data!,
+    ];
+    expect(titles, <String>['Plan', 'Inbox']);
     expect(find.text('Projects'), findsOne, reason: 'its folder');
-    await tester.tap(find.byType(MatchedText));
+    await tester.tap(find.text('Plan'));
     await tester.pumpAndSettle();
     expect(find.byType(NoteEditorPage), findsOne);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('1 note'), findsOne);
+    expect(find.text('2 notes'), findsOne);
     expect(tester.widget<TextField>(field).controller!.text, 'pla');
+    await index.closeAll();
+  });
+
+  testWidgets('without an index, search says it is unavailable and lists '
+      'nothing', (tester) async {
+    storage.addFile('Plan.md', 'the plan');
+    await pumpBrowser(tester);
+
+    await tester.tap(find.byTooltip('Search notes'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'plan');
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('could not be started'), findsOne);
+    expect(find.byType(ListTile), findsNothing);
   });
 
   group('rename', () {
