@@ -466,4 +466,28 @@ void main() {
       expect(disk.writeCount, 0);
     });
   });
+
+  testWidgets("on a phone, Find is in the note's menu", (tester) async {
+    await openEditor(tester, 'one two one\n');
+    expect(find.byTooltip('Backlinks'), findsOne, reason: 'touch layout');
+
+    await tester.tap(find.byTooltip('View mode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find in note'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FindBar), findsOne);
+    expect(tester.widget<TextField>(findField).focusNode!.hasFocus, isTrue);
+    await search(tester, 'one');
+    expect(status(tester), '1 of 2');
+    await tester.tap(find.byTooltip('Next match (Enter)'));
+    await tester.pumpAndSettle();
+    expect(editor(tester).selection, range(0, 3));
+    await tester.tap(find.byTooltip('Previous match (Shift+Enter)'));
+    await tester.pumpAndSettle();
+    expect(editor(tester).selection, range(8, 11));
+    await tester.tap(find.byTooltip('Close find'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FindBar), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

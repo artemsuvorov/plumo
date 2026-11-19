@@ -161,10 +161,10 @@ void main() {
       await tester.tap(find.byTooltip('View mode'));
       await tester.pumpAndSettle();
       final List<bool> checked = tester
-          .widgetList<CheckedPopupMenuItem<EditorMode>>(
-            find.byType(CheckedPopupMenuItem<EditorMode>),
+          .widgetList<CheckedPopupMenuItem<VoidCallback>>(
+            find.byType(CheckedPopupMenuItem<VoidCallback>),
           )
-          .map((CheckedPopupMenuItem<EditorMode> item) => item.checked)
+          .map((CheckedPopupMenuItem<VoidCallback> item) => item.checked)
           .toList();
       expect(checked, <bool>[true, false, false]);
     });

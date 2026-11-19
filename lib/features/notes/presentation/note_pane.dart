@@ -1031,20 +1031,30 @@ class NotePaneState extends State<NotePane> {
                           _mode.isEditing ? PlumoIcons.read : PlumoIcons.edit,
                         ),
                       ),
-                      PopupMenuButton<EditorMode>(
+                      // The note's menu: how it is shown, and Find, which
+                      // has no key to open it on a phone.
+                      PopupMenuButton<VoidCallback>(
                         tooltip: 'View mode',
                         // Not the "more" icon: that one means actions on an
                         // item everywhere else.
                         icon: const Icon(PlumoIcons.viewMode),
-                        onSelected: _setMode,
+                        onSelected: (VoidCallback run) => run(),
                         itemBuilder: (BuildContext context) =>
-                            <PopupMenuEntry<EditorMode>>[
+                            <PopupMenuEntry<VoidCallback>>[
                               for (final EditorMode mode in EditorMode.values)
-                                CheckedPopupMenuItem<EditorMode>(
-                                  value: mode,
+                                CheckedPopupMenuItem<VoidCallback>(
+                                  value: () => _setMode(mode),
                                   checked: mode == _mode,
                                   child: Text(mode.label),
                                 ),
+                              const PopupMenuDivider(height: Space.s),
+                              PopupMenuItem<VoidCallback>(
+                                value: openFind,
+                                child: const ListTile(
+                                  leading: Icon(PlumoIcons.search),
+                                  title: Text('Find in note'),
+                                ),
+                              ),
                             ],
                       ),
                     ],
