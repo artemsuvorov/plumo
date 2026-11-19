@@ -8,6 +8,7 @@ import 'package:plumo/features/index/application/index_store.dart';
 import 'package:plumo/features/index/application/vault_indexer.dart';
 import 'package:plumo/features/index/data/sqlite_index_store.dart';
 import 'package:plumo/features/index/domain/indexed_note.dart';
+import 'package:plumo/features/index/domain/search_hit.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
@@ -131,7 +132,7 @@ class _FailingStore implements IndexStore {
   List<StoredLink> linksThatMayName(VaultPath note) =>
       inner.linksThatMayName(note);
   @override
-  List<VaultPath> search(String query, {int limit = 50}) =>
+  List<SearchHit> search(String query, {int limit = 100}) =>
       inner.search(query, limit: limit);
   @override
   String dump() => inner.dump();
@@ -296,7 +297,7 @@ void main() {
           afterRead: afterRead,
           change: () => app.writeText(_p('m.md'), 'middle, edited [[a]]'),
         );
-        expect(indexer.search('edited'), <VaultPath>[_p('m.md')]);
+        expect(_found(indexer, 'edited'), <VaultPath>[_p('m.md')]);
       });
 
       test('an edit of a note read before ($when)', () async {
@@ -382,7 +383,7 @@ void main() {
 
       expect(indexer.timings.recoveries, 1);
       await expectSameAsRebuild();
-      expect(indexer.search('damage'), <VaultPath>[_p('b.md')]);
+      expect(_found(indexer, 'damage'), <VaultPath>[_p('b.md')]);
     });
 
     test('a dirty index left by a crash is reconciled fully on open', () async {
@@ -467,7 +468,7 @@ void main() {
       disk.files[_p('m.md')] = Uint8List.fromList('zebras'.codeUnits);
       disk.modifiedTimes[_p('m.md')] = time;
       await indexer.reconcile(full: false);
-      expect(indexer.search('zebras'), isEmpty, reason: 'a hint missed it');
+      expect(_found(indexer, 'zebras'), isEmpty, reason: 'a hint missed it');
       await indexer.reconcile(full: true);
       await expectSameAsRebuild();
     });
@@ -498,4 +499,14 @@ void main() {
       ]),
     );
   });
+}
+
+/// The notes [index] finds for [query], in order.
+List<VaultPath>? _found(Object index, String query) {
+  final List<SearchHit>? hits = switch (index) {
+    final SqliteIndexStore store => store.search(query),
+    final VaultIndexer indexer => indexer.search(query),
+    _ => throw ArgumentError(index),
+  };
+  return hits?.map((SearchHit h) => h.note).toList();
 }

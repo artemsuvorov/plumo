@@ -18,5 +18,10 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 /// `²` and `2`, or full-width `Ａ` and `A` stay different names.
 String nameKey(String name) => unorm.nfc(name.toLowerCase());
 
+/// [text] in Unicode NFC, for derived data that compares text, such as the
+/// full-text index: composed and decomposed letters then match. Never
+/// used to change a note or a name.
+String canonicalText(String text) => unorm.nfc(text);
+
 /// Whether [a] and [b] are the same name for the app: equal [nameKey]s.
 bool sameName(String a, String b) => a == b || nameKey(a) == nameKey(b);

@@ -7,6 +7,7 @@ import '../../vaults/domain/vault_storage.dart';
 import '../../vaults/domain/visible_entries.dart';
 import '../domain/backlink.dart';
 import '../domain/indexed_note.dart';
+import '../domain/search_hit.dart';
 import 'derive_indexed_note.dart';
 import 'index_store.dart';
 
@@ -207,7 +208,9 @@ final class VaultIndexer {
     ];
   });
 
-  List<VaultPath>? search(String query) =>
+  /// Full-text search (see `SqliteIndexStore.search`), or null when the
+  /// index cannot answer now. Never answered by scanning the files.
+  List<SearchHit>? search(String query) =>
       _query((IndexStore s) => s.search(query));
 
   /// For tests: the stored index in canonical form, whatever its state.

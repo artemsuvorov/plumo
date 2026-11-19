@@ -7,6 +7,7 @@ import 'package:plumo/features/index/application/derive_indexed_note.dart';
 import 'package:plumo/features/index/application/index_store.dart';
 import 'package:plumo/features/index/data/sqlite_index_store.dart';
 import 'package:plumo/features/index/domain/indexed_note.dart';
+import 'package:plumo/features/index/domain/search_hit.dart';
 import 'package:plumo/features/links/domain/link_resolution.dart';
 import 'package:plumo/features/markdown/data/markdown_package_parser.dart';
 import 'package:plumo/features/markdown/domain/markdown_document.dart';
@@ -99,8 +100,8 @@ void main() {
 
       store = SqliteIndexStore.open(file);
       expect(store.notes(), <VaultPath>[_p('a.md'), _p('b/c.md')]);
-      expect(store.search('three'), <VaultPath>[_p('a.md')]);
-      expect(store.search('one'), isEmpty);
+      expect(_found(store, 'three'), <VaultPath>[_p('a.md')]);
+      expect(_found(store, 'one'), isEmpty);
       expect(store.complete, isTrue);
       store.close();
     });
@@ -163,10 +164,12 @@ void main() {
         ),
         _note('b.md', 'Caf\u00E9'),
       ]);
-      expect(store.search('\u0421\u041F\u0418\u0421'), <VaultPath>[_p('a.md')]);
-      expect(store.search('\u0435\u0436\u0438\u043A'), isEmpty);
-      expect(store.search('cafe'), <VaultPath>[_p('b.md')]);
-      expect(store.search('NOT "x" OR*'), isEmpty, reason: 'no FTS syntax');
+      expect(_found(store, '\u0421\u041F\u0418\u0421'), <VaultPath>[
+        _p('a.md'),
+      ]);
+      expect(_found(store, '\u0435\u0436\u0438\u043A'), isEmpty);
+      expect(_found(store, 'cafe'), <VaultPath>[_p('b.md')]);
+      expect(_found(store, 'NOT "x" OR*'), isEmpty, reason: 'no FTS syntax');
       store.close();
     });
   });
@@ -304,3 +307,7 @@ List<VaultPath> _candidatesOf(LinkResolution resolution) =>
       AmbiguousLink(:final List<VaultPath> candidates) => candidates,
       UnresolvedLink() || InvalidLink() => const <VaultPath>[],
     };
+
+/// The notes [store] finds for [query], in order.
+List<VaultPath> _found(SqliteIndexStore store, String query) =>
+    store.search(query).map((SearchHit h) => h.note).toList();

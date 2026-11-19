@@ -7,6 +7,7 @@ import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../application/index_store.dart';
 import '../domain/indexed_note.dart';
+import '../domain/search_hit.dart';
 
 /// Whether [error] means the database file itself is damaged, as opposed
 /// to a passing problem such as a full disk or a busy lock.
@@ -238,7 +239,10 @@ final class SqliteIndexStore implements IndexStore {
     final int id = _db.lastInsertRowId;
     _db.execute(
       'INSERT INTO notes_fts(rowid, title, body) VALUES (?, ?, ?)',
-      <Object>[id, note.title, note.text],
+      // In NFC, as queries are: the tokenizer splits words at combining
+      // marks, so a decomposed letter would otherwise not match (and й
+      // written as и plus a breve would read as и).
+      <Object>[id, canonicalText(note.title), canonicalText(note.text)],
     );
     for (final (int i, IndexedHeading h) in note.headings.indexed) {
       _db.execute('INSERT INTO headings VALUES (?, ?, ?, ?, ?)', <Object>[
@@ -385,30 +389,80 @@ final class SqliteIndexStore implements IndexStore {
       ),
   ];
 
-  /// Notes matching every word of [query] as a prefix, best first: title
-  /// hits weigh ten times body hits, ties by path. Deliberately basic
-  /// until M4 slice 5.
+  /// Notes that contain every word of [query] as a word or the start of
+  /// one, in the title or the text, ignoring case and Unicode form (ADR-012,
+  /// "Search semantics"). Notes whose title alone contains every word come
+  /// first; within each group, by relevance (title hits weigh ten times
+  /// text hits), then by path, so equal indexes give equal results.
   @override
-  List<VaultPath> search(String query, {int limit = 50}) {
-    final List<String> words = query
-        .split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true))
-        .where((String w) => w.isNotEmpty)
-        .toList();
+  List<SearchHit> search(String query, {int limit = 100}) {
+    final List<String> words = searchTerms(query);
     if (words.isEmpty) {
-      return const <VaultPath>[];
+      return const <SearchHit>[];
     }
-    final String match = words
+    // Every word quoted, so nothing typed is read as search syntax.
+    final String terms = words
         .map((String w) => '"${w.replaceAll('"', '""')}"*')
         .join(' ');
-    return <VaultPath>[
+    return <SearchHit>[
       for (final Row row in _db.select(
-        'SELECT n.path FROM notes_fts f JOIN notes n ON n.id = f.rowid '
+        'SELECT n.path, '
+        '  f.rowid IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?) '
+        '    AS in_title, '
+        "  snippet(notes_fts, 1, char(2), char(3), '…', 10) "
+        'FROM notes_fts f JOIN notes n ON n.id = f.rowid '
         'WHERE notes_fts MATCH ? '
-        'ORDER BY bm25(notes_fts, 10.0, 1.0), n.path LIMIT ?',
-        <Object>[match, limit],
+        'ORDER BY in_title DESC, bm25(notes_fts, 10.0, 1.0), n.path '
+        'LIMIT ?',
+        <Object>['title : ($terms)', terms, limit],
       ))
-        VaultPath.parse(row.columnAt(0) as String),
+        _hit(
+          VaultPath.parse(row.columnAt(0) as String),
+          inTitle: row.columnAt(1) == 1,
+          marked: row.columnAt(2) as String? ?? '',
+        ),
     ];
+  }
+
+  /// A hit with its snippet on one line and the marked matches as ranges.
+  static SearchHit _hit(
+    VaultPath note, {
+    required bool inTitle,
+    required String marked,
+  }) {
+    final StringBuffer text = StringBuffer();
+    final List<(int, int)> matched = <(int, int)>[];
+    int? start;
+    bool space = false;
+    for (final int unit in marked.codeUnits) {
+      if (unit == 2) {
+        // A space before a match belongs before it, not inside it.
+        if (space) {
+          text.write(' ');
+          space = false;
+        }
+        start = text.length;
+      } else if (unit == 3) {
+        if (start != null) {
+          matched.add((start, text.length));
+        }
+        start = null;
+      } else if (unit == 0x0A || unit == 0x0D || unit == 0x09 || unit == 0x20) {
+        space = text.isNotEmpty;
+      } else {
+        if (space) {
+          text.write(' ');
+          space = false;
+        }
+        text.writeCharCode(unit);
+      }
+    }
+    return SearchHit(
+      note: note,
+      inTitle: inTitle,
+      snippet: text.toString(),
+      matched: matched,
+    );
   }
 
   /// Every stored fact in a canonical order, without row ids: two indexes

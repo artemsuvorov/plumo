@@ -8,7 +8,7 @@ import '../../vaults/domain/vault_path.dart';
 /// the Markdown parser, the link locator, heading rules, and [nameKey].
 /// Bump it when any of them changes; an index of another version is
 /// rebuilt (ADR-012).
-const int indexDerivationVersion = 2;
+const int indexDerivationVersion = 3;
 
 /// Whether [path] is a note the index holds: a Markdown file that the tree
 /// shows, with no hidden (dot-named) folder or file on its way.

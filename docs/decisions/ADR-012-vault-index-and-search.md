@@ -95,10 +95,14 @@ Opening an index and checking it are different costs and are measured and report
 
 ### Search semantics (deliberately basic in M4)
 
-- The input is split into words of Unicode letters and digits. Each word becomes a quoted prefix term (`"word"*`) and all must match, so typed FTS syntax is never interpreted.
-- Matching ignores case and folds Latin accents. ё and е, й and и remain distinct. There is no stemming. Text without spaces (CJK) matches only by prefix of a whole run.
-- Ranking is `bm25` with title hits weighted ten times body hits, then the path, so incremental and rebuilt indexes return the same order.
-- Snippets come from FTS5 `snippet()` over the stored Markdown and are cleaned for display (markers dropped, line breaks collapsed).
+As built in slice 5:
+
+- The input goes through `nameKey` (Unicode NFC and lower case), then is split into words of letters, marks, and digits. Each word becomes a quoted prefix term (`"word"*`) and all must match, in the title or the text, so typed FTS syntax (quotes, `*`, `-`, `:`, `NOT`, `OR`) is never interpreted.
+- The full-text table holds titles and text in NFC (derived data; notes are never changed). SQLite's tokenizer splits words at combining marks, so without this a decomposed `é` would not match a composed one, and `й` written as `и` plus a breve would read as `и`. Composed and decomposed forms now match either way, as names do.
+- Matching ignores case and, as decided for search in the spike, folds Latin accents (`cafe` finds `café`), which names do not. ё and е, й and и remain distinct, and compatibility characters (`ﬁ`) are not folded. There is no stemming. Text without spaces (CJK) matches only by prefix of a whole run.
+- Order: notes whose title alone contains every word come first; then the rest. Within each group, `bm25` with title hits weighted ten times text hits, then the path, so equal indexes give equal results in equal order.
+- A snippet of the text around the first match comes from FTS5 `snippet()`, on one line with the matched words marked. Jumping to the match is not part of M4.
+- While the index cannot answer, search gives no results and says so; it never scans the files.
 
 ### Tests required by this decision
 
