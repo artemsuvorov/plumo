@@ -125,6 +125,12 @@ final class VaultIndexer {
   Timer? _retry;
   bool _closed = false;
 
+  /// Opened and brought up to date at least once.
+  bool _ready = false;
+
+  /// Emptied and being filled again: its answers would be partial.
+  bool _rebuilding = false;
+
   final IndexTimings timings = IndexTimings();
 
   /// Whether the index may be stale until the next reconciliation.
@@ -158,6 +164,12 @@ final class VaultIndexer {
 
   // --- Queries (not queued) ---------------------------------------------------
 
+  /// Whether answers can be trusted: the index was brought up to date and
+  /// is not being rebuilt or dirty. Otherwise queries return null and the
+  /// app walks the folders instead; a partial list would make existing
+  /// notes look missing.
+  bool get trustworthy => _ready && !_rebuilding && !_dirty.isSet;
+
   /// The indexed notes, or null when the index cannot answer now.
   List<VaultPath>? notes() => _query((IndexStore s) => s.notes());
 
@@ -167,12 +179,12 @@ final class VaultIndexer {
   List<VaultPath>? search(String query) =>
       _query((IndexStore s) => s.search(query));
 
-  /// For tests: the stored index in canonical form.
-  String? dump() => _query((IndexStore s) => s.dump());
+  /// For tests: the stored index in canonical form, whatever its state.
+  String? dump() => _store?.dump();
 
   T? _query<T>(T Function(IndexStore store) query) {
     final IndexStore? store = _store;
-    if (store == null) {
+    if (store == null || !trustworthy) {
       return null;
     }
     try {
@@ -278,13 +290,16 @@ final class VaultIndexer {
     final IndexStore store = _store!;
     if (fresh || !store.complete || store.notes().isEmpty) {
       await _rebuild();
+      _ready = true;
       return;
     }
     if (_dirty.isSet) {
       await _reconcile(full: true);
+      _ready = true;
       return;
     }
     await _reconcile(full: false);
+    _ready = true;
     // Timestamps are hints, not proof: read and hash every note too, then
     // let SQLite check itself.
     unawaited(_run(() => _reconcile(full: true)));
@@ -445,6 +460,7 @@ final class VaultIndexer {
   Future<void> _rebuild() async {
     final Stopwatch watch = Stopwatch()..start();
     final IndexStore store = _store!;
+    _rebuilding = true;
     store.clear();
     final Map<VaultPath, VaultEntry> onDisk = await _walk(VaultPath.root);
     final List<IndexedNote> batch = <IndexedNote>[];
@@ -462,6 +478,7 @@ final class VaultIndexer {
       store.putAll(batch);
     }
     store.markComplete();
+    _rebuilding = false;
     _dirty.clear();
     timings.rebuild = watch.elapsed;
     timings.notes = onDisk.length;

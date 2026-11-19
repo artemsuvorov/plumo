@@ -429,7 +429,8 @@ void main() {
       unawaited(indexer.rebuild());
       await paused;
       // Half filled and marked as rebuilding: what a crash here leaves.
-      expect(indexer.notes()!.length, lessThan(6));
+      // The app is not given the partial list meanwhile.
+      expect(indexer.notes(), isNull);
       final String crashed = '${dbFile.path}.crashed';
       sqlite3.open(dbFile.path)
         ..execute("VACUUM INTO '$crashed'")

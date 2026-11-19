@@ -1,3 +1,4 @@
+import '../../search/application/note_catalog.dart';
 import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/name_key.dart';
@@ -68,9 +69,14 @@ final class NoteLease {
 /// Methods throw [NoteActionRejected] for rule violations and
 /// [StorageFailure] for storage problems.
 class NoteService {
-  NoteService(this._storage);
+  NoteService(this._storage, {NoteCatalog? catalog})
+    : catalog = catalog ?? WalkingNoteCatalog(_storage);
 
   final SerializedVaultStorage _storage;
+
+  /// The vault's notes: from its index in the app, by walking the folders
+  /// otherwise.
+  final NoteCatalog catalog;
 
   /// The notes currently open for editing.
   final List<NoteDocument> _open = <NoteDocument>[];
