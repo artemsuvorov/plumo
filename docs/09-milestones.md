@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 4 are built on the `m4-links-search` branch; slice 4 awaits the owner's review.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 5 are built on the `m4-links-search` branch; slice 5 awaits the owner's review.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
@@ -301,7 +301,7 @@ Progress:
   - **Fix:** losing focus to the parked root scope no longer ends editing. When the window comes back, focus returning to the field continues the edit, and focus landing elsewhere in the app ends it as before. Users switching windows mid-rename are protected the same way.
   - **Regression tests** (`test/design/inline_name_field_test.dart`) drive Flutter's own window-focus path. Two of them fail without the fix.
   - **Validation after the fix (2026-11-19):** 687 unit and widget tests; `note_lifecycle_test.dart` alone 20 times in a row; the full Windows integration suite twice (66 tests each); the Android emulator suite once (64 tests, 2 Windows-only skipped). No failures.
-- **Slice 4, backlinks** (2026-11-20, awaiting review).
+- **Slice 4, backlinks** (2026-11-20, accepted by the owner).
   - **Index:** each link row now carries its target's kind and normalized key and its context: the plain text of its paragraph, heading, or table cell, shortened around it with the link's text marked. Schema and derivation version 2, so existing indexes are rebuilt.
   - **Query:** backlinks are found in the index by key and kept when the full lookup rules (the same as `NoteLinkResolver`) lead the link to the note. An ambiguous link is listed under each of its notes, naming the others. A `[[#Heading]]` link within a note is not a backlink (ADR-011, section 7). Nothing scans the files: while the index cannot answer, the view says the index is updating and asks again when it is idle.
   - **Windows:** a right-hand panel with the active note's backlinks, as doc 17 describes; resizable, hideable, saved with the layout (Ctrl+Shift+B).
@@ -311,6 +311,16 @@ Progress:
     - All 67 integration tests on Windows desktop, including `backlinks_test.dart` (a backlink with context, gone after a rename of the target, back after an edit links the new name).
     - 65 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
   - **Not validated:** a physical arm64 device; screen readers on the panel and sheet; a note with thousands of backlinks (the list builds every row at once).
+- **Slice 5, full-text search** (2026-11-20, awaiting review). Basic, as planned; ADR-012 "Search semantics" has the rules as built.
+  - **Matching:** every word typed must occur in the title or the text, as a word or the start of one, ignoring case. Query words go through `nameKey`, and the full-text table holds titles and text in NFC (derived data only). The tokenizer splits words at combining marks, so without NFC a decomposed `é` would not match, and a decomposed `й` would read as `и`. Typed search syntax is never interpreted. Latin accents fold for search (`cafe` finds `café`), as decided in the spike; ё/е, й/и, and compatibility characters stay distinct. Derivation version 3.
+  - **Order:** notes with every word in the title first, then the rest; within each, relevance then path, so results are deterministic.
+  - **Snippets** (stretch, done simply): a few words around the first match on one line, matched words in bold. Jumping to the match is not done.
+  - **App:** the sidebar panel (Windows) and the search screen (Android) show full-text results and run again whenever the index has caught up. While the index cannot answer they say it is updating; without an index, search is unavailable. Nothing scans the files. Quick open still matches titles.
+  - **Validation (2026-11-20):**
+    - 715 unit and widget tests, among them: all words required, starts of words only, case, typed syntax, title matches first, ties by path, Cyrillic case and prefixes, ё/е and й/и kept apart, composed and decomposed text either way, compatibility characters, create/edit/rename/move/delete followed, an incremental index answering exactly like a rebuilt one, no answer while untrusted, and the panel and phone screen with the real index in-process. The intermediate commits were checked on their own.
+    - All 67 integration tests on Windows desktop, including `search_test.dart` (title and text, case, Cyrillic, ё against е, all words required).
+    - 65 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
+  - **Not validated:** a physical arm64 device; search speed on vaults much larger than the 2,000-note timing vault; screen readers on the result rows.
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
