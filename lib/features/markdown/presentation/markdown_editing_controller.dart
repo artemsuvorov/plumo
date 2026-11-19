@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../design/design.dart';
 import '../domain/source_scanner.dart';
 import 'markdown_view.dart';
 
@@ -48,6 +49,25 @@ class MarkdownEditingController extends TextEditingController {
     if (value != _styling) {
       _styling = value;
       notifyListeners();
+    }
+  }
+
+  List<(int, int)> _found = const <(int, int)>[];
+  int _current = -1;
+
+  /// Matches of Find in note to highlight, as ranges of [text] in order,
+  /// and which of them is the current one (or -1). Only how they look
+  /// changes; the text and the selection are not touched.
+  void showFound(List<(int, int)> ranges, {int current = -1}) {
+    _found = ranges;
+    _current = current;
+    notifyListeners();
+  }
+
+  /// Removes the highlights of [showFound].
+  void clearFound() {
+    if (_found.isNotEmpty || _current >= 0) {
+      showFound(const <(int, int)>[]);
     }
   }
 
@@ -168,6 +188,7 @@ class MarkdownEditingController extends TextEditingController {
       }
     }
     plainUntil(text.length);
+    final List<(int, int, TextStyle?)> shown = _withFound(segments, context);
 
     final TextRange composing = value.composing;
     final bool underline =
@@ -175,13 +196,56 @@ class MarkdownEditingController extends TextEditingController {
     return TextSpan(
       style: style,
       children: <InlineSpan>[
-        for (final (int start, int end, TextStyle? s) in segments)
+        for (final (int start, int end, TextStyle? s) in shown)
           if (!underline || end <= composing.start || start >= composing.end)
             TextSpan(text: text.substring(start, end), style: s)
           else
             ..._withComposing(text, start, end, s, composing),
       ],
     );
+  }
+
+  /// [segments] split where matches of Find in note begin and end, with a
+  /// background behind every match and, for the current one, a stronger
+  /// background and an underline (not color alone).
+  List<(int, int, TextStyle?)> _withFound(
+    List<(int, int, TextStyle?)> segments,
+    BuildContext context,
+  ) {
+    final List<(int, int)> found = _found;
+    if (found.isEmpty) {
+      return segments;
+    }
+    final PlumoColors colors = PlumoColors.of(context);
+    TextStyle highlight(int index) => index == _current
+        ? TextStyle(
+            backgroundColor: colors.findCurrent,
+            decoration: TextDecoration.underline,
+          )
+        : TextStyle(backgroundColor: colors.findMatch);
+    final List<(int, int, TextStyle?)> out = <(int, int, TextStyle?)>[];
+    int m = 0;
+    for (final (int start, int end, TextStyle? style) in segments) {
+      int at = start;
+      while (at < end) {
+        while (m < found.length && found[m].$2 <= at) {
+          m++;
+        }
+        if (m >= found.length || found[m].$1 >= end) {
+          out.add((at, end, style));
+          break;
+        }
+        final (int matchStart, int matchEnd) = found[m];
+        if (matchStart > at) {
+          out.add((at, matchStart, style));
+          at = matchStart;
+        }
+        final int to = math.min(matchEnd, end);
+        out.add((at, to, style?.merge(highlight(m)) ?? highlight(m)));
+        at = to;
+      }
+    }
+    return out;
   }
 
   /// Splits a segment so that the part inside [composing] is underlined, as

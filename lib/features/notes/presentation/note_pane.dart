@@ -26,7 +26,9 @@ import '../application/note_document.dart';
 import '../application/note_service.dart';
 import '../domain/editor_mode.dart';
 import '../domain/entry_name.dart';
+import '../domain/text_find.dart';
 import 'default_editor_mode.dart';
+import 'find_bar.dart';
 
 export '../domain/editor_mode.dart';
 
@@ -176,6 +178,15 @@ class NotePaneState extends State<NotePane> {
   /// Ctrl+click on a link opens there.
   Offset _lastPointer = Offset.zero;
 
+  // Find in note. It reads the text and moves the selection only when the
+  // user goes to a match; it never edits, saves, or touches undo.
+  bool _finding = false;
+  final TextEditingController _findQuery = TextEditingController();
+  final FocusNode _findFocus = FocusNode(debugLabel: 'Find in note');
+  List<TextMatch> _found = const <TextMatch>[];
+  int _current = -1;
+  String _foundIn = '';
+
   NoteDocument? _document;
 
   /// This pane's hold on the note, released when the pane goes away.
@@ -256,6 +267,7 @@ class NotePaneState extends State<NotePane> {
     _editorScroll.addListener(
       () => _controller.scrolledTo(_scrollFraction(_editorScroll)),
     );
+    _controller.addListener(_textMayHaveChanged);
     unawaited(_open());
   }
 
@@ -279,6 +291,9 @@ class NotePaneState extends State<NotePane> {
   void _setMode(EditorMode mode) {
     if (mode == _mode) {
       return;
+    }
+    if (!mode.isEditing && _finding) {
+      closeFind();
     }
     setState(() {
       if (mode.isEditing) {
@@ -327,6 +342,8 @@ class NotePaneState extends State<NotePane> {
     // if the save fails, so the text is not lost.
     unawaited(_lease?.release(discard: _discardOnClose));
     _controller.dispose();
+    _findQuery.dispose();
+    _findFocus.dispose();
     _editorScroll.dispose();
     _editorFocus.dispose();
     _undo.dispose();
@@ -355,6 +372,158 @@ class NotePaneState extends State<NotePane> {
     setState(() => _document = document);
     _publish();
     _revealPendingHeading();
+  }
+
+  // --- Find in note -----------------------------------------------------------
+
+  /// Opens the find bar (Ctrl+F), with the selected text as the query when
+  /// a short piece of one line is selected. Find works in the editing
+  /// modes.
+  void openFind() {
+    if (_document == null || !_mode.isEditing) {
+      return;
+    }
+    final TextSelection selection = _controller.selection;
+    if (selection.isValid && !selection.isCollapsed) {
+      final String selected = selection.textInside(_controller.text);
+      if (selected.length <= 100 && !selected.contains('\n')) {
+        _findQuery.text = selected;
+      }
+    }
+    setState(() => _finding = true);
+    _findQuery.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _findQuery.text.length,
+    );
+    _findFocus.requestFocus();
+    _refind();
+  }
+
+  /// Closes the find bar and gives the keyboard back to the editor, with
+  /// the selection where the last move to a match left it.
+  void closeFind() {
+    if (!_finding) {
+      return;
+    }
+    setState(() {
+      _finding = false;
+      _found = const <TextMatch>[];
+      _current = -1;
+    });
+    _controller.clearFound();
+    if (_mode.isEditing) {
+      _editorFocus.requestFocus();
+    }
+  }
+
+  /// Finds the query again in the current text. The current match becomes
+  /// the first one at or after the caret, and is scrolled into view; the
+  /// selection does not move until the user goes to a match.
+  void _refind() {
+    final String text = _controller.text;
+    final List<TextMatch> found = findInText(text, _findQuery.text);
+    final int caret = _controller.selection.isValid
+        ? _controller.selection.start
+        : 0;
+    int current = -1;
+    if (found.isNotEmpty) {
+      current = found.indexWhere((TextMatch m) => m.start >= caret);
+      if (current < 0) {
+        current = 0;
+      }
+    }
+    setState(() {
+      _found = found;
+      _current = current;
+      _foundIn = text;
+    });
+    _showFound();
+    if (current >= 0) {
+      _scrollEditorTo(found[current].start);
+    }
+  }
+
+  /// After an edit while the bar is open: the matches of the new text,
+  /// keeping the current position as near as possible.
+  void _textMayHaveChanged() {
+    if (!_finding || _controller.text == _foundIn) {
+      return;
+    }
+    final List<TextMatch> found = findInText(_controller.text, _findQuery.text);
+    setState(() {
+      _found = found;
+      _current = found.isEmpty ? -1 : _current.clamp(0, found.length - 1);
+      _foundIn = _controller.text;
+    });
+    _showFound();
+  }
+
+  /// Goes to the next match ([by] 1) or the previous one ([by] -1), past
+  /// the last one to the first and the other way round, and selects it.
+  /// While the current match is not yet selected, "next" selects it: it is
+  /// the first one at or after the caret.
+  void _step(int by) {
+    if (_found.isEmpty) {
+      return;
+    }
+    final TextMatch at = _found[_current];
+    final TextSelection selection = _controller.selection;
+    final bool onCurrent =
+        selection.start == at.start && selection.end == at.end;
+    final int next = by > 0 && !onCurrent
+        ? _current
+        : (_current + by) % _found.length;
+    final TextMatch match = _found[next];
+    setState(() => _current = next);
+    // Only the selection moves; the text field's own edit callback, which
+    // is what saves and what undo follows, is not involved.
+    _controller.selection = TextSelection(
+      baseOffset: match.start,
+      extentOffset: match.end,
+    );
+    _showFound();
+    _scrollEditorTo(match.start);
+  }
+
+  void _showFound() => _controller.showFound(<(int, int)>[
+    for (final TextMatch m in _found) (m.start, m.end),
+  ], current: _current);
+
+  String get _findStatus {
+    if (_findQuery.text.isEmpty) {
+      return '';
+    }
+    if (_found.isEmpty) {
+      return 'No matches';
+    }
+    return '${_current + 1} of ${_found.length}';
+  }
+
+  /// Scrolls the editor so that [offset] is in view, a third from the top
+  /// when it was not; nothing else changes.
+  void _scrollEditorTo(int offset) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final EditableTextState? field = _editorFocus.context
+          ?.findAncestorStateOfType<EditableTextState>();
+      if (!mounted || field == null || !_editorScroll.hasClients) {
+        return;
+      }
+      final Rect caret = field.renderEditable.getLocalRectForCaret(
+        TextPosition(offset: offset),
+      );
+      final ScrollPosition position = _editorScroll.position;
+      final double viewport = position.viewportDimension;
+      if (caret.top >= Space.l && caret.bottom <= viewport - Space.l) {
+        return;
+      }
+      _editorScroll.jumpTo(
+        (position.pixels + caret.top - viewport / 3).clamp(
+          0.0,
+          position.maxScrollExtent,
+        ),
+      );
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Shows the heading [anchor] (ADR-011, section 6): Reading scrolls to
@@ -768,6 +937,7 @@ class NotePaneState extends State<NotePane> {
             _flushBestEffort,
         const SingleActivator(LogicalKeyboardKey.keyE, control: true):
             _toggleReading,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): openFind,
       },
       child: Focus(
         focusNode: _pageFocus,
@@ -837,6 +1007,17 @@ class NotePaneState extends State<NotePane> {
                   (final NoteDocument document, _) => Column(
                     children: <Widget>[
                       _Notice(document: document),
+                      if (_finding)
+                        FindBar(
+                          query: _findQuery,
+                          focusNode: _findFocus,
+                          status: _findStatus,
+                          canMove: _found.isNotEmpty,
+                          onChanged: (_) => _refind(),
+                          onNext: () => _step(1),
+                          onPrevious: () => _step(-1),
+                          onClose: closeFind,
+                        ),
                       Expanded(
                         // The editor stays in the tree while reading, so
                         // that its undo history, selection, and scroll

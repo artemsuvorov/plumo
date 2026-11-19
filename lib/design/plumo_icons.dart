@@ -29,6 +29,8 @@ abstract final class PlumoIcons {
   static const IconData edit = Icons.edit_outlined;
   static const IconData error = Icons.error_outline;
   static const IconData expand = Icons.expand_more;
+  static const IconData findNext = Icons.keyboard_arrow_down;
+  static const IconData findPrevious = Icons.keyboard_arrow_up;
   static const IconData folder = Icons.folder_outlined;
   static const IconData folderOpen = Icons.folder_open_outlined;
   static const IconData folderUp = Icons.arrow_upward;
