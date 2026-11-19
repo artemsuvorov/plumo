@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 3 are built on the `m4-links-search` branch; slice 3 awaits the owner's review.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 4 are built on the `m4-links-search` branch; slice 4 awaits the owner's review.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
@@ -269,7 +269,7 @@ Progress:
     - All 38 integration tests on Windows desktop (debug); `wiki_links_test.dart` creates a missing note and opens a heading in the real app.
     - 36 integration tests on the Android emulator (API 37, x86_64, debug); 2 Windows-only tests skipped.
   - Not validated: a physical arm64 device; screen readers; Ctrl+click with a real mouse (covered by a widget test only); headings in very long notes on a slow phone.
-- **Slice 3, vault index** (2026-11-19, awaiting review). Built as ADR-012 describes, with the clarifications recorded there.
+- **Slice 3, vault index** (2026-11-19, accepted by the owner). Built as ADR-012 describes, with the clarifications recorded there.
   - **Store:** one SQLite database per vault under `indexes/<vault id>/` in app support storage: notes, headings, links, and an FTS5 table. Every key comes from `nameKey`; index lookups resolve exactly as `NoteLinkResolver` (tested on `links_vault` and Unicode cases). Dependencies added: `sqlite3` 3.9.1 and `crypto`.
   - **Indexer:** one serial queue for everything that writes the index. Change events from the vault storage (also inside its barrier) are applied by reading the files as they are now. A rebuild records itself, so an interrupted one is redone on the next open.
   - **Opening:** a new, damaged, outdated, or interrupted index is rebuilt. A dirty one is reconciled fully. Otherwise a quick reconciliation runs, then a full one (hashing every note, parsing only changed ones) and SQLite's integrity checks.
@@ -301,6 +301,16 @@ Progress:
   - **Fix:** losing focus to the parked root scope no longer ends editing. When the window comes back, focus returning to the field continues the edit, and focus landing elsewhere in the app ends it as before. Users switching windows mid-rename are protected the same way.
   - **Regression tests** (`test/design/inline_name_field_test.dart`) drive Flutter's own window-focus path. Two of them fail without the fix.
   - **Validation after the fix (2026-11-19):** 687 unit and widget tests; `note_lifecycle_test.dart` alone 20 times in a row; the full Windows integration suite twice (66 tests each); the Android emulator suite once (64 tests, 2 Windows-only skipped). No failures.
+- **Slice 4, backlinks** (2026-11-20, awaiting review).
+  - **Index:** each link row now carries its target's kind and normalized key and its context: the plain text of its paragraph, heading, or table cell, shortened around it with the link's text marked. Schema and derivation version 2, so existing indexes are rebuilt.
+  - **Query:** backlinks are found in the index by key and kept when the full lookup rules (the same as `NoteLinkResolver`) lead the link to the note. An ambiguous link is listed under each of its notes, naming the others. A `[[#Heading]]` link within a note is not a backlink (ADR-011, section 7). Nothing scans the files: while the index cannot answer, the view says the index is updating and asks again when it is idle.
+  - **Windows:** a right-hand panel with the active note's backlinks, as doc 17 describes; resizable, hideable, saved with the layout (Ctrl+Shift+B).
+  - **Android:** a Backlinks button on the note screen opens the same list in a bottom sheet. With very large text, the header's save indicator shows its icon only (words as tooltip and label), so the header fits at 200%.
+  - **Validation (2026-11-20):**
+    - 700 unit and widget tests. For every note of `links_vault`, the index's backlinks equal resolving every link with `NoteLinkResolver`; they stay equal through create, edit, move, rename, and delete; ambiguity appears and disappears with a second note of the same title; Unicode forms, heading links, the untrusted state, and link contexts are covered. The panel and the sheet are tested with the real indexer in-process. The intermediate commits were checked on their own.
+    - All 67 integration tests on Windows desktop, including `backlinks_test.dart` (a backlink with context, gone after a rename of the target, back after an edit links the new name).
+    - 65 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
+  - **Not validated:** a physical arm64 device; screen readers on the panel and sheet; a note with thousands of backlinks (the list builds every row at once).
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
