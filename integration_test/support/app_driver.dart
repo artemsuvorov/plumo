@@ -139,6 +139,9 @@ class AppDriver {
     for (int i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    if (finder.evaluate().isEmpty) {
+      _report('Not found: $finder');
+    }
     expect(finder, findsWidgets);
   }
 
@@ -146,8 +149,41 @@ class AppDriver {
     for (int i = 0; i < 100 && finder.evaluate().isNotEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    if (finder.evaluate().isNotEmpty) {
+      _report('Still there: $finder');
+    }
     expect(finder, findsNothing);
   }
+
+  /// What the screen held when a wait gave up, so an intermittent failure
+  /// can be explained from its log alone.
+  void _report(String problem) {
+    final StringBuffer out = StringBuffer()..writeln('UI STATE ($problem)');
+    final FocusNode? focus = FocusManager.instance.primaryFocus;
+    out.writeln('  focus: $focus');
+    final List<String> chain = <String>[];
+    focus?.context?.visitAncestorElements((Element e) {
+      chain.add(e.widget.runtimeType.toString());
+      return chain.length < 12;
+    });
+    out
+      ..writeln('  focus inside: ${chain.join(' < ')}')
+      ..writeln('  name fields: ${_count(find.byType(InlineNameField))}')
+      ..writeln('  menus: ${_count(find.byType(PopupMenuItem<int>))}')
+      ..writeln('  dialogs: ${_count(find.byType(AlertDialog))}')
+      ..writeln('  note panes: ${_count(find.byType(NotePane))}')
+      ..writeln('  listing: ${_texts(_listing).take(20).join(' | ')}');
+    // ignore: avoid_print
+    print(out);
+  }
+
+  static int _count(Finder finder) => finder.evaluate().length;
+
+  Iterable<String> _texts(Finder within) => <String>[
+    for (final Element e
+        in find.descendant(of: within, matching: find.byType(Text)).evaluate())
+      (e.widget as Text).data ?? '',
+  ].where((String t) => t.isNotEmpty);
 
   Future<void> tapWhenShown(Finder finder) async {
     await pumpUntilFound(finder);

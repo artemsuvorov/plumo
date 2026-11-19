@@ -13,7 +13,8 @@ typedef NameSubmitter = Future<String?> Function(String name);
 ///
 /// It takes focus with the text selected. Enter or leaving the field
 /// applies the name; Escape, or leaving the name unchanged (or empty when
-/// it started empty), gives up. A
+/// it started empty), gives up. Switching to another window is not leaving
+/// the field: editing goes on when the window is back. A
 /// refused name stays in the field with the reason under it, so the user
 /// can correct it without starting over.
 class InlineNameField extends StatefulWidget {
@@ -52,18 +53,59 @@ class _InlineNameFieldState extends State<InlineNameField> {
   bool _busy = false;
   bool _done = false;
 
+  /// Whether the window lost focus while the field had it, and the field
+  /// waits to see where focus goes when the window gets it back.
+  bool _awayFromWindow = false;
+
   @override
   void initState() {
     super.initState();
-    _focus.addListener(() {
-      if (!_focus.hasFocus && _error == null) {
-        unawaited(_submit());
+    _focus.addListener(_focusChanged);
+  }
+
+  void _focusChanged() {
+    if (_focus.hasFocus || _error != null) {
+      return;
+    }
+    if (_windowLostFocus) {
+      // Switching to another app is not leaving the field: editing goes on
+      // when the window comes back. Before, this applied the name (or gave
+      // up on an unchanged one) as soon as the window lost focus.
+      if (!_awayFromWindow) {
+        _awayFromWindow = true;
+        FocusManager.instance.addListener(_windowFocusChanged);
       }
-    });
+      return;
+    }
+    unawaited(_submit());
+  }
+
+  /// When a window loses focus, Flutter parks focus on the root scope
+  /// (see `View.didChangeViewFocus`), so no widget of the app has it.
+  static bool get _windowLostFocus =>
+      FocusManager.instance.primaryFocus == FocusManager.instance.rootScope;
+
+  void _windowFocusChanged() {
+    if (_windowLostFocus) {
+      return;
+    }
+    _stopWaitingForWindow();
+    // Back in the field: keep editing. Anywhere else: the user left it.
+    if (!_focus.hasFocus && _error == null) {
+      unawaited(_submit());
+    }
+  }
+
+  void _stopWaitingForWindow() {
+    if (_awayFromWindow) {
+      _awayFromWindow = false;
+      FocusManager.instance.removeListener(_windowFocusChanged);
+    }
   }
 
   @override
   void dispose() {
+    _stopWaitingForWindow();
     _text.dispose();
     _focus.dispose();
     super.dispose();
