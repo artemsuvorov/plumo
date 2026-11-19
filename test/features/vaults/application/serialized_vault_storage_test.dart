@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
+import 'package:plumo/features/vaults/domain/vault_change.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
 
@@ -168,5 +169,71 @@ void main() {
     await expectLater(failing, throwsA(isA<EntryNotFound>()));
     await ok;
     expect(await storage.readText(_p('n.md')), 'ok');
+  });
+
+  group('changes', () {
+    late Directory temp;
+    late SerializedVaultStorage storage;
+    late List<String> reported;
+
+    setUp(() async {
+      temp = await Directory.systemTemp.createTemp('plumo_changes_');
+      storage = SerializedVaultStorage(LocalVaultStorage(temp.path));
+      reported = <String>[];
+      storage.changes.listen((VaultChange c) => reported.add('$c'));
+    });
+
+    tearDown(() => temp.delete(recursive: true));
+
+    test('every mutation that succeeded is reported, in order', () async {
+      await storage.createDirectory(_p('a'));
+      await storage.writeText(_p('a/n.md'), 'x');
+      await storage.writeBytes(_p('a/m.md'), <int>[1]);
+      await storage.move(_p('a'), _p('b'));
+      await storage.delete(_p('b/m.md'));
+      await pumpEventQueue();
+
+      expect(reported, <String>[
+        'folder a',
+        'written a/n.md',
+        'written a/m.md',
+        'moved a -> b',
+        'deleted b/m.md',
+      ]);
+    });
+
+    test('mutations inside a barrier are reported too', () async {
+      await storage.barrier((VaultStorage inner) async {
+        await inner.writeText(_p('n.md'), 'x');
+        await inner.move(_p('n.md'), _p('m.md'));
+      });
+      await pumpEventQueue();
+
+      expect(reported, <String>['written n.md', 'moved n.md -> m.md']);
+    });
+
+    test('a failed mutation reports nothing', () async {
+      await expectLater(
+        storage.writeText(_p('missing/n.md'), 'x'),
+        throwsA(isA<EntryNotFound>()),
+      );
+      await expectLater(
+        storage.delete(_p('nothing.md')),
+        throwsA(isA<EntryNotFound>()),
+      );
+      await pumpEventQueue();
+
+      expect(reported, isEmpty);
+    });
+
+    test('a listener that never finishes does not hold up writes', () async {
+      final Completer<void> never = Completer<void>();
+      storage.changes.asyncMap((_) => never.future).listen((_) {});
+
+      await storage.writeText(_p('a.md'), '1');
+      await storage.writeText(_p('b.md'), '2');
+
+      expect(await storage.readText(_p('b.md')), '2');
+    });
   });
 }
