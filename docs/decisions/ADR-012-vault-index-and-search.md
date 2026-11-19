@@ -43,13 +43,15 @@ The spike passed every check in release builds on Windows and on the Android emu
 
 ### Ownership and threading
 
-- One long-lived background isolate per open vault owns the only database connection. Writes and queries go to it as messages and run one at a time. The UI isolate never calls SQLite.
-- Writes are grouped into transactions; one change event is one transaction.
+- One long-lived background isolate per open vault owns the only database connection. The UI isolate sends it change events and questions as messages and never calls SQLite.
+- Inside it, everything that writes the index (opening, applying an event, reconciling, rebuilding, checking integrity) runs in one serial queue. Questions do not wait in that queue: a long rebuild never holds up quick open.
+- Writes are grouped into transactions: one per event, and batches of notes during a rebuild or reconciliation.
+- **Answers are given only when they can be trusted** (as built in slice 3): once the index was brought up to date after opening, and while it is not being rebuilt and not dirty. Otherwise the index gives no answer and the app lists notes by walking the folders, so a partial index never makes existing notes look missing. A vault whose index cannot start at all opens the same way.
 
 ### Keeping the index current
 
-- `SerializedVaultStorage` emits change events **after** an operation has succeeded:
-  - written: a path and the bytes written;
+- `SerializedVaultStorage` emits change events **after** an operation has succeeded, also for operations inside its `barrier` (the note service's create, rename, move, and delete):
+  - written: the path (as built: no bytes; the indexer reads the file as it is when the event is applied, which makes applying an event idempotent);
   - moved: from and to, for a note or a folder;
   - deleted: a note or a folder;
   - created: a folder.
@@ -61,17 +63,18 @@ The spike passed every check in release builds on Windows and on the Android emu
   - The user sees a non-modal status such as "Search index is being updated" and is never shown a save failure for an index problem.
 - **Reconciliation** compares the visible notes on disk with `notes`:
   - new files are indexed and missing ones removed;
-  - a file whose size or modification time differs is read and hashed; an equal hash only refreshes the stored time, a different one re-indexes the note.
+  - a file whose size or modification time differs is read and hashed; an equal hash only refreshes the stored time, a different one re-indexes the note. A note is parsed only when its hash changed.
 - **Timestamps are hints, not proof.**
   - On every vault open, after the quick pass, a background pass reads and hashes every note. That took 1.5–2.2 s for 5,000 notes in the spike.
   - App resume uses the quick pass only.
-  - "Rebuild index" in the command palette always starts from an empty index.
+  - "Rebuild search index" in the command palette (Windows) always starts from an empty index.
+  - A rebuild records itself in the database; a crash during one is seen on the next open, which rebuilds again.
 
 ### Changes during a full rebuild
 
 A rebuild or a full reconciliation reads every note, which takes seconds. Notes saved, created, renamed, moved, or deleted in that time must not be lost or overwritten by the older state the rebuild read (owner, 2026-11-19).
-- Change events are never dropped while a rebuild runs. The index isolate records the paths they touch.
-- After the rebuild's pass, every recorded path is indexed again from the file as it is now, before the index is reported complete. A path the rebuild read before the change is therefore corrected, and one read after it is simply indexed twice.
+- Change events are never dropped while a rebuild runs. As built, they wait in the index's serial queue behind the rebuild.
+- After the rebuild's pass, each waiting event is applied by reading the affected files as they are now. A path the rebuild read before the change is therefore corrected, one read after it is simply indexed twice, and a path that is gone is removed. Until they are applied, an answer may lack those last changes for a moment; it never comes from a half-built index (see "Ownership and threading").
 - Saves never wait for the rebuild: storage completes the write first, and events only queue work for the index isolate.
 - Tests drive saves, creations, renames, moves, and deletions at controlled points during a rebuild (before, during, and after the pass reaches the affected note), then compare the index with a fresh rebuild.
 

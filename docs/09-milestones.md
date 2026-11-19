@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 and 2 are built on the `m4-links-search` branch; slice 2 awaits the owner's review.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 3 are built on the `m4-links-search` branch; slice 3 awaits the owner's review.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
@@ -258,7 +258,7 @@ Progress:
     - All 38 integration tests on Windows desktop (debug), including the new `wiki_links_test.dart`.
     - 36 integration tests on the Android emulator (API 37, x86_64, debug); 2 Windows-only tests skipped.
   - Not validated: a physical arm64 device; screen-reader behavior of links in Reading.
-- **Slice 2, unresolved and ambiguous links, headings, and following from the editor** (2026-11-19, awaiting review).
+- **Slice 2, unresolved and ambiguous links, headings, and following from the editor** (2026-11-19, accepted by the owner).
   - Reading draws a link by where it leads: one note (solid underline), several (dotted), none (muted, dashed). The state never depends on color alone, and screen readers hear "several notes" or "no note yet".
   - An ambiguous link opens the app's menu at the link (a bottom sheet on touch) with every candidate; the user chooses. "Make this link specific" is left for slice 8, because it rewrites the note.
   - An unresolved link offers Create note in the same menu, beside the linking note or at the path the link names (`NoteService.createNoteAt`, which creates missing folders and reuses one that exists under the same name key). Nothing is created unless chosen.
@@ -269,6 +269,32 @@ Progress:
     - All 38 integration tests on Windows desktop (debug); `wiki_links_test.dart` creates a missing note and opens a heading in the real app.
     - 36 integration tests on the Android emulator (API 37, x86_64, debug); 2 Windows-only tests skipped.
   - Not validated: a physical arm64 device; screen readers; Ctrl+click with a real mouse (covered by a widget test only); headings in very long notes on a slow phone.
+- **Slice 3, vault index** (2026-11-19, awaiting review). Built as ADR-012 describes, with the clarifications recorded there.
+  - **Store:** one SQLite database per vault under `indexes/<vault id>/` in app support storage: notes, headings, links, and an FTS5 table. Every key comes from `nameKey`; index lookups resolve exactly as `NoteLinkResolver` (tested on `links_vault` and Unicode cases). Dependencies added: `sqlite3` 3.9.1 and `crypto`.
+  - **Indexer:** one serial queue for everything that writes the index. Change events from the vault storage (also inside its barrier) are applied by reading the files as they are now. A rebuild records itself, so an interrupted one is redone on the next open.
+  - **Opening:** a new, damaged, outdated, or interrupted index is rebuilt. A dirty one is reconciled fully. Otherwise a quick reconciliation runs, then a full one (hashing every note, parsing only changed ones) and SQLite's integrity checks.
+  - **Failures** never reach a save: a failed update marks the index dirty (a marker file survives a crash) and retries with a full reconciliation; a damaged database is deleted and rebuilt.
+  - **Trust:** the index answers only when it is up to date, not rebuilding, and not dirty. Otherwise the app walks the folders, as it does when an index cannot start.
+  - **Isolate:** each vault's indexer runs in a background isolate that owns the only connection and reads the vault with blocking calls; questions are answered during long operations.
+  - **App:** link resolution, link looks, quick open, and title search use the index. App resume reconciles quickly. On Windows the status bar says "Updating index" and the palette offers "Rebuild search index". Removing a vault deletes its index and layout; orphans are swept on start.
+  - **Fixed on the way:** registering the wiki-link syntax had made the Markdown parser step through text one character at a time (eight times slower on 2,000 notes); runs of words pass in one step again, with the same parse result. Full reconciliation parsed every note before comparing hashes. Asynchronous file reads were about a hundred times slower than blocking ones on Android; the index isolate now blocks.
+  - **Timings** (profile builds, 2,000 generated notes, 6.0 MB; one run each; `integration_test/index_timings_test.dart`):
+
+    | Step | Windows | Android emulator (x86_64) |
+    |---|---|---|
+    | First open (rebuild) | 2.4 s | 1.8 s |
+    | Reopen: database and file states | 7 ms | 8 ms |
+    | Quick reconciliation | 198 ms | 45 ms |
+    | Full reconciliation | 812 ms | 339 ms |
+    | Integrity check | 290 ms | 187 ms |
+    | Explicit rebuild | 2.5 s | 1.9 s |
+    | One save until indexed | 8 ms | 18 ms |
+
+  - **Validation (2026-11-19):**
+    - 682 unit and widget tests. Among them are deterministic tests that pause a rebuild at a chosen note (before or after reading it) while the app edits, creates, renames, deletes, and moves notes and folders. Each ends equal to a fresh rebuild, with the app's write completing during the pause. Further tests cover incremental updates equal to a rebuild, failure and corruption recovery, the real isolate, and vault removal. The intermediate commits were checked on their own.
+    - All 66 integration tests on Windows desktop (debug), including the storage contract in blocking mode and `index_test.dart`. In one of three full runs, the rename step of `note_lifecycle_test.dart` timed out waiting for the name field. It passed in the other two full runs and twice alone; the cause is not found yet.
+    - All 64 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
+  - **Not validated:** a physical arm64 device; vaults much larger than 2,000 notes; a process killed during a rebuild (simulated in unit tests by an interrupted database); Android has no index status or rebuild command yet.
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
