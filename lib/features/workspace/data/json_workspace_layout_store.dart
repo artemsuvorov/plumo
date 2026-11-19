@@ -32,6 +32,39 @@ class JsonWorkspaceLayoutStore implements WorkspaceLayoutStore {
   File _fileOf(VaultId vault) =>
       File(p.join(_folder.path, '${vault.value}.json'));
 
+  /// Deletes the saved layout of [vault] (and any unreadable copy set
+  /// aside), for a vault being removed.
+  Future<void> forget(VaultId vault) async {
+    if (!await _folder.exists()) {
+      return;
+    }
+    final String name = '${vault.value}.json';
+    await for (final FileSystemEntity entry in _folder.list()) {
+      final String base = p.basename(entry.path);
+      if (entry is File && (base == name || base.startsWith('$name.'))) {
+        await entry.delete();
+      }
+    }
+  }
+
+  /// Deletes the saved layouts of vaults not in [known]. Best effort.
+  void sweep(Set<VaultId> known) {
+    if (!_folder.existsSync()) {
+      return;
+    }
+    final Set<String> keep = <String>{for (final VaultId id in known) id.value};
+    for (final FileSystemEntity entry in _folder.listSync()) {
+      final String id = p.basename(entry.path).split('.').first;
+      if (entry is File && !keep.contains(id)) {
+        try {
+          entry.deleteSync();
+        } on FileSystemException {
+          // Tried again on the next start.
+        }
+      }
+    }
+  }
+
   @override
   Future<LayoutLoad> load(VaultId vault) async {
     final File file = _fileOf(vault);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -7,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/plumo_app.dart';
 import 'design/font_licenses.dart';
+import 'features/index/data/vault_indexes.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/settings/data/json_app_settings_store.dart';
 import 'features/workspace/data/json_workspace_layout_store.dart';
@@ -14,6 +16,8 @@ import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/json_vault_registry.dart';
 import 'features/vaults/data/local_vault_locations.dart';
 import 'features/vaults/data/windows_explorer.dart';
+import 'features/vaults/domain/vault.dart';
+import 'features/vaults/domain/vault_registry.dart';
 
 /// Composition root. The only place that knows platform directories
 /// (ADR-007): vaults under app documents, app metadata under app support.
@@ -23,15 +27,42 @@ Future<void> main() async {
   final Directory documents = await getApplicationDocumentsDirectory();
   final Directory support = await getApplicationSupportDirectory();
 
+  final JsonVaultRegistry registry = JsonVaultRegistry(
+    File(p.join(support.path, 'vault_registry.json')),
+  );
+  final JsonWorkspaceLayoutStore layouts = JsonWorkspaceLayoutStore(
+    Directory(p.join(support.path, 'workspace')),
+  );
+  // One index per vault, never inside a vault (ADR-012).
+  final VaultIndexes indexes = VaultIndexes(
+    Directory(p.join(support.path, 'indexes')),
+  );
   final VaultService vaultService = VaultService(
-    registry: JsonVaultRegistry(
-      File(p.join(support.path, 'vault_registry.json')),
-    ),
+    registry: registry,
     locations: LocalVaultLocations(
       p.join(documents.path, 'Plumo'),
       fileManager: Platform.isWindows ? showInExplorer : null,
     ),
+    forgetAppData: (VaultId vault) async {
+      await indexes.forget(vault);
+      await layouts.forget(vault);
+    },
   );
+
+  // Data of vaults removed while the app could not delete it.
+  try {
+    final Set<VaultId> known = <VaultId>{
+      for (final Vault vault in await registry.load()) vault.id,
+    };
+    indexes.sweep(known);
+    layouts.sweep(known);
+  } on RegistryUnreadable {
+    // Without a readable list nothing is known to be orphaned.
+  }
+
+  // Changes made while the app was in the background are found by size
+  // and time when it returns.
+  AppLifecycleListener(onResume: () => unawaited(indexes.reconcileAll()));
 
   runApp(
     PlumoApp(
@@ -41,9 +72,9 @@ Future<void> main() async {
       settingsStore: JsonAppSettingsStore(
         File(p.join(support.path, 'settings.json')),
       ),
-      layoutStore: JsonWorkspaceLayoutStore(
-        Directory(p.join(support.path, 'workspace')),
-      ),
+      layoutStore: layouts,
+      openCatalog: (Vault vault, String rootPath, storage) =>
+          indexes.open(vault.id, rootPath, storage),
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '

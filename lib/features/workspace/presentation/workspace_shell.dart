@@ -8,8 +8,8 @@ import '../../../app/layout_mode.dart';
 import '../../../app/settings_page.dart';
 import '../../../design/design.dart';
 import '../../commands/presentation/command.dart';
+import '../../index/application/vault_index.dart';
 import '../../commands/presentation/command_palette.dart';
-import '../../search/application/note_catalog.dart';
 import '../../search/domain/title_search.dart';
 import '../../search/presentation/title_search_panel.dart';
 import '../../notes/application/note_service.dart';
@@ -836,6 +836,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           enabled: hasTab,
           run: () => pane()?.setMode(mode),
         ),
+      if (_notes?.catalog case final VaultIndex index)
+        Command(
+          id: 'vault.rebuildIndex',
+          label: 'Rebuild search index',
+          icon: PlumoIcons.refresh,
+          run: () => unawaited(_rebuildIndex(index)),
+        ),
       Command(
         id: 'note.copyPath',
         label: 'Copy path of this note',
@@ -969,6 +976,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     ];
   }
 
+  /// Empties the vault's index and builds it again from the notes, as the
+  /// user may ask when it seems wrong. Notes stay usable meanwhile.
+  Future<void> _rebuildIndex(VaultIndex index) async {
+    _showMessage('Rebuilding the search index.');
+    await index.rebuild();
+    if (mounted) {
+      _showMessage('The search index is rebuilt.');
+    }
+  }
+
   /// Finds a note by title and opens it in the active group.
   Future<void> _quickOpen() async {
     final FolderTreeController? tree = _tree;
@@ -979,7 +996,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     try {
       final List<VaultPath> notes;
       try {
-        notes = await listNotes(tree.notes.storage);
+        notes = await tree.notes.catalog.notes();
       } on StorageFailure catch (error) {
         _showMessage(error.message);
         return;
@@ -1167,7 +1184,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 : _searching
                 ? TitleSearchPanel(
                     key: _searchPanel,
-                    loadNotes: () => listNotes(tree.notes.storage),
+                    loadNotes: tree.notes.catalog.notes,
                     changes: tree,
                     onOpen: (VaultPath path) => unawaited(_showNote(path)),
                     onClose: _closeSearch,

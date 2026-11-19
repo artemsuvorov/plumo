@@ -42,6 +42,7 @@ class PlumoApp extends StatefulWidget {
     this.settingsStore,
     this.layout,
     this.layoutStore,
+    this.openCatalog,
   });
 
   final VaultService vaultService;
@@ -63,6 +64,10 @@ class PlumoApp extends StatefulWidget {
   /// last for the session.
   final WorkspaceLayoutStore? layoutStore;
 
+  /// Gives each opened vault its index. Without it, notes are listed by
+  /// walking the folders.
+  final NoteCatalogOpener? openCatalog;
+
   @override
   State<PlumoApp> createState() => _PlumoAppState();
 }
@@ -70,6 +75,7 @@ class PlumoApp extends StatefulWidget {
 class _PlumoAppState extends State<PlumoApp> {
   late final VaultListViewModel _vaults = VaultListViewModel(
     widget.vaultService,
+    openCatalog: widget.openCatalog,
   );
 
   late final SettingsController _settings = SettingsController(

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/design.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/presentation/note_editor_page.dart';
-import '../../search/application/note_catalog.dart';
 import '../../search/presentation/title_search_page.dart';
 import '../domain/vault_path.dart';
 import '../../notes/domain/entry_name.dart';
@@ -86,7 +85,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => TitleSearchPage(
-          loadNotes: () => listNotes(widget.notes.storage),
+          loadNotes: widget.notes.catalog.notes,
           onOpen: _openNote,
         ),
       ),

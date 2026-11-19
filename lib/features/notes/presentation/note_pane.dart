@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
+import '../../index/application/vault_index.dart';
 import '../../links/domain/heading_anchor.dart';
 import '../../links/domain/link_resolution.dart';
 import '../../links/presentation/wiki_link_navigation.dart';
@@ -826,6 +827,10 @@ class NotePaneState extends State<NotePane> {
                   state: document.state,
                   words: _wordCount(_controller.text),
                   mode: _mode,
+                  index: switch (widget.notes.catalog) {
+                    final VaultIndex index => index,
+                    _ => null,
+                  },
                 ),
             ],
           ),
@@ -846,19 +851,37 @@ class _StatusBar extends StatelessWidget {
     required this.state,
     required this.words,
     required this.mode,
+    required this.index,
   });
 
   final SaveState state;
   final int words;
   final EditorMode mode;
 
+  /// The vault's index, whose work is shown while it updates.
+  final VaultIndex? index;
+
   @override
   Widget build(BuildContext context) {
+    final VaultIndex? index = this.index;
     return BarStrip(
       child: Row(
         children: <Widget>[
           _SaveIndicator(state: state, compact: true),
           const Spacer(),
+          if (index != null)
+            StreamBuilder<bool>(
+              stream: index.busyChanges,
+              initialData: index.busy,
+              builder: (BuildContext context, AsyncSnapshot<bool> busy) =>
+                  busy.data ?? false
+                  // Notes stay editable; links and lists may lag a moment.
+                  ? const Padding(
+                      padding: EdgeInsets.only(right: Space.l),
+                      child: Text('Updating index'),
+                    )
+                  : const SizedBox.shrink(),
+            ),
           Text(words == 1 ? '1 word' : '$words words'),
           const SizedBox(width: Space.l),
           Text(mode.label),
@@ -925,7 +948,7 @@ class _ReadingPaneState extends State<_ReadingPane> {
     unawaited(() async {
       try {
         final NoteLinkResolver resolver = await loadLinkResolver(
-          widget.notes.storage,
+          widget.notes.catalog,
         );
         if (mounted) {
           setState(() => _resolver = resolver);

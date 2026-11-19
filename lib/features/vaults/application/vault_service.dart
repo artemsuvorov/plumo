@@ -40,8 +40,13 @@ class VaultService {
     required this._registry,
     required this._locations,
     this._random,
+    this._forgetAppData,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
+
+  /// Deletes what the app keeps about a vault outside it (its index and
+  /// saved layout) when the vault is removed.
+  final Future<void> Function(VaultId vault)? _forgetAppData;
 
   final VaultRegistry _registry;
   final VaultLocations _locations;
@@ -143,9 +148,14 @@ class VaultService {
     });
   }
 
-  /// Forgets a vault. Its folder and files stay where they are.
-  Future<void> removeVault(VaultId id) {
-    return _registryChanges.run(() async {
+  /// Forgets a vault and deletes what the app kept about it (its index and
+  /// saved layout). Its folder and notes stay where they are.
+  ///
+  /// The vault is forgotten even if its app data cannot be deleted; then
+  /// this throws [VaultActionRejected] saying so, and the data is deleted
+  /// on a later start.
+  Future<void> removeVault(VaultId id) async {
+    await _registryChanges.run(() async {
       final List<Vault> vaults = await _registry.load();
       await _registry.save(<Vault>[
         for (final Vault vault in vaults)
@@ -153,7 +163,19 @@ class VaultService {
       ]);
       _opened.remove(id);
     });
+    try {
+      await _forgetAppData?.call(id);
+    } on Exception {
+      throw const VaultActionRejected(
+        'The vault was removed, but some of the app\'s data about it could '
+        'not be deleted yet. It is deleted the next time Plumo starts.',
+      );
+    }
   }
+
+  /// The registered vault with [id], or null.
+  Future<Vault?> vaultWithId(VaultId id) async =>
+      (await _registry.load()).where((Vault v) => v.id == id).firstOrNull;
 
   /// The storage of a registered vault, after confirming it is reachable.
   ///

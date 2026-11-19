@@ -177,6 +177,36 @@ void main() {
     );
   });
 
+  test('removing a vault deletes the app data kept about it', () async {
+    final List<VaultId> forgotten = <VaultId>[];
+    final VaultService withData = VaultService(
+      registry: JsonVaultRegistry(dirs.registryFile),
+      locations: LocalVaultLocations(dirs.vaultsHome),
+      forgetAppData: (VaultId id) async => forgotten.add(id),
+    );
+    final Vault vault = await withData.createVault('Personal');
+
+    await withData.removeVault(vault.id);
+
+    expect(forgotten, <VaultId>[vault.id]);
+  });
+
+  test('a vault is removed even when its app data cannot be deleted', () async {
+    final VaultService failing = VaultService(
+      registry: JsonVaultRegistry(dirs.registryFile),
+      locations: LocalVaultLocations(dirs.vaultsHome),
+      forgetAppData: (VaultId id) async =>
+          throw const FileSystemException('in use'),
+    );
+    final Vault vault = await failing.createVault('Personal');
+
+    await expectLater(
+      failing.removeVault(vault.id),
+      throwsA(isA<VaultActionRejected>()),
+    );
+    expect(await failing.listVaults(), isEmpty);
+  });
+
   test('each vault has one storage, so writes share one queue', () async {
     final Vault vault = await service.createVault('Personal');
     expect(

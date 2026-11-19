@@ -15,10 +15,10 @@ import '../domain/link_resolution.dart';
 /// a link) when there is one.
 typedef NoteOpener = void Function(VaultPath note, {String? heading});
 
-/// The vault's notes as a resolver, listed from the files. Until the index
-/// arrives (M4 slice 3) this walks the folders each time.
-Future<NoteLinkResolver> loadLinkResolver(VaultStorage storage) async =>
-    NoteLinkResolver(await listNotes(storage));
+/// The vault's notes as a resolver: from the index, or by walking the
+/// folders while the index cannot answer.
+Future<NoteLinkResolver> loadLinkResolver(NoteCatalog catalog) async =>
+    NoteLinkResolver(await catalog.notes());
 
 /// Follows a wiki link the user activated in the note [from] (ADR-011).
 /// Never throws; problems are explained in a message.
@@ -48,7 +48,7 @@ Future<void> followWikiLink(
 
   final NoteLinkResolver resolver;
   try {
-    resolver = await loadLinkResolver(notes.storage);
+    resolver = await loadLinkResolver(notes.catalog);
   } on StorageFailure catch (error) {
     explain(error.message);
     return;

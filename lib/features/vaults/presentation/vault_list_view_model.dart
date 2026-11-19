@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../notes/application/note_service.dart';
+import '../../search/application/note_catalog.dart';
 import '../application/serialized_vault_storage.dart';
 import '../application/vault_service.dart';
 import '../domain/vault.dart';
@@ -46,10 +47,21 @@ final class VaultActionFailed<T> extends VaultActionResult<T> {
 }
 
 /// State and actions for the list of registered vaults.
+/// Gives an opened vault its note catalog (the app's index). [rootPath] is
+/// the vault's folder on this device.
+typedef NoteCatalogOpener = Future<NoteCatalog> Function(
+  Vault vault,
+  String rootPath,
+  SerializedVaultStorage storage,
+);
+
 class VaultListViewModel extends ChangeNotifier {
-  VaultListViewModel(this._service);
+  VaultListViewModel(this._service, {this._openCatalog});
 
   final VaultService _service;
+
+  /// Without one, notes are listed by walking the folders.
+  final NoteCatalogOpener? _openCatalog;
   final Expando<NoteService> _noteServices = Expando<NoteService>();
 
   VaultListState _state = const VaultListLoading();
@@ -95,8 +107,37 @@ class VaultListViewModel extends ChangeNotifier {
   Future<VaultActionResult<NoteService>> openVault(VaultId id) {
     return _act(() async {
       final SerializedVaultStorage storage = await _service.openVault(id);
-      return _noteServices[storage] ??= NoteService(storage);
+      final NoteService? known = _noteServices[storage];
+      if (known != null) {
+        return known;
+      }
+      return _noteServices[storage] = NoteService(
+        storage,
+        catalog: await _catalogOf(id, storage),
+      );
     }, reload: false);
+  }
+
+  /// The vault's index, or null (walk the folders) when there is none or
+  /// it cannot be started: the vault opens either way.
+  Future<NoteCatalog?> _catalogOf(
+    VaultId id,
+    SerializedVaultStorage storage,
+  ) async {
+    final NoteCatalogOpener? open = _openCatalog;
+    final Vault? vault = await _service.vaultWithId(id);
+    if (open == null || vault == null) {
+      return null;
+    }
+    try {
+      return await open(
+        vault,
+        _service.describeEntry(vault, VaultPath.root),
+        storage,
+      );
+    } on Exception {
+      return null;
+    }
   }
 
   Future<VaultActionResult<T>> _act<T>(

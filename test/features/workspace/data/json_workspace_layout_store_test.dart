@@ -183,4 +183,25 @@ void main() {
       throwsA(isA<LayoutNotSaved>()),
     );
   });
+
+  test('forgetting a vault deletes its layout and set-aside copies', () async {
+    const VaultId other = VaultId('9999ffff');
+    await store.save(vault, sample());
+    await store.save(other, sample());
+    File('${fileOf(vault).path}.unreadable-20261117').writeAsStringSync('x');
+
+    await store.forget(vault);
+
+    expect(files(), <String>['${other.value}.json']);
+  });
+
+  test('layouts of vaults that are no longer known are swept', () async {
+    const VaultId other = VaultId('9999ffff');
+    await store.save(vault, sample());
+    await store.save(other, sample());
+
+    store.sweep(<VaultId>{vault});
+
+    expect(files(), <String>['${vault.value}.json']);
+  });
 }
