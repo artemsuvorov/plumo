@@ -30,15 +30,19 @@ class LocalVaultStorageFixture implements VaultStorageFixture {
   LocalVaultStorageFixture._(this._base, this.storage);
 
   static Future<LocalVaultStorageFixture> create(
-    Directory baseDirectory,
-  ) async {
+    Directory baseDirectory, {
+    bool blocking = false,
+  }) async {
     final Directory base = await baseDirectory.createTemp('plumo_contract_');
     final Directory vault = Directory(p.join(base.path, 'vault'));
     await vault.create();
     final Directory outside = Directory(p.join(base.path, 'outside'));
     await outside.create();
     await File(p.join(outside.path, 'secret.md')).writeAsString('secret');
-    return LocalVaultStorageFixture._(base, LocalVaultStorage(vault.path));
+    return LocalVaultStorageFixture._(
+      base,
+      LocalVaultStorage(vault.path, blocking: blocking),
+    );
   }
 
   final Directory _base;

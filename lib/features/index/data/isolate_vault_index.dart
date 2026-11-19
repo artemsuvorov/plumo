@@ -170,7 +170,9 @@ Future<void> _worker((SendPort, String, String) setup) async {
   final File database = File(
     '$folderPath${Platform.pathSeparator}index.sqlite',
   );
-  final VaultStorage storage = LocalVaultStorage(rootPath);
+  // This isolate only reads the vault, so blocking reads cost nothing
+  // here and are far faster on Android.
+  final VaultStorage storage = LocalVaultStorage(rootPath, blocking: true);
   final VaultIndexer indexer = VaultIndexer(
     storage: storage,
     openStore: () => SqliteIndexStore.open(database),

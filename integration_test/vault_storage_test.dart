@@ -33,6 +33,16 @@ void main() {
     );
   });
 
+  // As the index isolate reads the vault.
+  group('blocking storage contract on ${Platform.operatingSystem}', () {
+    vaultStorageContract(
+      () async => LocalVaultStorageFixture.create(
+        await _platformBase(),
+        blocking: true,
+      ),
+    );
+  });
+
   group('vault registry on ${Platform.operatingSystem}', () {
     late Directory documents;
     late Directory support;

@@ -18,10 +18,17 @@ import '../domain/vault_storage.dart';
 /// Mutations are not serialized here; callers go through
 /// `SerializedVaultStorage`, which owns the vault's write queue.
 class LocalVaultStorage implements VaultStorage {
-  LocalVaultStorage(String rootPath)
+  LocalVaultStorage(String rootPath, {this.blocking = false})
     : _root = p.normalize(p.absolute(rootPath));
 
   final String _root;
+
+  /// Whether reads (checks, listing, metadata, file contents) block the
+  /// calling isolate instead of going through the I/O thread pool. Only
+  /// for a background isolate whose job is reading the vault, the index:
+  /// there it was about a hundred times faster on Android (M4 slice 3
+  /// timings), and blocking holds up nothing else. The same checks run.
+  final bool blocking;
 
   String _absolute(VaultPath path) =>
       path.isRoot ? _root : p.joinAll(<String>[_root, ...path.segments]);
@@ -41,9 +48,13 @@ class LocalVaultStorage implements VaultStorage {
     return _guard(directory, () async {
       await _expectKind(directory, VaultEntryKind.directory);
       final List<VaultEntry> entries = <VaultEntry>[];
-      await for (final FileSystemEntity entity in Directory(
-        _absolute(directory),
-      ).list(followLinks: false)) {
+      final Directory folder = Directory(_absolute(directory));
+      await for (final FileSystemEntity entity
+          in blocking
+              ? Stream<FileSystemEntity>.fromIterable(
+                  folder.listSync(followLinks: false),
+                )
+              : folder.list(followLinks: false)) {
         final String name = p.basename(entity.path);
         if (VaultPath.segmentProblem(name) != null) {
           // Names the app cannot address portably (for example containing
@@ -82,7 +93,8 @@ class LocalVaultStorage implements VaultStorage {
   Future<Uint8List> readBytes(VaultPath file) {
     return _guard(file, () async {
       await _expectKind(file, VaultEntryKind.file);
-      return File(_absolute(file)).readAsBytes();
+      final File target = File(_absolute(file));
+      return blocking ? target.readAsBytesSync() : target.readAsBytes();
     });
   }
 
@@ -243,7 +255,9 @@ class LocalVaultStorage implements VaultStorage {
   }
 
   Future<VaultEntry> _entry(VaultPath path, VaultEntryKind kind) async {
-    final FileStat stat = await FileStat.stat(_absolute(path));
+    final FileStat stat = blocking
+        ? FileStat.statSync(_absolute(path))
+        : await FileStat.stat(_absolute(path));
     return VaultEntry(
       path: path,
       kind: kind,
@@ -252,11 +266,14 @@ class LocalVaultStorage implements VaultStorage {
     );
   }
 
-  Future<FileSystemEntityType> _type(VaultPath path) =>
-      FileSystemEntity.type(_absolute(path), followLinks: false);
+  Future<FileSystemEntityType> _type(VaultPath path) async => blocking
+      ? FileSystemEntity.typeSync(_absolute(path), followLinks: false)
+      : FileSystemEntity.type(_absolute(path), followLinks: false);
 
   Future<void> _ensureRoot() async {
-    final FileSystemEntityType type = await FileSystemEntity.type(_root);
+    final FileSystemEntityType type = blocking
+        ? FileSystemEntity.typeSync(_root)
+        : await FileSystemEntity.type(_root);
     if (type != FileSystemEntityType.directory) {
       throw const VaultUnavailable();
     }
