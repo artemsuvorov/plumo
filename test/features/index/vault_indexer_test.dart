@@ -128,6 +128,9 @@ class _FailingStore implements IndexStore {
   @override
   List<VaultPath> candidates(String target) => inner.candidates(target);
   @override
+  List<StoredLink> linksThatMayName(VaultPath note) =>
+      inner.linksThatMayName(note);
+  @override
   List<VaultPath> search(String query, {int limit = 50}) =>
       inner.search(query, limit: limit);
   @override

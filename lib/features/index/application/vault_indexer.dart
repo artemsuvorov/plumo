@@ -5,6 +5,7 @@ import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../../vaults/domain/visible_entries.dart';
+import '../domain/backlink.dart';
 import '../domain/indexed_note.dart';
 import 'derive_indexed_note.dart';
 import 'index_store.dart';
@@ -175,6 +176,36 @@ final class VaultIndexer {
 
   List<VaultPath>? candidates(String target) =>
       _query((IndexStore s) => s.candidates(target));
+
+  /// The links that lead to [note], by source path and position, or null
+  /// when the index cannot answer now. A link that may mean several notes
+  /// is included, marked with the others (ADR-011, section 7). Links to
+  /// a heading of the same note (`[[#Heading]]`) are navigation within a
+  /// note and are not backlinks.
+  List<Backlink>? backlinks(VaultPath note) => _query((IndexStore store) {
+    final Map<String, List<VaultPath>> named = <String, List<VaultPath>>{};
+    return <Backlink>[
+      for (final StoredLink link in store.linksThatMayName(note))
+        if ((named[link.target] ??= store.candidates(link.target))
+            case final List<VaultPath> candidates
+            when candidates.contains(note))
+          Backlink(
+            source: link.source,
+            position: link.position,
+            heading: link.heading,
+            label: link.label,
+            start: link.start,
+            end: link.end,
+            context: link.context,
+            contextStart: link.contextStart,
+            contextEnd: link.contextEnd,
+            alsoMeans: <VaultPath>[
+              for (final VaultPath c in candidates)
+                if (c != note) c,
+            ],
+          ),
+    ];
+  });
 
   List<VaultPath>? search(String query) =>
       _query((IndexStore s) => s.search(query));

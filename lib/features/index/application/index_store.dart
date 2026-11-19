@@ -16,6 +16,20 @@ final class IndexUnusable implements Exception {
 /// What reconciliation compares with the files: size, time, and hash.
 typedef StoredFileState = ({int size, int modified, String hash});
 
+/// A stored wiki link, as backlinks show it.
+typedef StoredLink = ({
+  VaultPath source,
+  int position,
+  String target,
+  String? heading,
+  String? label,
+  int? start,
+  int? end,
+  String context,
+  int contextStart,
+  int contextEnd,
+});
+
 /// A vault's stored index, as the indexer uses it. The SQLite store is the
 /// one implementation; the port lets tests wrap it to make it fail.
 ///
@@ -42,6 +56,10 @@ abstract interface class IndexStore {
   Map<VaultPath, StoredFileState> fileStates();
   List<VaultPath> notes();
   List<VaultPath> candidates(String target);
+
+  /// The links whose target key may name [note], in source order by
+  /// source path. Which of them lead to it is decided with [candidates].
+  List<StoredLink> linksThatMayName(VaultPath note);
   List<VaultPath> search(String query, {int limit});
 
   /// Every stored fact in a canonical order, for comparing two indexes.

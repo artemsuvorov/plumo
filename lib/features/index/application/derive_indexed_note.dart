@@ -1,13 +1,36 @@
 import 'package:crypto/crypto.dart';
 
 import '../../links/domain/heading_anchor.dart';
+import '../../links/domain/link_context.dart';
+import '../../links/domain/link_target_key.dart';
 import '../../markdown/data/markdown_package_parser.dart';
 import '../../markdown/domain/markdown_document.dart';
 import '../../markdown/domain/wiki_link_locator.dart';
 import '../../notes/domain/note_text_format.dart';
-import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../domain/indexed_note.dart';
+
+IndexedLink _link(
+  WikiLinkInline link,
+  LinkContext context,
+  LocatedWikiLink? located,
+) {
+  final ({LinkTargetKind kind, String key}) target = linkTargetKey(
+    link.parts.target,
+  );
+  return IndexedLink(
+    target: link.parts.target,
+    heading: link.parts.heading,
+    label: link.parts.label,
+    targetKind: target.kind,
+    targetKey: target.key,
+    start: located?.start,
+    end: located?.end,
+    context: context.text,
+    contextStart: context.start,
+    contextEnd: context.end,
+  );
+}
 
 /// The hash the index keeps of a note's bytes: SHA-256 in hex.
 String contentHash(List<int> bytes) => sha256.convert(bytes).toString();
@@ -39,6 +62,7 @@ IndexedNote deriveIndexedNote(
   final List<WikiLinkInline> parsed = wikiLinksOf(document);
   final ({List<LocatedWikiLink> links, bool agrees}) located =
       locateWikiLinksChecked(text, document);
+  final List<LinkContext> contexts = linkContextsOf(document);
   return IndexedNote(
     path: path,
     size: bytes.length,
@@ -54,14 +78,7 @@ IndexedNote deriveIndexedNote(
       // The parser decides what the links are; the locator only adds
       // positions, and only when the two agree.
       for (final (int i, WikiLinkInline link) in parsed.indexed)
-        IndexedLink(
-          target: link.parts.target,
-          heading: link.parts.heading,
-          label: link.parts.label,
-          targetKey: nameKey(link.parts.target),
-          start: located.agrees ? located.links[i].start : null,
-          end: located.agrees ? located.links[i].end : null,
-        ),
+        _link(link, contexts[i], located.agrees ? located.links[i] : null),
     ],
   );
 }

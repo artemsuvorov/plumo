@@ -25,7 +25,7 @@ const int _sqliteNotADb = 26;
 final class SqliteIndexStore implements IndexStore {
   SqliteIndexStore._(this._db);
 
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
 
   final Database _db;
 
@@ -73,6 +73,7 @@ final class SqliteIndexStore implements IndexStore {
         id INTEGER PRIMARY KEY,
         path TEXT NOT NULL UNIQUE,
         path_key TEXT NOT NULL,
+        stem_key TEXT NOT NULL,
         title TEXT NOT NULL,
         title_key TEXT NOT NULL,
         size INTEGER NOT NULL,
@@ -82,6 +83,7 @@ final class SqliteIndexStore implements IndexStore {
       );
       CREATE INDEX notes_title_key ON notes(title_key);
       CREATE INDEX notes_path_key ON notes(path_key);
+      CREATE INDEX notes_stem_key ON notes(stem_key);
       CREATE TABLE headings(
         note INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
         position INTEGER NOT NULL,
@@ -96,12 +98,16 @@ final class SqliteIndexStore implements IndexStore {
         target TEXT NOT NULL,
         heading TEXT,
         label TEXT,
+        target_kind TEXT NOT NULL,
         target_key TEXT NOT NULL,
         start INTEGER,
-        end INTEGER
+        end INTEGER,
+        context TEXT NOT NULL,
+        context_start INTEGER NOT NULL,
+        context_end INTEGER NOT NULL
       );
       CREATE INDEX links_note ON links(note);
-      CREATE INDEX links_target_key ON links(target_key);
+      CREATE INDEX links_target ON links(target_kind, target_key);
       CREATE VIRTUAL TABLE notes_fts USING fts5(
         title, body, tokenize = 'unicode61 remove_diacritics 2'
       );
@@ -215,11 +221,12 @@ final class SqliteIndexStore implements IndexStore {
 
   void _insert(IndexedNote note) {
     _db.execute(
-      'INSERT INTO notes(path, path_key, title, title_key, size, modified, '
-      'hash, readable) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO notes(path, path_key, stem_key, title, title_key, size, '
+      'modified, hash, readable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       <Object>[
         note.path.toString(),
         note.pathKeys.join('/'),
+        note.stemKey,
         note.title,
         note.titleKey,
         note.size,
@@ -244,16 +251,20 @@ final class SqliteIndexStore implements IndexStore {
     }
     for (final (int i, IndexedLink l) in note.links.indexed) {
       _db.execute(
-        'INSERT INTO links VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO links VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         <Object?>[
           id,
           i,
           l.target,
           l.heading,
           l.label,
+          l.targetKind.name,
           l.targetKey,
           l.start,
           l.end,
+          l.context,
+          l.contextStart,
+          l.contextEnd,
         ],
       );
     }
@@ -344,6 +355,36 @@ final class SqliteIndexStore implements IndexStore {
     );
   }
 
+  @override
+  List<StoredLink> linksThatMayName(VaultPath note) => <StoredLink>[
+    for (final Row r in _db.select(
+      // By key only: which of these really lead to the note is decided by
+      // the full lookup rules (candidates), as for any link.
+      'SELECT s.path, l.position, l.target, l.heading, l.label, l.start, '
+      'l.end, l.context, l.context_start, l.context_end '
+      'FROM notes t JOIN links l JOIN notes s ON s.id = l.note '
+      'WHERE t.path = ? AND ('
+      "(l.target_kind = 'title' AND l.target_key = t.title_key) OR "
+      "(l.target_kind = 'path' AND (l.target_key = t.stem_key OR "
+      '(length(t.stem_key) > length(l.target_key) AND '
+      "substr(t.stem_key, -length(l.target_key) - 1) = '/' || l.target_key)))"
+      ') ORDER BY s.path, l.position',
+      <Object>[note.toString()],
+    ))
+      (
+        source: VaultPath.parse(r.columnAt(0) as String),
+        position: r.columnAt(1) as int,
+        target: r.columnAt(2) as String,
+        heading: r.columnAt(3) as String?,
+        label: r.columnAt(4) as String?,
+        start: r.columnAt(5) as int?,
+        end: r.columnAt(6) as int?,
+        context: r.columnAt(7) as String,
+        contextStart: r.columnAt(8) as int,
+        contextEnd: r.columnAt(9) as int,
+      ),
+  ];
+
   /// Notes matching every word of [query] as a prefix, best first: title
   /// hits weigh ten times body hits, ties by path. Deliberately basic
   /// until M4 slice 5.
@@ -376,11 +417,11 @@ final class SqliteIndexStore implements IndexStore {
   String dump() {
     final StringBuffer out = StringBuffer();
     for (final Row r in _db.select(
-      'SELECT n.path, n.path_key, n.title, n.title_key, n.size, n.modified, '
-      'n.hash, n.readable, f.title, f.body FROM notes n '
+      'SELECT n.path, n.path_key, n.stem_key, n.title, n.title_key, n.size, '
+      'n.modified, n.hash, n.readable, f.title, f.body FROM notes n '
       'JOIN notes_fts f ON f.rowid = n.id ORDER BY n.path',
     )) {
-      out.writeln(<Object?>[for (int i = 0; i < 10; i++) r.columnAt(i)]);
+      out.writeln(<Object?>[for (int i = 0; i < 11; i++) r.columnAt(i)]);
     }
     for (final Row r in _db.select(
       'SELECT n.path, h.position, h.level, h.text, h.key FROM headings h '
@@ -389,11 +430,12 @@ final class SqliteIndexStore implements IndexStore {
       out.writeln(<Object?>['h', for (int i = 0; i < 5; i++) r.columnAt(i)]);
     }
     for (final Row r in _db.select(
-      'SELECT n.path, l.position, l.target, l.heading, l.label, l.target_key, '
-      'l.start, l.end FROM links l JOIN notes n ON n.id = l.note '
-      'ORDER BY n.path, l.position',
+      'SELECT n.path, l.position, l.target, l.heading, l.label, '
+      'l.target_kind, l.target_key, l.start, l.end, l.context, '
+      'l.context_start, l.context_end FROM links l '
+      'JOIN notes n ON n.id = l.note ORDER BY n.path, l.position',
     )) {
-      out.writeln(<Object?>['l', for (int i = 0; i < 8; i++) r.columnAt(i)]);
+      out.writeln(<Object?>['l', for (int i = 0; i < 12; i++) r.columnAt(i)]);
     }
     final int orphans =
         _db

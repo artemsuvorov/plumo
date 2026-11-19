@@ -1,4 +1,5 @@
 import '../../links/domain/heading_anchor.dart';
+import '../../links/domain/link_target_key.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
@@ -7,7 +8,7 @@ import '../../vaults/domain/vault_path.dart';
 /// the Markdown parser, the link locator, heading rules, and [nameKey].
 /// Bump it when any of them changes; an index of another version is
 /// rebuilt (ADR-012).
-const int indexDerivationVersion = 1;
+const int indexDerivationVersion = 2;
 
 /// Whether [path] is a note the index holds: a Markdown file that the tree
 /// shows, with no hidden (dot-named) folder or file on its way.
@@ -33,17 +34,29 @@ final class IndexedLink {
     required this.target,
     required this.heading,
     required this.label,
+    required this.targetKind,
     required this.targetKey,
     required this.start,
     required this.end,
+    required this.context,
+    required this.contextStart,
+    required this.contextEnd,
   });
 
   final String target;
   final String? heading;
   final String? label;
 
-  /// [nameKey] of [target], for finding the links that may lead to a note.
+  /// What [target] names, reduced to a lookup key by [linkTargetKey], for
+  /// finding the links that may lead to a note.
+  final LinkTargetKind targetKind;
   final String targetKey;
+
+  /// The plain text around the link, with the link's own text at
+  /// [contextStart]..[contextEnd], for showing backlinks.
+  final String context;
+  final int contextStart;
+  final int contextEnd;
 
   /// The link's range in the note's text, or null when the locator and the
   /// parser disagree on this note (ADR-011, section 3).
@@ -89,6 +102,15 @@ final class IndexedNote {
 
   /// [nameKey] of the title.
   String get titleKey => nameKey(title);
+
+  /// The path's keys without the `.md` of the file name, as path-qualified
+  /// link targets are keyed.
+  String get stemKey {
+    final String key = pathKeys.join('/');
+    return key.endsWith(noteExtension)
+        ? key.substring(0, key.length - noteExtension.length)
+        : key;
+  }
 
   /// [nameKey] of each segment of the path.
   List<String> get pathKeys => <String>[

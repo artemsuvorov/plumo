@@ -110,7 +110,7 @@ A heading anchor does not affect which note a link resolves to. It only chooses 
 
 ### 7. Backlinks
 
-The backlinks of note N are the links, in any note including N, that resolve to N. An ambiguous link is listed under every candidate, marked as ambiguous. Unresolved links are kept in the index by target text so that creating or renaming a note can make them resolve without a full rebuild. Embeds and Markdown links are not backlinks in M4.
+The backlinks of note N are the links, in any note including N, that resolve to N. An ambiguous link is listed under every candidate, marked as ambiguous. Unresolved links are kept in the index by target text so that creating or renaming a note can make them resolve without a full rebuild. Embeds and Markdown links are not backlinks in M4. A link to a heading of the same note (`[[#Heading]]`) is navigation within the note and not a backlink (settled in slice 4); a link in N that names N by title is one.
 
 ### 8. Updating links after rename or move
 
