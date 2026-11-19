@@ -12,6 +12,7 @@ import '../../vaults/domain/vault_storage.dart';
 import '../application/vault_index.dart';
 import '../application/vault_indexer.dart';
 import '../domain/backlink.dart';
+import '../domain/search_hit.dart';
 import 'sqlite_index_store.dart';
 
 /// A dirty marker as a file beside the index, so a crash leaves it behind.
@@ -135,6 +136,12 @@ final class IsolateVaultIndex implements VaultIndex {
   }
 
   @override
+  Future<List<SearchHit>?> search(String query) async {
+    final Object? answer = await _ask('search', query);
+    return answer is List<SearchHit> ? answer : null;
+  }
+
+  @override
   bool get busy => _busy;
 
   @override
@@ -211,6 +218,8 @@ Future<void> _worker((SendPort, String, String) setup) async {
         indexer.notify(argument! as VaultChange);
       case 'notes':
         replies.send((id, indexer.notes()));
+      case 'search':
+        replies.send((id, indexer.search(argument! as String)));
       case 'backlinks':
         replies.send((id, indexer.backlinks(argument! as VaultPath)));
       case 'reconcile':

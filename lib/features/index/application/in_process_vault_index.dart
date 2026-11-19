@@ -2,6 +2,7 @@ import '../../search/application/note_catalog.dart';
 import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../domain/backlink.dart';
+import '../domain/search_hit.dart';
 import 'vault_index.dart';
 import 'vault_indexer.dart';
 
@@ -26,6 +27,9 @@ final class InProcessVaultIndex implements VaultIndex {
   @override
   Future<List<Backlink>?> backlinks(VaultPath note) async =>
       indexer.backlinks(note);
+
+  @override
+  Future<List<SearchHit>?> search(String query) async => indexer.search(query);
 
   @override
   bool get busy => indexer.busy;

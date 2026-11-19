@@ -6,6 +6,7 @@ import 'package:plumo/features/index/application/vault_index.dart';
 import 'package:plumo/features/index/application/vault_indexer.dart';
 import 'package:plumo/features/index/data/vault_indexes.dart';
 import 'package:plumo/features/index/domain/backlink.dart';
+import 'package:plumo/features/index/domain/search_hit.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
@@ -56,7 +57,11 @@ void main() {
       _p('Work/Fresh.md'),
       _p('Work/b.md'),
     ]);
-    // Backlinks come from the isolate too, after the rename.
+    // Search and backlinks come from the isolate too, after the rename.
+    final List<SearchHit>? hits = await index.search('alph');
+    expect(hits!.map((SearchHit h) => '${h.note} ${h.inTitle}'), <String>[
+      'Alpha.md true',
+    ]);
     final List<Backlink>? back = await index.backlinks(_p('Work/b.md'));
     expect(back!.map((Backlink b) => '${b.source}'), <String>['Alpha.md']);
     expect(
