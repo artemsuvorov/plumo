@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:plumo/features/index/application/derive_indexed_note.dart';
+import 'package:plumo/features/index/application/index_store.dart';
 import 'package:plumo/features/index/data/sqlite_index_store.dart';
 import 'package:plumo/features/index/domain/indexed_note.dart';
 import 'package:plumo/features/links/domain/link_resolution.dart';

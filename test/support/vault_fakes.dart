@@ -48,11 +48,19 @@ class FakeVaultStorage implements VaultStorage {
   /// Number of file writes that succeeded.
   int writeCount = 0;
 
+  /// When each file was last written. A move keeps it, as a rename does on
+  /// a real filesystem. Every write gets a later time than the one before.
+  final Map<VaultPath, DateTime> modifiedTimes = <VaultPath, DateTime>{};
+  int _clock = 0;
+
+  DateTime _tick() => DateTime(2026).add(Duration(seconds: ++_clock));
+
   /// Adds a file and any missing parent folders.
   void addFile(String path, [String text = '']) {
     final VaultPath file = VaultPath.parse(path);
     _addParents(file);
     files[file] = Uint8List.fromList(utf8.encode(text));
+    modifiedTimes[file] = _tick();
   }
 
   /// Adds a folder and any missing parent folders.
@@ -102,7 +110,7 @@ class FakeVaultStorage implements VaultStorage {
       path: path,
       kind: bytes == null ? VaultEntryKind.directory : VaultEntryKind.file,
       size: bytes?.length ?? 0,
-      modified: DateTime(2026),
+      modified: modifiedTimes[path] ?? DateTime(2026),
     );
   }
 
@@ -166,6 +174,7 @@ class FakeVaultStorage implements VaultStorage {
       throw EntryAlreadyExists(file);
     }
     files[file] = Uint8List.fromList(bytes);
+    modifiedTimes[file] = _tick();
     writeCount++;
   }
 
@@ -211,6 +220,13 @@ class FakeVaultStorage implements VaultStorage {
       for (final VaultPath folder in folders)
         if (folder.isWithin(from)) moved(folder),
     };
+    final Map<VaultPath, DateTime> movedTimes = <VaultPath, DateTime>{
+      for (final MapEntry<VaultPath, DateTime> time in modifiedTimes.entries)
+        if (time.key.isWithin(from)) moved(time.key): time.value,
+    };
+    modifiedTimes
+      ..removeWhere((VaultPath path, _) => path.isWithin(from))
+      ..addAll(movedTimes);
     files.removeWhere((VaultPath path, _) => path.isWithin(from));
     folders.removeWhere((VaultPath path) => path.isWithin(from));
     files.addAll(movedFiles);
@@ -232,6 +248,7 @@ class FakeVaultStorage implements VaultStorage {
     }
     files.removeWhere((VaultPath other, _) => other.isWithin(path));
     folders.removeWhere((VaultPath other) => other.isWithin(path));
+    modifiedTimes.removeWhere((VaultPath other, _) => other.isWithin(path));
   }
 }
 

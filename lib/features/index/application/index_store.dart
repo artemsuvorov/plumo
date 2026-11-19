@@ -1,0 +1,54 @@
+import '../../vaults/domain/vault_path.dart';
+import '../domain/indexed_note.dart';
+
+/// The stored index cannot be used as it is: damaged, written by another
+/// schema or derivation version, or not a database at all. Its files are
+/// deleted and it is rebuilt from the notes (ADR-012, "Recovery").
+final class IndexUnusable implements Exception {
+  const IndexUnusable(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'IndexUnusable: $reason';
+}
+
+/// What reconciliation compares with the files: size, time, and hash.
+typedef StoredFileState = ({int size, int modified, String hash});
+
+/// A vault's stored index, as the indexer uses it. The SQLite store is the
+/// one implementation; the port lets tests wrap it to make it fail.
+///
+/// Methods are synchronous and may throw; the indexer turns every failure
+/// into a dirty index or a rebuild, never into a failed note write.
+abstract interface class IndexStore {
+  /// False while a rebuild has not finished, also after a crash in one.
+  bool get complete;
+
+  /// Empties the index for a rebuild; [complete] is false until
+  /// [markComplete].
+  void clear();
+  void markComplete();
+
+  void putAll(Iterable<IndexedNote> notes);
+  void remove(VaultPath path);
+
+  /// Removes every note at or below [path].
+  void removeWithin(VaultPath path);
+
+  /// Records a new size and time for a note whose content is unchanged.
+  void touch(VaultPath path, {required int size, required int modified});
+
+  Map<VaultPath, StoredFileState> fileStates();
+  List<VaultPath> notes();
+  List<VaultPath> candidates(String target);
+  List<VaultPath> search(String query, {int limit});
+
+  /// Every stored fact in a canonical order, for comparing two indexes.
+  String dump();
+
+  /// What SQLite's own checks found, or null when they pass.
+  String? integrityProblem();
+
+  void close();
+}

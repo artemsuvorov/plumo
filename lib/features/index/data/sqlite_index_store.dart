@@ -5,19 +5,8 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
+import '../application/index_store.dart';
 import '../domain/indexed_note.dart';
-
-/// The stored index cannot be used as it is: damaged, written by another
-/// schema or derivation version, or not a database at all. Its files are
-/// deleted and it is rebuilt from the notes (ADR-012, "Recovery").
-final class IndexUnusable implements Exception {
-  const IndexUnusable(this.reason);
-
-  final String reason;
-
-  @override
-  String toString() => 'IndexUnusable: $reason';
-}
 
 /// Whether [error] means the database file itself is damaged, as opposed
 /// to a passing problem such as a full disk or a busy lock.
@@ -28,15 +17,12 @@ bool isCorruption(Object error) =>
 const int _sqliteCorrupt = 11;
 const int _sqliteNotADb = 26;
 
-/// What reconciliation compares with the files: size, time, and hash.
-typedef StoredFileState = ({int size, int modified, String hash});
-
 /// One vault's index in a SQLite database (ADR-012). Synchronous: it is
 /// used only by the indexer, in the index isolate, which owns the one
 /// connection.
 ///
 /// Every key column comes from [nameKey] and nothing else.
-final class SqliteIndexStore {
+final class SqliteIndexStore implements IndexStore {
   SqliteIndexStore._(this._db);
 
   static const int schemaVersion = 1;
@@ -144,13 +130,16 @@ final class SqliteIndexStore {
     }
   }
 
+  @override
   void close() => _db.close();
 
   /// False while a rebuild has not finished, also after a crash in one.
+  @override
   bool get complete => _meta(_db, 'state') == 'complete';
 
   /// Empties the index for a rebuild; [complete] stays false until
   /// [markComplete].
+  @override
   void clear() {
     _transaction(() {
       _db.execute("UPDATE meta SET value = 'rebuilding' WHERE key = 'state'");
@@ -161,11 +150,13 @@ final class SqliteIndexStore {
     });
   }
 
+  @override
   void markComplete() =>
       _db.execute("UPDATE meta SET value = 'complete' WHERE key = 'state'");
 
   /// Stores [notes], replacing what was stored at their paths, in one
   /// transaction.
+  @override
   void putAll(Iterable<IndexedNote> notes) {
     _transaction(() {
       for (final IndexedNote note in notes) {
@@ -176,9 +167,11 @@ final class SqliteIndexStore {
   }
 
   /// Removes the note at [path], if stored.
+  @override
   void remove(VaultPath path) => _transaction(() => _remove(path));
 
   /// Removes every note at or below [path] (a folder or a note).
+  @override
   void removeWithin(VaultPath path) {
     _transaction(() {
       final String prefix = '$path/';
@@ -197,6 +190,7 @@ final class SqliteIndexStore {
 
   /// Records that the note at [path] has [size] and [modified] while its
   /// content is unchanged (the hash matched).
+  @override
   void touch(VaultPath path, {required int size, required int modified}) {
     _db.execute(
       'UPDATE notes SET size = ?, modified = ? WHERE path = ?',
@@ -281,6 +275,7 @@ final class SqliteIndexStore {
   // --- Queries ---------------------------------------------------------------
 
   /// Every note's file state, for reconciliation.
+  @override
   Map<VaultPath, StoredFileState> fileStates() => <VaultPath, StoredFileState>{
     for (final Row row in _db.select(
       'SELECT path, size, modified, hash FROM notes',
@@ -293,6 +288,7 @@ final class SqliteIndexStore {
   };
 
   /// Every indexed note, ordered by path.
+  @override
   List<VaultPath> notes() => <VaultPath>[
     for (final Row row in _db.select('SELECT path FROM notes ORDER BY path'))
       VaultPath.parse(row.columnAt(0) as String),
@@ -303,6 +299,7 @@ final class SqliteIndexStore {
   /// segment boundaries; a bare target by title key. Empty for a target
   /// that names no note or is not a plain title or path. The result must
   /// equal `NoteLinkResolver`'s candidates; a test holds the two together.
+  @override
   List<VaultPath> candidates(String target) {
     final String t = target.trim();
     if (t.isEmpty || t.contains(r'\')) {
@@ -350,6 +347,7 @@ final class SqliteIndexStore {
   /// Notes matching every word of [query] as a prefix, best first: title
   /// hits weigh ten times body hits, ties by path. Deliberately basic
   /// until M4 slice 5.
+  @override
   List<VaultPath> search(String query, {int limit = 50}) {
     final List<String> words = query
         .split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true))
@@ -374,6 +372,7 @@ final class SqliteIndexStore {
 
   /// Every stored fact in a canonical order, without row ids: two indexes
   /// of the same notes give the same text, however they were built.
+  @override
   String dump() {
     final StringBuffer out = StringBuffer();
     for (final Row r in _db.select(
@@ -411,6 +410,7 @@ final class SqliteIndexStore {
 
   /// SQLite's own checks of the database and the full-text table. Returns
   /// what they found, or null when both pass.
+  @override
   String? integrityProblem() {
     final String quick =
         _db.select('PRAGMA quick_check').first.columnAt(0) as String;
