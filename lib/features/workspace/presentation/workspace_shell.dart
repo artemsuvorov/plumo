@@ -843,6 +843,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         run: () => pane()?.saveNow(),
       ),
       Command(
+        id: 'note.find',
+        label: 'Find in note',
+        icon: PlumoIcons.search,
+        shortcuts: const <SingleActivator>[WorkspaceKeys.findInNote],
+        enabled: hasTab,
+        run: () => pane()?.openFind(),
+      ),
+      Command(
         id: 'note.toggleReading',
         label: 'Switch between reading and editing',
         icon: PlumoIcons.read,

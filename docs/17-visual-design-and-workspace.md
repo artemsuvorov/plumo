@@ -186,6 +186,7 @@ Shortcut map (Windows), settled in slice 6. Every binding is a command in the wo
 | `Ctrl+Shift+P` | Command palette |
 | `Ctrl+O` or `Ctrl+P` | Quick open: find a note by title |
 | `Ctrl+Shift+F` | Search notes in the sidebar |
+| `Ctrl+F` | Find in the open note (`Enter`/`F3` next, `Shift+Enter`/`Shift+F3` previous, `Esc` closes) |
 | `Ctrl+N` / `Ctrl+Shift+N` | New note / New folder (in the selected folder) |
 | `F2` | Rename the open note, or the selected entry |
 | `Ctrl+S` | Save now |

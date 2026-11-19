@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/design/design.dart';
 import 'package:plumo/features/markdown/presentation/markdown_view.dart';
+import 'package:plumo/features/notes/presentation/find_bar.dart';
 import 'package:plumo/features/notes/presentation/note_pane.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
@@ -686,6 +687,33 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(newNote(), findsNothing);
+  }, variant: desktop);
+
+  testWidgets('Ctrl+F finds in the active note from the tree', (tester) async {
+    (await givenVault(tester, 'Work')).addFile('a.md', 'alpha alpha');
+    await pumpWorkspace(tester);
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    // The keyboard is in the tree, not in the note.
+    await tester.tap(inTree('a'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FindBar), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(FindBar), findsOne);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(FindBar),
+        matching: find.byType(TextField),
+      ),
+      'alpha',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 2'), findsOne);
   }, variant: desktop);
 
   testWidgets('Settings opens in the main area and closes', (tester) async {

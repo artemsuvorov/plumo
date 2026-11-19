@@ -18,6 +18,10 @@ abstract final class WorkspaceKeys {
     LogicalKeyboardKey.keyS,
     control: true,
   );
+  static const SingleActivator findInNote = SingleActivator(
+    LogicalKeyboardKey.keyF,
+    control: true,
+  );
   static const SingleActivator toggleReading = SingleActivator(
     LogicalKeyboardKey.keyE,
     control: true,
