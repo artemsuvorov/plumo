@@ -24,6 +24,8 @@ final class PlumoColors extends ThemeExtension<PlumoColors> {
     required this.warning,
     required this.success,
     required this.codeBackground,
+    required this.findMatch,
+    required this.findCurrent,
     required this.shadow,
   });
 
@@ -45,6 +47,8 @@ final class PlumoColors extends ThemeExtension<PlumoColors> {
     warning: Color(0xFF8F6000),
     success: Color(0xFF2E7D4F),
     codeBackground: Color(0xFFF1F1EE),
+    findMatch: Color(0xFFFFF0B3),
+    findCurrent: Color(0xFFFFD157),
     shadow: Color(0x1F000000),
   );
 
@@ -66,6 +70,8 @@ final class PlumoColors extends ThemeExtension<PlumoColors> {
     warning: Color(0xFFE3B341),
     success: Color(0xFF6CC495),
     codeBackground: Color(0xFF202025),
+    findMatch: Color(0xFF473C17),
+    findCurrent: Color(0xFF6E5410),
     shadow: Color(0x66000000),
   );
 
@@ -105,6 +111,11 @@ final class PlumoColors extends ThemeExtension<PlumoColors> {
   final Color success;
   final Color codeBackground;
 
+  /// Behind every match of Find in note, and behind the current one (which
+  /// is also underlined, so it never differs by color alone).
+  final Color findMatch;
+  final Color findCurrent;
+
   /// The one shadow of floating surfaces.
   final Color shadow;
 
@@ -129,6 +140,8 @@ final class PlumoColors extends ThemeExtension<PlumoColors> {
     Color? warning,
     Color? success,
     Color? codeBackground,
+    Color? findMatch,
+    Color? findCurrent,
     Color? shadow,
   }) {
     return PlumoColors(
@@ -149,6 +162,8 @@ final class PlumoColors extends ThemeExtension<PlumoColors> {
       warning: warning ?? this.warning,
       success: success ?? this.success,
       codeBackground: codeBackground ?? this.codeBackground,
+      findMatch: findMatch ?? this.findMatch,
+      findCurrent: findCurrent ?? this.findCurrent,
       shadow: shadow ?? this.shadow,
     );
   }
@@ -177,6 +192,8 @@ final class PlumoColors extends ThemeExtension<PlumoColors> {
       warning: mix(warning, other.warning),
       success: mix(success, other.success),
       codeBackground: mix(codeBackground, other.codeBackground),
+      findMatch: mix(findMatch, other.findMatch),
+      findCurrent: mix(findCurrent, other.findCurrent),
       shadow: mix(shadow, other.shadow),
     );
   }

@@ -49,6 +49,13 @@ void main() {
         }
         expectContrast('code', c.text, c.codeBackground, textAA);
         expectContrast('muted on code', c.textMuted, c.codeBackground, textAA);
+        expectContrast('text on a find match', c.text, c.findMatch, textAA);
+        expectContrast(
+          'text on the current find',
+          c.text,
+          c.findCurrent,
+          textAA,
+        );
       });
 
       test('links and status words on surfaces that show them', () {
