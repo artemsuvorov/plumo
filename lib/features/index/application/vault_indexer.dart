@@ -365,16 +365,24 @@ final class VaultIndexer {
   /// file.
   Future<IndexedNote?> _read(VaultPath path, {VaultEntry? entry}) async {
     final VaultEntry? stat = entry ?? await _storage.stat(path);
-    if (stat == null || stat.isDirectory) {
+    final List<int>? bytes = stat == null ? null : await _bytesOf(path, stat);
+    return bytes == null
+        ? null
+        : deriveIndexedNote(
+            path,
+            bytes,
+            modified: stat!.modified.millisecondsSinceEpoch,
+          );
+  }
+
+  /// The bytes of the file at [path], or null when it is gone or is not a
+  /// file.
+  Future<List<int>?> _bytesOf(VaultPath path, VaultEntry stat) async {
+    if (stat.isDirectory) {
       return null;
     }
     try {
-      final List<int> bytes = await _storage.readBytes(path);
-      return deriveIndexedNote(
-        path,
-        bytes,
-        modified: stat.modified.millisecondsSinceEpoch,
-      );
+      return await _storage.readBytes(path);
     } on EntryNotFound {
       return null;
     } on WrongEntryKind {
@@ -427,18 +435,19 @@ final class VaultIndexer {
       if (sameStat && !full) {
         continue;
       }
-      final IndexedNote? note = await _read(file.key, entry: file.value);
-      if (note == null) {
+      final List<int>? bytes = await _bytesOf(file.key, file.value);
+      if (bytes == null) {
         store.remove(file.key);
         continue;
       }
-      if (known != null && known.hash == note.hash) {
+      // Hash first: an unchanged note is not parsed again.
+      if (known != null && known.hash == contentHash(bytes)) {
         if (!sameStat) {
-          store.touch(file.key, size: note.size, modified: note.modified);
+          store.touch(file.key, size: bytes.length, modified: modified);
         }
         continue;
       }
-      batch.add(note);
+      batch.add(deriveIndexedNote(file.key, bytes, modified: modified));
       if (batch.length >= batchSize) {
         store.putAll(batch);
         batch.clear();

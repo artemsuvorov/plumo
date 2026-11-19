@@ -9,6 +9,9 @@ import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../domain/indexed_note.dart';
 
+/// The hash the index keeps of a note's bytes: SHA-256 in hex.
+String contentHash(List<int> bytes) => sha256.convert(bytes).toString();
+
 /// Derives the index entry of the note at [path] from its [bytes] and its
 /// modification time. Pure; never throws for any content.
 IndexedNote deriveIndexedNote(
@@ -16,7 +19,7 @@ IndexedNote deriveIndexedNote(
   List<int> bytes, {
   required int modified,
 }) {
-  final String hash = sha256.convert(bytes).toString();
+  final String hash = contentHash(bytes);
   final String text;
   try {
     text = decodeNote(bytes).text;
