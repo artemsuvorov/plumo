@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 5 are built on the `m4-links-search` branch; slice 5 awaits the owner's review.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 6 are built on the `m4-links-search` branch; slice 6 awaits the owner's review.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
@@ -311,7 +311,7 @@ Progress:
     - All 67 integration tests on Windows desktop, including `backlinks_test.dart` (a backlink with context, gone after a rename of the target, back after an edit links the new name).
     - 65 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
   - **Not validated:** a physical arm64 device; screen readers on the panel and sheet; a note with thousands of backlinks (the list builds every row at once).
-- **Slice 5, full-text search** (2026-11-20, awaiting review). Basic, as planned; ADR-012 "Search semantics" has the rules as built.
+- **Slice 5, full-text search** (2026-11-20, accepted by the owner; Latin accents keep folding). Basic, as planned; ADR-012 "Search semantics" has the rules as built.
   - **Matching:** every word typed must occur in the title or the text, as a word or the start of one, ignoring case. Query words go through `nameKey`, and the full-text table holds titles and text in NFC (derived data only). The tokenizer splits words at combining marks, so without NFC a decomposed `é` would not match, and a decomposed `й` would read as `и`. Typed search syntax is never interpreted. Latin accents fold for search (`cafe` finds `café`), as decided in the spike; ё/е, й/и, and compatibility characters stay distinct. Derivation version 3.
   - **Order:** notes with every word in the title first, then the rest; within each, relevance then path, so results are deterministic.
   - **Snippets** (stretch, done simply): a few words around the first match on one line, matched words in bold. Jumping to the match is not done.
@@ -321,6 +321,17 @@ Progress:
     - All 67 integration tests on Windows desktop, including `search_test.dart` (title and text, case, Cyrillic, ё against е, all words required).
     - 65 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
   - **Not validated:** a physical arm64 device; search speed on vaults much larger than the 2,000-note timing vault; screen readers on the result rows.
+- **Slice 6, find in note** (2026-11-20, awaiting review). As planned, without Replace.
+  - **Matching** (`findInText`): ignores case and Unicode form through the same `nameKey` folding, applied per character with its combining marks, so offsets point into the note's own text and a match never starts or ends inside a character. Unlike search, accents are not folded: `cafe` does not find `café`. An empty query finds nothing.
+  - **Bar:** `Ctrl+F` (a workspace command, so it also works from the tree, and in the palette) or "Find in note" in the note's menu (the way on Android). The query starts from a short one-line selection. `Enter`/`F3` next, `Shift+Enter`/`Shift+F3` previous, wrapping past either end; "n of m" or "No matches"; `Esc` closes and gives the keyboard back to the editor. The buttons keep the keyboard in the field.
+  - **Source and Live Preview:** every match is highlighted in the field, the current one with a stronger background and an underline. The first match is the one at or after the caret. Moving to a match selects it and scrolls to it. Find only sets the selection: it never goes through the field's edit callback, so it never edits, saves, marks the note changed, or adds undo steps (tested: the file is not written, and one Undo still takes back the last real edit). Edits while the bar is open recount.
+  - **Reading:** searches the text as shown (`readingTexts`, checked against what the renderer draws), so link addresses and markup are not found and a wiki link is found by its shown text. Matches are highlighted in the rendered text, links keep their taps and screen-reader labels, and moving to a match scrolls its top-level block into view. The bar stays open across modes and counts again in what the new mode shows.
+  - **Placement:** find lives with the note pane (`features/notes`), not with index search, because it reads the open note's text and never the index.
+  - **Validation (2026-11-20):**
+    - 748 unit and widget tests, among them all three modes, empty query, no match, several matches, wrapping both ways, Cyrillic case, ё/е and й/и, composed and decomposed text, emoji, the selection as query, Escape, recount after an edit, no write or undo step, the phone menu, and Ctrl+F from the workspace tree. Every commit of the slice was checked on its own.
+    - All 68 integration tests on Windows desktop, including `find_in_note_test.dart` (Live Preview and Reading counts, wrapping, Cyrillic, no match, empty query, the file not rewritten).
+    - 66 integration tests on the Android emulator (API 37, debug), the same test through the note's menu; 2 Windows-only tests skipped.
+  - **Not validated:** a physical arm64 device; screen readers announcing the match count; scrolling to the exact line of a match inside a very long Reading block (it scrolls to the block); find speed on very large notes with thousands of matches.
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
