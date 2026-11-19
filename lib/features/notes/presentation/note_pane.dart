@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
 import '../../index/application/vault_index.dart';
+import '../../index/domain/backlink.dart';
 import '../../links/domain/heading_anchor.dart';
 import '../../links/domain/link_resolution.dart';
+import '../../links/presentation/backlinks_view.dart';
 import '../../links/presentation/wiki_link_navigation.dart';
 import '../../markdown/application/markdown_formatting.dart';
 import '../../markdown/application/markdown_parser.dart';
@@ -440,6 +442,49 @@ class NotePaneState extends State<NotePane> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// The notes that link to this one, in a bottom sheet (touch). Choosing
+  /// one closes the sheet and opens that note.
+  Future<void> _showBacklinks(NoteDocument document) async {
+    final PlumoColors colors = PlumoColors.of(context);
+    final VaultPath? chosen = await showModalBottomSheet<VaultPath>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: colors.raised,
+      builder: (BuildContext context) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        maxChildSize: 0.95,
+        builder: (BuildContext context, ScrollController scroll) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
+              child: Text(
+                'Backlinks to ${noteTitleOf(document.path)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            Expanded(
+              child: BacklinksView(
+                index: switch (widget.notes.catalog) {
+                  final VaultIndex index => index,
+                  _ => null,
+                },
+                note: document.path,
+                onOpen: (Backlink link) =>
+                    Navigator.of(context).pop(link.source),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && mounted) {
+      _openLinked(chosen);
+    }
+  }
+
   /// Opens [note] for a followed link: a heading of this note is shown
   /// here, another note is opened by the host.
   void _openLinked(VaultPath note, {String? heading}) {
@@ -740,6 +785,13 @@ class NotePaneState extends State<NotePane> {
                     // On desktop the save state is in the status bar.
                     if (document != null && touch)
                       _SaveIndicator(state: document.state),
+                    // On desktop backlinks are in the workspace's panel.
+                    if (document != null && touch)
+                      IconButton(
+                        onPressed: () => unawaited(_showBacklinks(document)),
+                        tooltip: 'Backlinks',
+                        icon: const Icon(PlumoIcons.backlinks),
+                      ),
                     if (document != null) ...<Widget>[
                       IconButton(
                         onPressed: _toggleReading,
@@ -1119,16 +1171,30 @@ class _SaveIndicator extends StatelessWidget {
     if (shown == null) {
       return const SizedBox.shrink();
     }
+    final Widget icon = Icon(
+      shown.$1,
+      size: PlumoDensity.of(context).iconSize,
+      color: shown.$3,
+    );
+    // In a phone's header with very large text, the words would push the
+    // actions off the screen: the icon stays, its shape still tells the
+    // state apart (not color alone), and the words become its tooltip and
+    // what a screen reader says. A failure is also explained in a notice.
+    if (!compact && MediaQuery.textScalerOf(context).scale(1) > 1.5) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.s),
+        child: Tooltip(
+          message: shown.$2,
+          child: Semantics(label: shown.$2, child: icon),
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: compact ? 0 : Space.m),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(
-            shown.$1,
-            size: PlumoDensity.of(context).iconSize,
-            color: shown.$3,
-          ),
+          icon,
           const SizedBox(width: Space.xs),
           Text(
             shown.$2,

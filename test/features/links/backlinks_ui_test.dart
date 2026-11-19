@@ -10,14 +10,18 @@ import 'package:plumo/features/index/application/in_process_vault_index.dart';
 import 'package:plumo/features/index/application/vault_index.dart';
 import 'package:plumo/features/index/application/vault_indexer.dart';
 import 'package:plumo/features/index/data/sqlite_index_store.dart';
+import 'package:plumo/features/notes/application/note_service.dart';
+import 'package:plumo/features/notes/presentation/note_editor_page.dart';
 import 'package:plumo/features/notes/presentation/note_pane.dart';
 import 'package:plumo/features/search/application/note_catalog.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
+import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/workspace/domain/workspace_layout_store.dart';
 import 'package:plumo/features/workspace/domain/workspace_snapshot.dart';
 
+import '../../support/plumo_test_theme.dart';
 import '../../support/vault_fakes.dart';
 
 void main() {
@@ -221,4 +225,56 @@ void main() {
       await index.close();
     }
   }, variant: desktop);
+
+  testWidgets('Android: a sheet lists backlinks and opens one', (tester) async {
+    final FakeVaultStorage disk = FakeVaultStorage()
+      ..addFile('Plan.md', '# Plan')
+      ..addFolder('Old')
+      ..addFile('Old/Plan.md', 'old')
+      ..addFile('Home.md', 'Start with [[Plan]] today.')
+      ..addFile('Diary.md', 'Followed [[/Plan|the plan]].');
+    final SerializedVaultStorage storage = SerializedVaultStorage(disk);
+    final NoteService notes = NoteService(
+      storage,
+      catalog: await openIndex(
+        const Vault(
+          id: VaultId('aa'),
+          name: 'Phone',
+          location: AppVaultLocation('Phone'),
+        ),
+        '',
+        storage,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: plumoTestTheme,
+        home: NoteEditorPage(
+          notes: notes,
+          path: VaultPath.parse('Plan.md'),
+          initialMode: EditorMode.reading,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Backlinks'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Backlinks to Plan'), findsOne);
+    expect(find.text('2 links from 2 notes'), findsOne);
+    expect(inPanel('Followed the plan.'), findsOne);
+    expect(inPanel('Start with Plan today.'), findsOne);
+    expect(find.text('Ambiguous: may also mean Old/Plan'), findsOne);
+
+    await tester.tap(inPanel('Followed the plan.'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NoteEditorPage>(find.byType(NoteEditorPage)).path,
+      VaultPath.parse('Diary.md'),
+    );
+    for (final VaultIndex index in indexes) {
+      await index.close();
+    }
+  });
 }
