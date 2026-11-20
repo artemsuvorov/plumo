@@ -79,16 +79,19 @@ void main() {
       ),
     );
     await app.tapWhenShown(find.text('Move here'));
-    expect(
-      app.noteFile('Work/Projects/Plan.md').readAsStringSync(),
-      'draft text',
-    );
+    // Moving runs in the background of the dialog's tap; wait for it.
+    final File moved = app.noteFile('Work/Projects/Plan.md');
+    await app.pumpUntilTrue(moved.existsSync, 'Plan.md is in Projects');
     if (app.workspace) {
       // The tree reveals the note in its new folder.
       await app.pumpUntilFound(app.entry('Plan.md'));
     } else {
       await app.pumpUntilGone(app.entry('Plan.md'));
     }
+    expect(
+      app.noteFile('Work/Projects/Plan.md').readAsStringSync(),
+      'draft text',
+    );
 
     await app.chooseAction('Projects', 'Delete');
     await app.pumpUntilFound(find.textContaining('1 item'));

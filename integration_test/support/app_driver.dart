@@ -150,6 +150,17 @@ class AppDriver {
     p.joinAll(<String>[documents.path, 'Plumo', ...relativePath.split('/')]),
   );
 
+  /// Pumps until [condition] holds, such as a file a move puts in place.
+  Future<void> pumpUntilTrue(bool Function() condition, String what) async {
+    for (int i = 0; i < 100 && !condition(); i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    if (!condition()) {
+      _report('Never true: $what');
+    }
+    expect(condition(), isTrue, reason: what);
+  }
+
   /// Pumps until [finder] matches; real file I/O and the autosave delay
   /// take real time here.
   Future<void> pumpUntilFound(Finder finder) async {
