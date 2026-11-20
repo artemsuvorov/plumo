@@ -10,9 +10,16 @@ import '../domain/link_update.dart';
 /// Journals as files: `<root>/<vault id>/<update id>.json`, each written
 /// atomically (ADR-013, section 3).
 final class FileLinkUpdateJournals implements LinkUpdateJournals {
-  FileLinkUpdateJournals(this._root);
+  FileLinkUpdateJournals(
+    this._root, {
+    Future<void> Function(File target, List<int> bytes)? write,
+  }) : _write = write ?? writeFileAtomically;
 
   final Directory _root;
+
+  /// How a journal file is written; only tests replace it, to make the
+  /// flush fail.
+  final Future<void> Function(File target, List<int> bytes) _write;
 
   static const String _extension = '.json';
 
@@ -77,7 +84,7 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
   Future<void> save(LinkUpdateJournal journal) async {
     try {
       await _folderOf(journal.vault).create(recursive: true);
-      await writeFileAtomically(
+      await _write(
         _fileOf(journal.vault, journal.id),
         utf8.encode(journal.encode()),
       );

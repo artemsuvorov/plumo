@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:plumo/core/atomic_file.dart';
 import 'package:plumo/features/links/application/link_update_journals.dart';
 import 'package:plumo/features/links/application/link_update_plan.dart';
 import 'package:plumo/features/links/application/link_updater.dart';
@@ -62,11 +63,31 @@ final class _Disk extends FakeVaultStorage {
 
 /// Journals on real files, whose writes can be made to fail.
 final class _Journals implements LinkUpdateJournals {
-  _Journals(this.root) : _files = FileLinkUpdateJournals(root);
+  _Journals(this.root)
+    : _files = FileLinkUpdateJournals(
+        root,
+        write: (File target, List<int> bytes) => writeFileAtomically(
+          target,
+          bytes,
+          flush: (RandomAccessFile file) async {
+            if (failFlushes) {
+              throw const FileSystemException(
+                'flush failed',
+                '',
+                OSError('I/O error', 5),
+              );
+            }
+            await file.flush();
+          },
+        ),
+      );
 
   final Directory root;
   final FileLinkUpdateJournals _files;
   bool failSaves = false;
+
+  /// Makes the real store's flush fail, as a full or failing disk would.
+  static bool failFlushes = false;
 
   @override
   Future<List<StoredJournal>> list(String vault) => _files.list(vault);
@@ -613,6 +634,89 @@ void main() {
       final LinkUpdateReport report = await w.updater().finish('update-9');
       expect(report.journal.entries.single.outcome, NoteOutcome.damaged);
       expect(w.stateOf('a.md'), 'original');
+    });
+  });
+
+  group('a journal flush that fails', () {
+    tearDown(() => _Journals.failFlushes = false);
+
+    test('stops an update before any note is written', () async {
+      final _World w = world();
+      final LinkUpdatePlan plan = await w.plan();
+      _Journals.failFlushes = true;
+
+      await expectLater(
+        w.updater().apply(plan),
+        throwsA(
+          isA<LinkUpdateRefused>().having(
+            (LinkUpdateRefused r) => r.message,
+            'message',
+            allOf(
+              contains('could not be saved'),
+              contains('No note was changed'),
+            ),
+          ),
+        ),
+      );
+      expect(w.disk.writeCount, 0);
+      expect(w.states, _all('original'));
+      expect(w.journalFiles, isEmpty, reason: 'nothing published, no temp');
+      expect(await w.updater().review(), isEmpty);
+    });
+
+    for (final String action in <String>['finish', 'undo']) {
+      test('stops $action before any note is written', () async {
+        final _World w = world();
+        final LinkUpdatePlan plan = await w.plan();
+        // Interrupted after Sub/c.md and a.md were updated.
+        await expectLater(
+          w.updater(checkpoint: _crashAt(7, <String>[])).apply(plan),
+          throwsA(isA<SimulatedCrash>()),
+        );
+        final Map<String, String> before = w.states;
+        final int writes = w.disk.writeCount;
+        final List<String> stored = w.journalFiles;
+        final String journalBefore = File(
+          p.join(w.journals.root.path, stored.single),
+        ).readAsStringSync();
+        _Journals.failFlushes = true;
+
+        final LinkUpdater u = w.updater();
+        await expectLater(
+          action == 'finish' ? u.finish('update-1') : u.undo('update-1'),
+          throwsA(isA<LinkUpdateRefused>()),
+        );
+        expect(w.disk.writeCount, writes);
+        expect(w.states, before);
+        expect(w.journalFiles, stored);
+        expect(
+          File(p.join(w.journals.root.path, stored.single)).readAsStringSync(),
+          journalBefore,
+          reason: 'the earlier record is intact',
+        );
+
+        _Journals.failFlushes = false;
+        await (action == 'finish' ? u.finish('update-1') : u.undo('update-1'));
+        expect(w.states, _all(action == 'finish' ? 'updated' : 'original'));
+      });
+    }
+
+    test('after the notes, it is reported and the update shows as '
+        'interrupted', () async {
+      final _World w = world();
+      final LinkUpdateReport report = await w
+          .updater(
+            checkpoint: (String step) async {
+              if (step == 'journal:applied') {
+                _Journals.failFlushes = true;
+              }
+            },
+          )
+          .apply(await w.plan());
+      expect(report.problem, contains('could not be saved'));
+      expect(w.states, _all('updated'));
+      _Journals.failFlushes = false;
+      expect((await w.updater().review()).single.awaitsDecision, isTrue);
     });
   });
 
