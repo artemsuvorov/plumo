@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/design/design.dart';
 import 'package:plumo/features/index/data/vault_indexes.dart';
+import 'package:plumo/features/links/data/file_link_update_journals.dart';
 import 'package:plumo/features/markdown/domain/link_target.dart';
 import 'package:plumo/features/markdown/presentation/markdown_editing_controller.dart';
 import 'package:plumo/features/notes/domain/entry_name.dart';
@@ -105,6 +106,7 @@ class AppDriver {
     final VaultIndexes indexes = _indexes = VaultIndexes(
       Directory(p.join(support.path, 'indexes')),
     );
+    final FileLinkUpdateJournals journals = linkJournals;
     await tester.pumpWidget(
       PlumoApp(
         key: UniqueKey(),
@@ -113,7 +115,11 @@ class AppDriver {
             File(p.join(support.path, 'vault_registry.json')),
           ),
           locations: LocalVaultLocations(p.join(documents.path, 'Plumo')),
+          removalBlocker: (VaultId vault) async => journals.hasAny(vault.value)
+              ? 'This vault has a link update that is not dismissed.'
+              : null,
         ),
+        linkJournals: journals,
         openExternalLink: openExternalLink,
         layoutStore: JsonWorkspaceLayoutStore(
           Directory(p.join(support.path, 'workspace')),
@@ -124,6 +130,10 @@ class AppDriver {
     );
     await tester.pumpAndSettle();
   }
+
+  /// Where the app keeps link-update journals, as `main.dart` has it.
+  FileLinkUpdateJournals get linkJournals =>
+      FileLinkUpdateJournals(Directory(p.join(support.path, 'link_updates')));
 
   /// The indexes of the app [start] last started, as `main.dart` has them.
   static VaultIndexes? _indexes;
