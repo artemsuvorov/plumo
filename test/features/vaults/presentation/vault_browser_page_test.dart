@@ -587,4 +587,50 @@ void main() {
     expect(storage.textOf('a.md'), '[[Plan]]\n');
     expect(find.text('Link update undone'), findsOne);
   });
+
+  group('links after a rename on a phone', () {
+    testWidgets('from the list: offered and updated', (tester) async {
+      storage
+        ..addFile('Plan.md', '# Plan\n')
+        ..addFile('a.md', '[[Plan]]\n');
+      await pumpBrowser(tester, linkJournals: MemoryLinkUpdateJournals());
+
+      await chooseAction(tester, 'Plan.md', 'Rename');
+      await typeName(tester, 'Roadmap');
+
+      expect(find.textContaining('1 link in 1 note no longer leads'), findsOne);
+      await tester.tap(find.text('Update links'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Update links').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Links updated'), findsOne);
+      expect(storage.textOf('a.md'), '[[Roadmap]]\n');
+    });
+
+    testWidgets('from the note\'s title: offered on the note screen', (
+      tester,
+    ) async {
+      storage
+        ..addFile('Plan.md', '# Plan\n')
+        ..addFile('a.md', '[[Plan]]\n');
+      await pumpBrowser(tester, linkJournals: MemoryLinkUpdateJournals());
+      await tester.tap(find.text('Plan.md'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Rename note'));
+      await tester.pumpAndSettle();
+      await typeName(tester, 'Roadmap');
+
+      expect(find.textContaining('1 link in 1 note no longer leads'), findsOne);
+      await tester.tap(find.text('Leave'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no longer leads'), findsNothing);
+      expect(storage.textOf('a.md'), '[[Plan]]\n');
+
+      // Back in the list, the offer is gone there too.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no longer leads'), findsNothing);
+    });
+  });
 }

@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
+import '../../notes/application/note_service.dart';
 import '../../vaults/domain/vault_path.dart';
+import '../../vaults/domain/vault_storage.dart';
 import '../application/link_update_journals.dart';
 import '../application/link_update_plan.dart';
 import '../application/link_updater.dart';
+import '../application/relocated_links.dart';
 import '../domain/link_update.dart';
 
 /// A non-modal notice, shown when a vault opens, about link updates that
@@ -594,5 +597,164 @@ class LinkUpdatePreview extends StatelessWidget {
         ],
       ],
     );
+  }
+}
+
+/// A non-modal notice for the renames and moves whose links wait for the
+/// user (ADR-011, section 8, step 2): Update links, which plans from the
+/// current files, shows the preview, applies the update through its
+/// journal, and reports per note; or Leave, which changes nothing.
+class LinkUpdateOfferBar extends StatefulWidget {
+  const LinkUpdateOfferBar({super.key, required this.notes});
+
+  final NoteService notes;
+
+  @override
+  State<LinkUpdateOfferBar> createState() => _LinkUpdateOfferBarState();
+}
+
+class _LinkUpdateOfferBarState extends State<LinkUpdateOfferBar> {
+  StreamSubscription<void>? _changes;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.notes.linkOffersChanged.listen((_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _tell(String title, String message) => showDialog<void>(
+    context: context,
+    builder: (BuildContext context) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _update(LinksToUpdate offer) async {
+    final LinkUpdater? updater = widget.notes.linkUpdates;
+    if (updater == null) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final LinkUpdatePlan plan;
+      try {
+        plan = await widget.notes.planLinkUpdate(offer.relocation);
+      } on StorageFailure catch (failure) {
+        await _tell('Links could not be checked', failure.message);
+        return;
+      }
+      if (!mounted || !await confirmLinkUpdate(context, plan) || !mounted) {
+        return;
+      }
+      final LinkUpdateReport report;
+      try {
+        report = await updater.apply(plan);
+      } on LinkUpdateRefused catch (refused) {
+        await _tell('Links were not updated', refused.message);
+        return;
+      }
+      widget.notes.dismissLinkOffer(offer);
+      if (!mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: Text(_reportTitle(report)),
+          content: SizedBox(
+            width: _dialogWidth,
+            child: LinkUpdateReportView(report: report),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<LinkUpdateOffer> offers = widget.notes.linkOffers;
+    if (offers.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final LinkUpdateOffer offer = offers.last;
+    final Relocation moved = offer.relocation;
+    final String change = moved.isRename
+        ? 'Renamed "${moved.fromName}" to "${moved.toName}".'
+        : 'Moved "${moved.fromName}" to '
+              '${moved.to.parent.isRoot ? 'the vault' : moved.to.parent}.';
+    final String more = offers.length > 1
+        ? ' ${offers.length - 1} earlier '
+              '${offers.length == 2 ? 'change waits' : 'changes wait'} too.'
+        : '';
+    return switch (offer) {
+      LinksToUpdate(:final int links, :final int notes, :final int leftOut) =>
+        NoticeBar(
+          tone: NoticeTone.info,
+          message:
+              <String>[
+                change,
+                if (notes > 0)
+                  '$links ${links == 1 ? 'link' : 'links'} in $notes '
+                      '${notes == 1 ? 'note' : 'notes'} no longer '
+                      '${links == 1 ? 'leads' : 'lead'} to it.',
+                if (leftOut > 0)
+                  '$leftOut ${leftOut == 1 ? 'note' : 'notes'} with such links '
+                      'cannot be updated.',
+              ].join(' ') +
+              more,
+          actions: <Widget>[
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => widget.notes.dismissLinkOffer(offer),
+              child: const Text('Leave'),
+            ),
+            TextButton(
+              onPressed: _busy ? null : () => _update(offer),
+              child: Text(notes > 0 ? 'Update links' : 'Review'),
+            ),
+          ],
+        ),
+      LinksNotChecked(:final String reason) => NoticeBar(
+        tone: NoticeTone.warning,
+        message:
+            '$change Its links could not be checked: $reason Links that '
+            'no longer lead anywhere show so.$more',
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => widget.notes.dismissLinkOffer(offer),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    };
   }
 }

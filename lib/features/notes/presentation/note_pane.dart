@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/design.dart';
 import '../../index/application/vault_index.dart';
 import '../../index/domain/backlink.dart';
+import '../../links/presentation/link_update_views.dart';
 import '../../links/domain/heading_anchor.dart';
 import '../../links/domain/link_resolution.dart';
 import '../../links/presentation/backlinks_view.dart';
@@ -88,6 +89,7 @@ class NotePane extends StatefulWidget {
     this.onGone,
     this.onPathChanged,
     this.onCloseRequested,
+    this.showLinkOffers = false,
     this.onOpenNote,
     this.initialHeading,
     this.showHeader = true,
@@ -121,6 +123,11 @@ class NotePane extends StatefulWidget {
   /// Offered as a Close button in the header when set (the workspace;
   /// a screen is left with Back instead).
   final VoidCallback? onCloseRequested;
+
+  /// Whether this pane shows the offers to update links after a rename or
+  /// move: on a phone's note screen, where the title is renamed. The
+  /// workspace shows them once, above its panes.
+  final bool showLinkOffers;
 
   /// Opens another note when a wiki link to it is followed: in the
   /// workspace's active group on Windows, as a new screen on Android.
@@ -1078,6 +1085,9 @@ class NotePaneState extends State<NotePane> {
                   (final NoteDocument document, _) => Column(
                     children: <Widget>[
                       _Notice(document: document),
+                      if (widget.showLinkOffers &&
+                          widget.notes.linkUpdates != null)
+                        LinkUpdateOfferBar(notes: widget.notes),
                       if (_finding)
                         FindBar(
                           query: _findQuery,

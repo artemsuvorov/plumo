@@ -74,16 +74,21 @@ final class Relocation {
     ]..sort((VaultPath a, VaultPath b) => '$a'.compareTo('$b'));
   }
 
+  /// Whether the name changed in place, rather than the folder.
+  bool get isRename => from.parent == to.parent;
+
+  /// The note's title or the folder's name, before and after.
+  String get fromName => _nameOf(from);
+  String get toName => _nameOf(to);
+
+  static String _nameOf(VaultPath p) =>
+      p.name.toLowerCase().endsWith(noteExtension) ? noteTitleOf(p) : p.name;
+
   /// Such as `Rename "Plan" to "Roadmap"` or `Move "Plan" to Work`.
-  String get description {
-    String name(VaultPath p) =>
-        p.name.toLowerCase().endsWith(noteExtension) ? noteTitleOf(p) : p.name;
-    if (from.parent == to.parent) {
-      return 'Rename "${name(from)}" to "${name(to)}"';
-    }
-    return 'Move "${name(from)}" to '
-        '${to.parent.isRoot ? 'the vault' : '${to.parent}'}';
-  }
+  String get description => isRename
+      ? 'Rename "$fromName" to "$toName"'
+      : 'Move "$fromName" to '
+            '${to.parent.isRoot ? 'the vault' : '${to.parent}'}';
 }
 
 /// The new target for each link that the move breaks (ADR-011, section

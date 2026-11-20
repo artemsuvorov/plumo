@@ -79,6 +79,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             initialMode: widget.initialMode,
             initialHeading: widget.initialHeading,
             primary: true,
+            showLinkOffers: true,
             leading: const BackButton(),
             onGone: _close,
             // A linked note opens as a new screen; Back returns here.

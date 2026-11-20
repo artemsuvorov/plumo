@@ -1378,6 +1378,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           // Link updates waiting for a decision (ADR-013), once per vault.
           if (linkUpdates != null)
             LinkUpdateNotice(key: ObjectKey(linkUpdates), updater: linkUpdates),
+          // Links a rename or move broke (ADR-011, section 8).
+          if (notes != null && linkUpdates != null)
+            LinkUpdateOfferBar(key: ObjectKey(notes), notes: notes),
           Expanded(
             child: Stack(
               children: <Widget>[

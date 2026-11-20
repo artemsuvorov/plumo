@@ -235,6 +235,10 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
               if (widget.directory.isRoot)
                 if (widget.notes.linkUpdates case final LinkUpdater updates)
                   LinkUpdateNotice(updater: updates),
+              // Links a rename or move broke (ADR-011, section 8), in
+              // every folder, where renames and moves are made.
+              if (widget.notes.linkUpdates != null)
+                LinkUpdateOfferBar(notes: widget.notes),
               Expanded(
                 child: switch (state) {
                   VaultBrowserLoading() => const Center(

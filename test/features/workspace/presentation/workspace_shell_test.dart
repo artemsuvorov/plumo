@@ -1604,6 +1604,86 @@ void main() {
 
     expect(nameField(), findsOne, reason: 'Rename started in place');
   }, variant: desktop);
+  group('links after a rename', () {
+    Future<FakeVaultStorage> renamePlan(
+      WidgetTester tester,
+      MemoryLinkUpdateJournals journals,
+    ) async {
+      final FakeVaultStorage storage = await givenVault(tester, 'Work');
+      storage
+        ..addFile('Plan.md', '# Plan\n')
+        ..addFile('a.md', 'See [[Plan|the plan]].\n');
+      await pumpWorkspace(tester, linkJournals: journals);
+      await tester.tap(find.text('Plan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Rename note'));
+      await tester.pumpAndSettle();
+      await typeName(tester, 'Roadmap');
+      return storage;
+    }
+
+    testWidgets('are offered, previewed, updated, and can then be undone', (
+      tester,
+    ) async {
+      final MemoryLinkUpdateJournals journals = MemoryLinkUpdateJournals();
+      final FakeVaultStorage storage = await renamePlan(tester, journals);
+
+      expect(
+        find.text(
+          'Renamed "Plan" to "Roadmap". 1 link in 1 note no longer leads '
+          'to it.',
+        ),
+        findsOne,
+      );
+      expect(storage.textOf('a.md'), 'See [[Plan|the plan]].\n');
+
+      await tester.tap(find.text('Update links'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update 1 link in 1 note?'), findsOne);
+      expect(
+        find.bySemanticsLabel(
+          'Line 1: [[Plan|the plan]] becomes [[Roadmap|the plan]]',
+        ),
+        findsOne,
+      );
+      await tester.tap(find.text('Update links').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Links updated'), findsOne);
+      expect(storage.textOf('a.md'), 'See [[Roadmap|the plan]].\n');
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no longer leads'), findsNothing);
+      expect(find.text('A link update can still be undone.'), findsOne);
+    }, variant: desktop);
+
+    testWidgets('Leave keeps the notes as they are', (tester) async {
+      final MemoryLinkUpdateJournals journals = MemoryLinkUpdateJournals();
+      final FakeVaultStorage storage = await renamePlan(tester, journals);
+      final int writes = storage.writeCount;
+
+      await tester.tap(find.text('Leave'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('no longer leads'), findsNothing);
+      expect(storage.writeCount, writes);
+      expect(storage.textOf('a.md'), 'See [[Plan|the plan]].\n');
+      expect(journals.stored, isEmpty);
+    }, variant: desktop);
+
+    testWidgets('cancelling the preview keeps the offer', (tester) async {
+      final MemoryLinkUpdateJournals journals = MemoryLinkUpdateJournals();
+      final FakeVaultStorage storage = await renamePlan(tester, journals);
+
+      await tester.tap(find.text('Update links'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('no longer leads'), findsOne);
+      expect(storage.textOf('a.md'), 'See [[Plan|the plan]].\n');
+    }, variant: desktop);
+  });
 }
 
 final class _ProblemStore implements WorkspaceLayoutStore {
