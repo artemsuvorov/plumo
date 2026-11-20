@@ -1,6 +1,6 @@
 # ADR-011: Wiki links, note identity, and link updates
 
-- Status: Accepted (2026-11-19, by the owner, with ADR-012). Path normalization (section 1a) and recoverable link updates (section 8) were added at acceptance, at the owner's request.
+- Status: Accepted (2026-11-19, by the owner, with ADR-012). Path normalization (section 1a) and recoverable link updates (section 8) were added at acceptance, at the owner's request. ADR-013 specifies the recovery of link updates and adds an undo (section 8).
 - Date: 2026-11-19
 - Decides: D-08 (note identity and link rename semantics)
 - Related: `docs/05-domain-and-filesystem.md` ("Wiki-link policy"), `docs/09-milestones.md` (M4), ADR-012 (index and search)
@@ -146,5 +146,5 @@ A rename can also make other links change meaning, for example an unresolved `[[
 - Moving a note without renaming it rarely affects links. Renaming one usually does, and the offer appears.
 - A vault edited by another tool can contain links that became ambiguous; they ask the user rather than resolve.
 - Two link readers (parser node and locator) must be kept in agreement; the fixture and generated-document tests guard this.
-- No undo for a link update in M4 beyond editing the notes again; every update is a minimal, reported change.
+- A link update can be undone until it is dismissed (ADR-013); every update is a minimal, reported change.
 - Heading renames remain a known limitation.
