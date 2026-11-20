@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/plumo_app.dart';
 import 'design/font_licenses.dart';
+import 'core/directory_sync.dart';
 import 'features/index/data/vault_indexes.dart';
 import 'features/links/data/file_link_update_journals.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
@@ -42,6 +43,9 @@ Future<void> main() async {
   // until the user dismisses them (ADR-013).
   final FileLinkUpdateJournals linkJournals = FileLinkUpdateJournals(
     Directory(p.join(support.path, 'link_updates')),
+    // Durable against power loss on Android; Windows is scoped to crashes
+    // and termination (ADR-013, section 10).
+    syncDirectory: platformDirectorySync(),
   );
   final VaultService vaultService = VaultService(
     registry: registry,

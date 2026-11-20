@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:plumo/app/plumo_app.dart';
+import 'package:plumo/core/directory_sync.dart';
 import 'package:plumo/design/design.dart';
 import 'package:plumo/features/index/data/vault_indexes.dart';
 import 'package:plumo/features/links/data/file_link_update_journals.dart';
@@ -132,8 +133,10 @@ class AppDriver {
   }
 
   /// Where the app keeps link-update journals, as `main.dart` has it.
-  FileLinkUpdateJournals get linkJournals =>
-      FileLinkUpdateJournals(Directory(p.join(support.path, 'link_updates')));
+  FileLinkUpdateJournals get linkJournals => FileLinkUpdateJournals(
+    Directory(p.join(support.path, 'link_updates')),
+    syncDirectory: platformDirectorySync(),
+  );
 
   /// The indexes of the app [start] last started, as `main.dart` has them.
   static VaultIndexes? _indexes;

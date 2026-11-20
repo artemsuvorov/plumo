@@ -80,6 +80,15 @@ final class _Journals implements LinkUpdateJournals {
             await file.flush();
           },
         ),
+        syncDirectory: (Directory d) async {
+          if (failSyncs) {
+            throw FileSystemException(
+              'fsync failed',
+              d.path,
+              const OSError('I/O error', 5),
+            );
+          }
+        },
       );
 
   final Directory root;
@@ -88,6 +97,9 @@ final class _Journals implements LinkUpdateJournals {
 
   /// Makes the real store's flush fail, as a full or failing disk would.
   static bool failFlushes = false;
+
+  /// Makes the real store's directory sync fail (Android).
+  static bool failSyncs = false;
 
   @override
   Future<List<StoredJournal>> list(String vault) => _files.list(vault);
@@ -635,6 +647,57 @@ void main() {
       expect(report.journal.entries.single.outcome, NoteOutcome.damaged);
       expect(w.stateOf('a.md'), 'original');
     });
+  });
+
+  group('a directory sync that fails', () {
+    tearDown(() => _Journals.failSyncs = false);
+
+    test('stops an update before any note is written', () async {
+      final _World w = world();
+      final LinkUpdatePlan plan = await w.plan();
+      _Journals.failSyncs = true;
+
+      await expectLater(
+        w.updater().apply(plan),
+        throwsA(
+          isA<LinkUpdateRefused>().having(
+            (LinkUpdateRefused r) => r.message,
+            'message',
+            // The first sync to fail is the new folder's, in a new vault.
+            contains('No note was changed'),
+          ),
+        ),
+      );
+      expect(w.disk.writeCount, 0);
+      expect(w.states, _all('original'));
+      expect(await w.updater().review(), isEmpty, reason: 'not left active');
+    });
+
+    for (final String action in <String>['finish', 'undo']) {
+      test('stops $action before any note is written', () async {
+        final _World w = world();
+        await expectLater(
+          w.updater(checkpoint: _crashAt(7, <String>[])).apply(await w.plan()),
+          throwsA(isA<SimulatedCrash>()),
+        );
+        final Map<String, String> before = w.states;
+        final int writes = w.disk.writeCount;
+        _Journals.failSyncs = true;
+
+        final LinkUpdater u = w.updater();
+        await expectLater(
+          action == 'finish' ? u.finish('update-1') : u.undo('update-1'),
+          throwsA(isA<LinkUpdateRefused>()),
+        );
+        expect(w.disk.writeCount, writes);
+        expect(w.states, before);
+        expect((await w.updater().review()).single.awaitsDecision, isTrue);
+
+        _Journals.failSyncs = false;
+        await (action == 'finish' ? u.finish('update-1') : u.undo('update-1'));
+        expect(w.states, _all(action == 'finish' ? 'updated' : 'original'));
+      });
+    }
   });
 
   group('a journal flush that fails', () {

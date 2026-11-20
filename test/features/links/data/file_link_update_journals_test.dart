@@ -99,4 +99,79 @@ void main() {
       throwsA(isA<JournalWriteFailed>()),
     );
   });
+
+  group('directory sync', () {
+    late List<String> synced;
+    late Set<String> failSync;
+
+    FileLinkUpdateJournals syncing() => FileLinkUpdateJournals(
+      Directory(p.join(root.path, 'link_updates')),
+      syncDirectory: (Directory d) async {
+        final String name = p.relative(d.path, from: root.path);
+        if (failSync.contains(name)) {
+          throw FileSystemException(
+            'fsync failed',
+            d.path,
+            const OSError('I/O error', 5),
+          );
+        }
+        synced.add(name);
+      },
+    );
+
+    setUp(() {
+      synced = <String>[];
+      failSync = <String>{};
+    });
+
+    test('a new journal syncs every folder it created, then its own', () async {
+      await syncing().save(_journal('1'));
+      expect(synced, <String>[
+        '.', // link_updates was created in the support folder
+        'link_updates', // the vault's folder was created in it
+        p.join('link_updates', 'v1'), // the journal was published in it
+      ]);
+      synced.clear();
+      await syncing().save(
+        _journal('1').copyWith(status: JournalStatus.applied),
+      );
+      expect(synced, <String>[p.join('link_updates', 'v1')]);
+    });
+
+    test('a failed sync of a new journal leaves no active journal', () async {
+      failSync.add(p.join('link_updates', 'v1'));
+      await expectLater(
+        syncing().save(_journal('1')),
+        throwsA(
+          isA<JournalWriteFailed>().having(
+            (JournalWriteFailed f) => f.message,
+            'message',
+            contains('could not be made durable'),
+          ),
+        ),
+      );
+      expect(await journals.list('v1'), isEmpty);
+      expect(journals.hasAny('v1'), isFalse);
+    });
+
+    test('a failed sync of a new folder publishes nothing', () async {
+      failSync.add('link_updates');
+      await expectLater(
+        syncing().save(_journal('1')),
+        throwsA(isA<JournalWriteFailed>()),
+      );
+      expect(journals.hasAny('v1'), isFalse);
+    });
+
+    test('a failed sync of a rewritten journal is reported; the journal '
+        'stays active', () async {
+      await syncing().save(_journal('1'));
+      failSync.add(p.join('link_updates', 'v1'));
+      await expectLater(
+        syncing().save(_journal('1').copyWith(status: JournalStatus.undoing)),
+        throwsA(isA<JournalWriteFailed>()),
+      );
+      expect(journals.hasAny('v1'), isTrue);
+    });
+  });
 }

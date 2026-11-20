@@ -1,6 +1,6 @@
 # ADR-013: Recoverable link updates
 
-- Status: Proposed (2026-11-20), for M4 slice 7. Builds on ADR-011, section 8, which requires this ADR before link updates ship.
+- Status: Proposed (2026-11-20), for M4 slice 7. Builds on ADR-011, section 8, which requires this ADR before link updates ship. Revised 2026-11-21 at the owner's request: platform-specific durability (section 10).
 - Date: 2026-11-20
 - Related: ADR-007 (app storage locations), ADR-011 (wiki links and link updates), ADR-012 (vault index), `docs/05-domain-and-filesystem.md` ("Encoding and line endings", "External changes"), `docs/16-conflict-resolution.md`
 
@@ -42,7 +42,8 @@ The plan is pure: given the same bytes and the same choices it produces the same
 
 - **Where:** `link_updates/<vault id>/<update id>.json` under app support storage (ADR-007), never inside a vault, so it is never synced or indexed and never looks like a note.
 - **What:** a format version, the update id, the vault id, when it was made, a short description (such as "Rename Plan to Roadmap"), its **status**, and the entries. An entry stores the path in its stored form (ADR-011, section 1a), the original bytes (base64, so they are exact), the original hash, the edits (UTF-16 offsets into the decoded text, the old target, the new target), the updated hash, and, once known, the outcome. A checksum over the rest makes a truncated or damaged journal detectable.
-- **How:** every write of a journal is atomic (`writeFileAtomically`: write and flush a temporary file, then rename it). Temporary files end in `.plumo-tmp` and are ignored and removed.
+- **How:** every write of a journal is atomic (`writeFileAtomically`: write a temporary file, flush it, close it, then rename it over the journal). The rename happens only after the flush and the close succeeded. Temporary files end in `.plumo-tmp`; one found later is the leftover of a write whose rename never happened, so it is never the only copy of anything, and it is ignored and removed.
+- **Durable before the notes:** on Android the folder of the journal is synced (`fsync` on the directory) after it is published, and every folder created for it is synced in its parent. On Windows no directory sync is used (section 10). A failed write, flush, close, rename, or sync throws, and the update stops before any note is written; a new journal whose sync failed is removed again, so it does not show as an interrupted update that changed nothing.
 - **Status** is advisory: `applying`, `applied`, `undoing`, `undone`. It says what was being done, so an interrupted update can be recognized. What is safe to do to a note is never decided by the status, only by the note's current bytes (section 4).
 
 ### 4. The state of a note comes from its bytes
@@ -64,7 +65,7 @@ Before writing the updated bytes, they are derived again from the original bytes
 
 1. **Open notes.** Every affected note open in the app is saved first. A note that cannot be saved, has unsaved edits after saving, or waits for a Keep mine or Load from disk choice is excluded and reported.
 2. **Check against the preview.** Each entry's file must still hash to the original hash the preview was built from; otherwise it is excluded ("changed since the preview").
-3. **Journal first.** The journal is written with status `applying`. If that fails (disk full, permission), the update stops before any note changes and says so.
+3. **Journal first.** The journal is written with status `applying` and made durable as section 3 says. If any part of that fails (disk full, permission, a failed flush or directory sync), the update stops before any note changes and says so. Finish and undo likewise write their status first and stop before any note when that fails.
 4. **Notes, one at a time,** in path order, each in its own exclusive step: check the state (section 4) and write the updated bytes atomically. A failed write is recorded for that note and the update continues with the next. Writes of other notes, such as autosave, can run between two entries; the exclusive step makes each check-and-write indivisible for this app.
 5. After each written note, an open document of it compares itself with the file (`NoteDocument.checkDisk`): with no unsaved edits it shows the new text, otherwise it asks Keep mine or Load from disk. Nothing in the editor is lost silently.
 6. **Report.** The journal is rewritten with status `applied` and each entry's outcome, and the result is shown per note: updated, already updated, changed since the preview, missing, could not be written (with the reason), or excluded at planning (with the reason).
@@ -99,6 +100,7 @@ When a vault opens, its journals are read.
 |---|---|---|---|
 | During planning or preview | unchanged | none | nothing to do |
 | While writing the journal | unchanged | none, or a leftover temporary file (ignored and removed) | nothing to do |
+| The journal's flush or directory sync fails | unchanged (no note is written) | none (a new journal is removed again), or the earlier version, or the new status of an existing one | nothing to do, or the same choices as before |
 | After the journal, before or between note writes | some original, some updated, never partial | `applying` | interrupted: Finish, Undo, or Keep |
 | During one note's write | that note old or new, never partial (atomic rename) | `applying` | as above |
 | After the last note, before `applied` is written | all updated | `applying` | interrupted; Finish finds nothing left |
@@ -108,13 +110,22 @@ When a vault opens, its journals are read.
 ### 10. Limits
 
 - **Other programs.** The check and the atomic replace are one step for this app only. Another program writing the same file in the few milliseconds between them can still be overwritten, as with autosave (`docs/05-domain-and-filesystem.md`, "External changes").
-- **Power loss.** Dart flushes file contents but cannot flush a directory entry, so after a power cut (not an app crash or kill) the operating system may lose the journal's rename while keeping a later note's rename. Notes are never partial even then, but the update may not be recognized as interrupted. App crashes, kills, and full disks are covered.
+- **Durability by platform.** What the journal survives before any note is written:
+
+  | | App crash, kill, termination | Power loss or OS crash |
+  |---|---|---|
+  | Android | guaranteed | guaranteed as far as the device honors `fsync`: the journal file is flushed (`fsync`) before its rename, and its folder is synced (`fsync` on the directory) after it |
+  | Windows | guaranteed | **not guaranteed** |
+
+  Windows: the file is flushed (`FlushFileBuffers`) before its rename, and the rename uses `MoveFileExW` with `MOVEFILE_WRITE_THROUGH`. Microsoft documents that flag's guarantee only for a move done as copy and delete, and documents no user-mode way to make a same-volume rename durable short of flushing the whole volume (which needs administrator rights). Flushing a directory handle works on NTFS in practice but is undocumented, so the app does not rely on it (owner, 2026-11-21). After a power cut on Windows, the journal's rename may be lost while a later note's rename is kept: notes are never partial, but the update may not be recognized as interrupted, and its original contents may be lost. A crash or kill of the app, which is what recovery is for, is covered on both platforms, and so is a full disk.
+- **Untested hardware behavior.** Real power cuts are not tested; the guarantee depends on the storage honoring flushes.
 - **Renamed notes.** Entries are keyed by path. A note renamed or moved by another program before recovery is reported as missing and left alone.
 
 ### 11. Tests required by this decision
 
 - Planning: edits only at target ranges; byte-for-byte preservation with a byte-order mark, CRLF, mixed line endings, trailing whitespace, and non-ASCII text; excluded notes (disagreement, invalid UTF-8); a note without changes has no entry; deterministic plans.
 - Journal: round trip; checksum, truncation, unknown format, and corrupt base64 detected and never acted on; temporary files ignored.
+- Durability: the data is flushed before the journal is published; a failed flush or directory sync of the journal (new, or a status rewrite) stops an apply, a finish, and an undo before any note is written; every created folder is synced in its parent; on Android the real directory sync succeeds on a folder and reports a missing one; on Windows none is used.
 - Deterministic failure injection: the update runs with an injected crash at every step in turn (each journal write, each note's check and write, each status change), and a fresh instance then recovers with Finish and with Undo. Recovery is itself crashed at every one of its steps and run again. In every combination the notes end exactly all updated (Finish) or all original (Undo), apart from notes changed externally, which are left untouched, and no note is ever partial.
 - External changes before apply, between notes, and before recovery are left alone and reported.
 - Per-note write failures, a failed journal write (nothing changes), and a failed status write (the update shows as interrupted and finishing does nothing more).
@@ -133,4 +144,5 @@ When a vault opens, its journals are read.
 - ADR-011, section 8, gains an undo: a link update can be undone until it is dismissed. ADR-011's "no undo for a link update in M4" consequence no longer holds.
 - Every link update writes one extra file holding the changed notes' originals until it is dismissed.
 - Removing a vault waits until its link updates are dismissed.
+- On Windows the guarantee is scoped to crashes and termination; power loss during an update can lose its record.
 - The recovery notice and review are part of the vault-open flow on both platforms.
