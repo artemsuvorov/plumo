@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import '../../links/application/link_update_journals.dart';
+import '../../links/application/link_update_plan.dart';
 import '../../links/application/link_updater.dart';
+import '../../links/application/relocated_links.dart';
 import '../../search/application/note_catalog.dart';
 import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
@@ -76,6 +80,7 @@ class NoteService {
     NoteCatalog? catalog,
     LinkUpdateJournals? linkJournals,
     String vault = '',
+    this._linkSources,
   }) : catalog = catalog ?? WalkingNoteCatalog(_storage) {
     if (linkJournals != null) {
       linkUpdates = LinkUpdater(
@@ -92,6 +97,115 @@ class NoteService {
   /// The vault's link updates (ADR-013); null where the app keeps no
   /// journals, as in some tests.
   LinkUpdater? linkUpdates;
+
+  /// The notes that link to a note, from the index, or null while it
+  /// cannot answer; then every note is looked at.
+  final Future<Iterable<VaultPath>?> Function(VaultPath note)? _linkSources;
+
+  final List<LinkUpdateOffer> _linkOffers = <LinkUpdateOffer>[];
+  final StreamController<void> _linkOffersChanged =
+      StreamController<void>.broadcast();
+  Future<void> _offering = Future<void>.value();
+
+  /// Renames and moves whose links wait for the user, newest last
+  /// (ADR-011, section 8, step 2).
+  List<LinkUpdateOffer> get linkOffers =>
+      List<LinkUpdateOffer>.unmodifiable(_linkOffers);
+
+  /// Fires when [linkOffers] changed.
+  Stream<void> get linkOffersChanged => _linkOffersChanged.stream;
+
+  /// Completes once the offers for every rename and move so far are known.
+  Future<void> linkOffersReady() => _offering;
+
+  /// Forgets [offer]: Leave, or done.
+  void dismissLinkOffer(LinkUpdateOffer offer) {
+    if (_linkOffers.remove(offer)) {
+      _linkOffersChanged.add(null);
+    }
+  }
+
+  void _addLinkOffer(LinkUpdateOffer offer) {
+    _linkOffers.add(offer);
+    _linkOffersChanged.add(null);
+  }
+
+  /// The update of the links [relocation] broke, planned from the files as
+  /// they are now, for the preview. Writes nothing but open notes' saves.
+  Future<LinkUpdatePlan> planLinkUpdate(Relocation relocation) =>
+      linkUpdates!.plan(
+        description: relocation.description,
+        notes: relocation.candidates,
+        newTargetOf: relocatedTargets(relocation),
+      );
+
+  /// The vault just before moving [from] to [to], for its links; null when
+  /// there are no link updates or nothing that moves is a note.
+  Future<Relocation?> _beforeMove(VaultPath from, VaultPath to) async {
+    if (linkUpdates == null) {
+      return null;
+    }
+    try {
+      final List<VaultPath> notes = await catalog.notes();
+      final List<VaultPath> moving = <VaultPath>[
+        for (final VaultPath note in notes)
+          if (note.isWithin(from)) note,
+      ];
+      if (moving.isEmpty) {
+        return null;
+      }
+      Set<VaultPath>? candidates = _linkSources == null ? null : <VaultPath>{};
+      for (final VaultPath note in moving) {
+        final Iterable<VaultPath>? sources = await _linkSources?.call(note);
+        if (sources == null) {
+          candidates = null;
+          break;
+        }
+        candidates?.addAll(sources);
+      }
+      return Relocation(
+        from: from,
+        to: to,
+        notesBefore: notes,
+        candidatesBefore: candidates,
+      );
+    } on StorageFailure catch (failure) {
+      _addLinkOffer(
+        LinksNotChecked(
+          Relocation(from: from, to: to, notesBefore: const <VaultPath>[]),
+          failure.message,
+        ),
+      );
+      return null;
+    }
+  }
+
+  /// After a move: offers to update the links it broke, if any.
+  void _offerLinkUpdates(Relocation relocation) {
+    _offering = _offering.then((_) async {
+      try {
+        final LinkUpdatePlan plan = await planLinkUpdate(relocation);
+        if (plan.notes.isEmpty && plan.excluded.isEmpty) {
+          return;
+        }
+        _addLinkOffer(
+          LinksToUpdate(
+            relocation,
+            links: plan.linkCount,
+            notes: plan.notes.length,
+            leftOut: plan.excluded.length,
+          ),
+        );
+      } on StorageFailure catch (failure) {
+        _addLinkOffer(LinksNotChecked(relocation, failure.message));
+      } on Object catch (error) {
+        // Shown, never hidden, and later offers still come.
+        _addLinkOffer(
+          LinksNotChecked(relocation, 'Something went wrong: $error'),
+        );
+      }
+    });
+  }
 
   /// The vault's notes: from its index in the app, by walking the folders
   /// otherwise.
@@ -185,6 +299,8 @@ class NoteService {
     if (from == to) {
       return from;
     }
+    // Before anything moves: which notes link where (ADR-011, section 8).
+    final Relocation? relocation = await _beforeMove(from, to);
     for (final NoteDocument document in _openWithin(from)) {
       if (!await document.flush()) {
         throw NoteActionRejected(
@@ -193,16 +309,23 @@ class NoteService {
         );
       }
     }
-    return _storage.barrier((VaultStorage inner) async {
-      await _ensureNameFree(inner, to.parent, to.name, except: from);
-      await inner.move(from, to);
-      // Still inside the exclusive step: a save queued behind it already
-      // sees the new path. Text typed since the flush above is saved there.
-      for (final NoteDocument document in _openWithin(from)) {
-        document.retarget(_rebased(document.path, from, to));
-      }
-      return to;
-    });
+    return _storage
+        .barrier((VaultStorage inner) async {
+          await _ensureNameFree(inner, to.parent, to.name, except: from);
+          await inner.move(from, to);
+          // Still inside the exclusive step: a save queued behind it already
+          // sees the new path. Text typed since the flush above is saved there.
+          for (final NoteDocument document in _openWithin(from)) {
+            document.retarget(_rebased(document.path, from, to));
+          }
+          return to;
+        })
+        .then((VaultPath moved) {
+          if (relocation != null) {
+            _offerLinkUpdates(relocation);
+          }
+          return moved;
+        });
   }
 
   /// [path], which is [from] or inside it, expressed relative to [to].

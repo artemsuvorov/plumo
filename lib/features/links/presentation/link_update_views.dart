@@ -24,11 +24,21 @@ class LinkUpdateNotice extends StatefulWidget {
 
 class _LinkUpdateNoticeState extends State<LinkUpdateNotice> {
   List<PendingLinkUpdate> _pending = const <PendingLinkUpdate>[];
+  StreamSubscription<void>? _changes;
 
   @override
   void initState() {
     super.initState();
+    // An update applied, finished, undone, or dismissed anywhere in the
+    // app changes what this offers.
+    _changes = widget.updater.changes.listen((_) => unawaited(_refresh()));
     unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes?.cancel());
+    super.dispose();
   }
 
   Future<void> _refresh() async {

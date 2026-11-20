@@ -145,3 +145,36 @@ String? newLinkTarget(
   }
   return null;
 }
+
+/// What a rename or move leaves for the user to decide about its links.
+sealed class LinkUpdateOffer {
+  const LinkUpdateOffer(this.relocation);
+
+  final Relocation relocation;
+}
+
+/// Some links no longer lead to the moved note: Update links or Leave
+/// (ADR-011, section 8, step 2). Counted when the move was made; the plan
+/// is made again from the current files when the user chooses to update.
+final class LinksToUpdate extends LinkUpdateOffer {
+  const LinksToUpdate(
+    super.relocation, {
+    required this.links,
+    required this.notes,
+    required this.leftOut,
+  });
+
+  final int links;
+  final int notes;
+
+  /// Notes that hold affected links but cannot be updated.
+  final int leftOut;
+}
+
+/// The links could not be checked; [reason] can be shown. Nothing was
+/// changed, and links that no longer lead anywhere show so.
+final class LinksNotChecked extends LinkUpdateOffer {
+  const LinksNotChecked(super.relocation, this.reason);
+
+  final String reason;
+}

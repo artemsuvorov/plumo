@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -104,6 +105,14 @@ class LinkUpdater {
   final DateTime Function() _now;
   final String Function()? _newId;
   final SerialTaskQueue _operations = SerialTaskQueue();
+  final StreamController<void> _changes = StreamController<void>.broadcast();
+
+  /// Fires after an apply, finish, undo, or dismissal ran, whether or not
+  /// it succeeded, so views of the journals can look again.
+  Stream<void> get changes => _changes.stream;
+
+  Future<T> _changing<T>(Future<T> Function() operation) =>
+      _operations.run(operation).whenComplete(() => _changes.add(null));
   static final Random _random = Random.secure();
 
   Future<void> _step(String name) async {
@@ -120,6 +129,8 @@ class LinkUpdater {
     final List<PlannedNote> planned = <PlannedNote>[];
     final List<ExcludedNote> excluded = <ExcludedNote>[];
     for (final VaultPath note in <VaultPath>{...notes}) {
+      // An open note is saved first, so the plan reads what the user sees.
+      final String? notOpen = await _openNotes?.settle(note);
       final Uint8List bytes;
       try {
         bytes = await _storage.readBytes(note);
@@ -131,6 +142,8 @@ class LinkUpdater {
         continue;
       }
       switch (planNote(note, bytes, newTargetOf)) {
+        case final PlannedNote p when notOpen != null:
+          excluded.add(ExcludedNote(p.path, notOpen));
         case final PlannedNote p:
           planned.add(p);
         case final ExcludedNote x:
@@ -167,79 +180,78 @@ class LinkUpdater {
   ///
   /// Throws [LinkUpdateRefused] before writing anything when an earlier
   /// update awaits a decision or the journal cannot be saved.
-  Future<LinkUpdateReport> apply(LinkUpdatePlan plan) =>
-      _operations.run(() async {
-        await _step('apply');
-        if ((await _review()).any((PendingLinkUpdate p) => p.awaitsDecision)) {
-          throw const LinkUpdateRefused(
-            'An earlier link update in this vault was interrupted. Finish '
-            'it, undo it, or keep the notes as they are first.',
-          );
-        }
-        final List<JournalEntry> entries = <JournalEntry>[];
-        final List<ExcludedNote> excluded = <ExcludedNote>[...plan.excluded];
-        for (final PlannedNote note in plan.notes) {
-          final String? notOpen = await _openNotes?.settle(note.path);
-          if (notOpen != null) {
-            excluded.add(ExcludedNote(note.path, notOpen));
-            continue;
-          }
-          final Uint8List? current;
-          try {
-            current = await _readOrNull(_storage, note.path);
-          } on StorageFailure catch (failure) {
-            excluded.add(ExcludedNote(note.path, failure.message));
-            continue;
-          }
-          if (note.entry.stateOf(current) != NoteState.original) {
-            excluded.add(
-              ExcludedNote(
-                note.path,
-                current == null
-                    ? 'It no longer exists.'
-                    : 'It changed after the preview.',
-              ),
-            );
-            continue;
-          }
-          entries.add(note.entry);
-        }
-        final LinkUpdateJournal journal = LinkUpdateJournal(
-          id: _newId?.call() ?? _makeId(),
-          vault: _vault,
-          created: _now(),
-          description: plan.description,
-          status: JournalStatus.applying,
-          entries: entries,
-          excluded: excluded,
+  Future<LinkUpdateReport> apply(LinkUpdatePlan plan) => _changing(() async {
+    await _step('apply');
+    if ((await _review()).any((PendingLinkUpdate p) => p.awaitsDecision)) {
+      throw const LinkUpdateRefused(
+        'An earlier link update in this vault was interrupted. Finish '
+        'it, undo it, or keep the notes as they are first.',
+      );
+    }
+    final List<JournalEntry> entries = <JournalEntry>[];
+    final List<ExcludedNote> excluded = <ExcludedNote>[...plan.excluded];
+    for (final PlannedNote note in plan.notes) {
+      final String? notOpen = await _openNotes?.settle(note.path);
+      if (notOpen != null) {
+        excluded.add(ExcludedNote(note.path, notOpen));
+        continue;
+      }
+      final Uint8List? current;
+      try {
+        current = await _readOrNull(_storage, note.path);
+      } on StorageFailure catch (failure) {
+        excluded.add(ExcludedNote(note.path, failure.message));
+        continue;
+      }
+      if (note.entry.stateOf(current) != NoteState.original) {
+        excluded.add(
+          ExcludedNote(
+            note.path,
+            current == null
+                ? 'It no longer exists.'
+                : 'It changed after the preview.',
+          ),
         );
-        if (entries.isEmpty) {
-          return LinkUpdateReport(journal, recorded: false);
-        }
-        await _step('journal:applying');
-        try {
-          await _journals.save(journal);
-        } on JournalWriteFailed catch (failure) {
-          throw LinkUpdateRefused('${failure.message} No note was changed.');
-        }
-        await _step('journal:applying:saved');
-        return _run(journal, toward: NoteState.updated);
-      });
+        continue;
+      }
+      entries.add(note.entry);
+    }
+    final LinkUpdateJournal journal = LinkUpdateJournal(
+      id: _newId?.call() ?? _makeId(),
+      vault: _vault,
+      created: _now(),
+      description: plan.description,
+      status: JournalStatus.applying,
+      entries: entries,
+      excluded: excluded,
+    );
+    if (entries.isEmpty) {
+      return LinkUpdateReport(journal, recorded: false);
+    }
+    await _step('journal:applying');
+    try {
+      await _journals.save(journal);
+    } on JournalWriteFailed catch (failure) {
+      throw LinkUpdateRefused('${failure.message} No note was changed.');
+    }
+    await _step('journal:applying:saved');
+    return _run(journal, toward: NoteState.updated);
+  });
 
   /// Completes an interrupted or partly failed update: every note still
   /// in its original content gets the update.
   Future<LinkUpdateReport> finish(String id) =>
-      _operations.run(() async => _resume(id, toward: NoteState.updated));
+      _changing(() async => _resume(id, toward: NoteState.updated));
 
   /// Takes an update back: every note still in its updated content gets
   /// its original content again.
   Future<LinkUpdateReport> undo(String id) =>
-      _operations.run(() async => _resume(id, toward: NoteState.original));
+      _changing(() async => _resume(id, toward: NoteState.original));
 
   /// Forgets update [id] and the original contents it kept. A record that
   /// cannot be read is not deleted but moved aside, byte for byte; then
   /// this returns where it is kept (ADR-013, section 7).
-  Future<String?> dismiss(String id) => _operations.run(() async {
+  Future<String?> dismiss(String id) => _changing(() async {
     final StoredJournal? stored = (await _journals.list(_vault))
         .where((StoredJournal s) => s.id == id)
         .firstOrNull;

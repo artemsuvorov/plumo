@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../index/application/vault_index.dart';
+import '../../index/domain/backlink.dart';
 import '../../links/application/link_update_journals.dart';
 import '../../notes/application/note_service.dart';
 import '../../search/application/note_catalog.dart';
@@ -116,11 +118,21 @@ class VaultListViewModel extends ChangeNotifier {
       if (known != null) {
         return known;
       }
+      final NoteCatalog? catalog = await _catalogOf(id, storage);
       return _noteServices[storage] = NoteService(
         storage,
-        catalog: await _catalogOf(id, storage),
+        catalog: catalog,
         linkJournals: _linkJournals,
         vault: id.value,
+        // The index says which notes link to a moved note; without it,
+        // every note is looked at (ADR-011, section 8).
+        linkSources: switch (catalog) {
+          final VaultIndex index =>
+            (VaultPath note) async =>
+                (await index.backlinks(note))
+                    ?.map((Backlink link) => link.source),
+          _ => null,
+        },
       );
     }, reload: false);
   }
