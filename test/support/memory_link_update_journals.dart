@@ -36,4 +36,17 @@ final class MemoryLinkUpdateJournals implements LinkUpdateJournals {
   Future<void> delete(String vault, String id) async {
     stored[vault]?.remove(id);
   }
+
+  /// Quarantined records by vault, then id, exactly as they were stored.
+  final Map<String, Map<String, String>> quarantined =
+      <String, Map<String, String>>{};
+
+  @override
+  Future<String> quarantine(String vault, String id) async {
+    final String? text = stored[vault]?.remove(id);
+    if (text != null) {
+      (quarantined[vault] ??= <String, String>{})[id] = text;
+    }
+    return 'quarantine/$vault/$id';
+  }
 }

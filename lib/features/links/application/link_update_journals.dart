@@ -34,8 +34,15 @@ abstract interface class LinkUpdateJournals {
   Future<void> save(LinkUpdateJournal journal);
 
   /// Deletes the journal [id] of [vault]; nothing happens if it is gone.
-  /// Throws [JournalWriteFailed] when it cannot.
+  /// Throws [JournalWriteFailed] when it cannot. Only for readable
+  /// journals, whose originals the user chose to give up.
   Future<void> delete(String vault, String id);
+
+  /// Moves the journal [id] of [vault], which cannot be read, aside with
+  /// its exact bytes, where it no longer blocks anything and is never
+  /// deleted by the app. Returns where it is kept. Throws
+  /// [JournalWriteFailed], leaving it active, when it cannot.
+  Future<String> quarantine(String vault, String id);
 }
 
 /// A journal could not be written or deleted. [message] can be shown.

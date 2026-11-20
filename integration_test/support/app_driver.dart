@@ -116,9 +116,8 @@ class AppDriver {
             File(p.join(support.path, 'vault_registry.json')),
           ),
           locations: LocalVaultLocations(p.join(documents.path, 'Plumo')),
-          removalBlocker: (VaultId vault) async => journals.hasAny(vault.value)
-              ? 'This vault has a link update that is not dismissed.'
-              : null,
+          removalBlocker: (VaultId vault) async =>
+              journals.removalBlockReason(vault.value),
         ),
         linkJournals: journals,
         openExternalLink: openExternalLink,

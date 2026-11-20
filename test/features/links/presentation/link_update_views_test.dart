@@ -165,7 +165,7 @@ void main() {
     expect(disk.textOf('b.md'), '[[Roadmap]] a\n');
   });
 
-  testWidgets('an unreadable record is explained and only dismissed', (
+  testWidgets('an unreadable record is explained and moved aside, unchanged', (
     tester,
   ) async {
     givenVault();
@@ -177,12 +177,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Finish'), findsNothing);
     expect(find.text('Undo'), findsNothing);
+    expect(find.textContaining('it is never deleted'), findsOne);
+
     await tester.tap(find.text('Dismiss'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Dismiss').last); // confirm
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+    expect(journals.stored['v1'], hasLength(1), reason: 'cancelled');
+
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move aside'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Record moved aside'), findsOne);
+    expect(find.textContaining('quarantine/v1/u9'), findsOne);
     expect(journals.stored['v1'], isEmpty);
+    expect(journals.quarantined['v1'], <String, String>{'u9': '{"format":1'});
     expect(disk.writeCount, 0);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review'), findsNothing);
   });
 
   testWidgets('the preview lists every link and the notes left out', (

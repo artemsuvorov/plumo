@@ -236,11 +236,22 @@ class LinkUpdater {
   Future<LinkUpdateReport> undo(String id) =>
       _operations.run(() async => _resume(id, toward: NoteState.original));
 
-  /// Forgets update [id] and the original contents it kept.
-  Future<void> dismiss(String id) => _operations.run(() async {
+  /// Forgets update [id] and the original contents it kept. A record that
+  /// cannot be read is not deleted but moved aside, byte for byte; then
+  /// this returns where it is kept (ADR-013, section 7).
+  Future<String?> dismiss(String id) => _operations.run(() async {
+    final StoredJournal? stored = (await _journals.list(_vault))
+        .where((StoredJournal s) => s.id == id)
+        .firstOrNull;
     await _step('dismiss');
-    await _journals.delete(_vault, id);
+    String? keptAt;
+    if (stored is UnreadableJournal) {
+      keptAt = await _journals.quarantine(_vault, id);
+    } else if (stored != null) {
+      await _journals.delete(_vault, id);
+    }
     await _step('dismiss:done');
+    return keptAt;
   });
 
   Future<LinkUpdateReport> _resume(

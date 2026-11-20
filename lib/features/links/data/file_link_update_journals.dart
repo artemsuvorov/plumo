@@ -9,14 +9,19 @@ import '../application/link_update_journals.dart';
 import '../domain/link_update.dart';
 
 /// Journals as files: `<root>/<vault id>/<update id>.json`, each written
-/// atomically and made durable (ADR-013, section 3).
+/// atomically, and quarantined records in `<root>/<vault id>/quarantine/`
+/// (ADR-013, sections 3 and 7).
 final class FileLinkUpdateJournals implements LinkUpdateJournals {
   FileLinkUpdateJournals(
     this._root, {
     Future<void> Function(File target, List<int> bytes)? write,
     DirectorySync? syncDirectory,
+    DateTime Function()? now,
+    Future<void> Function(File file)? deleteFile,
   }) : _write = write ?? writeFileAtomically,
-       _sync = syncDirectory;
+       _sync = syncDirectory,
+       _now = now ?? DateTime.now,
+       _deleteFile = deleteFile ?? _delete;
 
   final Directory _root;
 
@@ -28,10 +33,24 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
   /// (Android). Null where the platform's guarantee does not include power
   /// loss (Windows; ADR-013, section 10).
   final DirectorySync? _sync;
+  final DateTime Function() _now;
+
+  /// How a quarantined journal's original is removed; only tests replace
+  /// it, to make that fail.
+  final Future<void> Function(File file) _deleteFile;
+
+  static Future<void> _delete(File file) => file.delete();
 
   static const String _extension = '.json';
 
+  /// The folder of quarantined records, inside a vault's folder.
+  static const String quarantineFolder = 'quarantine';
+
   Directory _folderOf(String vault) => Directory(p.join(_root.path, vault));
+
+  /// Where the records of [vault] that could not be read are kept.
+  Directory quarantineOf(String vault) =>
+      Directory(p.join(_folderOf(vault).path, quarantineFolder));
 
   File _fileOf(String vault, String id) =>
       File(p.join(_folderOf(vault).path, '$id$_extension'));
@@ -160,6 +179,107 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
     }
   }
 
+  /// Moves journal [id] of [vault] aside, byte for byte, into the vault's
+  /// quarantine folder, and returns where it is now kept. Quarantined
+  /// records are never acted on and never deleted by the app.
+  ///
+  /// The copy is created exclusively (never over another file), written,
+  /// flushed, read back and compared, and its folder synced, before the
+  /// original is removed. If any step fails, the original stays where it
+  /// was, still active, and this throws [JournalWriteFailed].
+  @override
+  Future<String> quarantine(String vault, String id) async {
+    final File original = _fileOf(vault, id);
+    final File copy;
+    try {
+      final List<int> bytes = await original.readAsBytes();
+      final Directory folder = quarantineOf(vault);
+      await _createFolders(folder);
+      copy = await _createUnique(folder, id);
+      try {
+        await _writeAndFlush(copy, bytes);
+        if (!_same(await copy.readAsBytes(), bytes)) {
+          throw FileSystemException('The copy does not match', copy.path);
+        }
+        await _sync?.call(folder);
+      } on FileSystemException {
+        // An incomplete copy is not a quarantined record.
+        try {
+          await copy.delete();
+        } on FileSystemException {
+          // Left behind; it never counts as active.
+        }
+        rethrow;
+      }
+    } on FileSystemException catch (error) {
+      throw JournalWriteFailed(
+        'The record could not be moved aside, so it stays in place: '
+        '${_describe(error)}.',
+      );
+    }
+    try {
+      await _deleteFile(original);
+    } on FileSystemException catch (error) {
+      throw JournalWriteFailed(
+        'A copy of the record was kept at ${copy.path}, but the record '
+        'itself could not be removed, so it stays in place: '
+        '${_describe(error)}.',
+      );
+    }
+    try {
+      await _sync?.call(_folderOf(vault));
+    } on FileSystemException {
+      // The copy is durable. If the removal is lost, the record is active
+      // again, which is the safe side.
+    }
+    return copy.path;
+  }
+
+  /// A new, empty file in [folder] named after [id] and the time, with a
+  /// number added while the name is taken. Never opens an existing file.
+  Future<File> _createUnique(Directory folder, String id) async {
+    final String stamp = _now().toUtc().toIso8601String().replaceAll(
+      RegExp('[-:.]'),
+      '',
+    );
+    for (int n = 0; ; n++) {
+      final String name = n == 0
+          ? '$id.$stamp$_extension'
+          : '$id.$stamp-$n$_extension';
+      final File file = File(p.join(folder.path, name));
+      try {
+        return await file.create(exclusive: true);
+      } on FileSystemException {
+        if (!file.existsSync() || n > 1000) {
+          rethrow;
+        }
+        // Taken: try the next number.
+      }
+    }
+  }
+
+  static Future<void> _writeAndFlush(File file, List<int> bytes) async {
+    final RandomAccessFile open = await file.open(mode: FileMode.write);
+    try {
+      await open.writeFrom(bytes);
+      await open.flush();
+    } finally {
+      await open.close();
+    }
+  }
+
+  static bool _same(List<int> a, List<int> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static String _describe(FileSystemException error) {
     final OSError? os = error.osError;
     if (os != null && os.message.isNotEmpty) {
@@ -170,7 +290,18 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
         : '${error.message} (error ${os.errorCode})';
   }
 
-  /// Whether [vault] has any journal, readable or not.
+  /// Why [vault] cannot be removed from the app now, or null when it can
+  /// (ADR-013, section 8). An active journal, readable or not, may hold
+  /// the only copy of some notes' original contents. Quarantined records
+  /// do not block removal, and removal never deletes them.
+  String? removalBlockReason(String vault) => hasAny(vault)
+      ? 'This vault has a link update that is not dismissed, and the app '
+            'keeps the original contents of its notes until then. Open the '
+            'vault, then finish, undo, or dismiss the update first.'
+      : null;
+
+  /// Whether [vault] has an active journal, readable or not. Quarantined
+  /// records do not count.
   bool hasAny(String vault) {
     final Directory folder = _folderOf(vault);
     return folder.existsSync() &&

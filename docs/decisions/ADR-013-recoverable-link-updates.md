@@ -1,6 +1,6 @@
 # ADR-013: Recoverable link updates
 
-- Status: Proposed (2026-11-20), for M4 slice 7. Builds on ADR-011, section 8, which requires this ADR before link updates ship. Revised 2026-11-21 at the owner's request: platform-specific durability (section 10).
+- Status: Proposed (2026-11-20), for M4 slice 7. Builds on ADR-011, section 8, which requires this ADR before link updates ship. Revised 2026-11-21 at the owner's request: platform-specific durability (section 10) and quarantine of unreadable records (section 7).
 - Date: 2026-11-20
 - Related: ADR-007 (app storage locations), ADR-011 (wiki links and link updates), ADR-012 (vault index), `docs/05-domain-and-filesystem.md` ("Encoding and line endings", "External changes"), `docs/16-conflict-resolution.md`
 
@@ -44,6 +44,7 @@ The plan is pure: given the same bytes and the same choices it produces the same
 - **What:** a format version, the update id, the vault id, when it was made, a short description (such as "Rename Plan to Roadmap"), its **status**, and the entries. An entry stores the path in its stored form (ADR-011, section 1a), the original bytes (base64, so they are exact), the original hash, the edits (UTF-16 offsets into the decoded text, the old target, the new target), the updated hash, and, once known, the outcome. A checksum over the rest makes a truncated or damaged journal detectable.
 - **How:** every write of a journal is atomic (`writeFileAtomically`: write a temporary file, flush it, close it, then rename it over the journal). The rename happens only after the flush and the close succeeded. Temporary files end in `.plumo-tmp`; one found later is the leftover of a write whose rename never happened, so it is never the only copy of anything, and it is ignored and removed.
 - **Durable before the notes:** on Android the folder of the journal is synced (`fsync` on the directory) after it is published, and every folder created for it is synced in its parent. On Windows no directory sync is used (section 10). A failed write, flush, close, rename, or sync throws, and the update stops before any note is written; a new journal whose sync failed is removed again, so it does not show as an interrupted update that changed nothing.
+- **Quarantine:** `link_updates/<vault id>/quarantine/` holds records that could not be read and were dismissed (section 7). Files there are never active, never acted on, and never deleted by the app.
 - **Status** is advisory: `applying`, `applied`, `undoing`, `undone`. It says what was being done, so an interrupted update can be recognized. What is safe to do to a note is never decided by the status, only by the note's current bytes (section 4).
 
 ### 4. The state of a note comes from its bytes
@@ -84,13 +85,14 @@ When a vault opens, its journals are read.
 - A journal with status `applying` or `undoing` was **interrupted**. The app shows a non-modal notice; its review lists each note with its current state (section 4) and offers **Finish**, **Undo**, and **Keep notes as they are**. Finish and Undo work as above and may themselves be interrupted; the next open offers the same choices again.
 - A journal with status `applied` that was not dismissed offers **Undo** and **Dismiss**; one with status `undone` offers **Dismiss**.
 - **Keep notes as they are** and **Dismiss** delete the journal and with it the stored original contents, so they ask for confirmation first when any note is not back to its original content.
-- A journal that cannot be read, has an unknown format, or fails its checksum is never acted on. It is reported with its file name and kept until the user dismisses it; the notes are left alone.
+- A journal that cannot be read, has an unknown format, or fails its checksum is never acted on; the notes are left alone. It is reported and stays **active** until the user dismisses it.
+- **Dismissing an unreadable record quarantines it, never deletes it.** The app creates a new file in the quarantine folder named `<id>.<UTC time>.json`, exclusively (never over an existing file; a number is added while the name is taken), writes the record's exact bytes, flushes it, reads it back and compares, and syncs the folder (Android). Only then is the original removed. The user is told where it is kept. If any step fails, an incomplete copy is removed, the original stays where it was, still active, and the failure is shown; a complete copy left by a failed removal is kept as well.
 - While a vault has an interrupted update or an unreadable record, a new link update in that vault is refused until the user decides; an unreadable record's state is unknown, so it is treated like an interrupted update. Updates that are applied and not yet dismissed do not block new ones: an older update's undo then finds its notes changed and leaves them alone.
 
 ### 8. Other rules
 
 - **One update at a time per vault** in the app; a second request waits for the first to finish.
-- **Removing a vault** from the app while it has a journal that was not dismissed is refused with an explanation, because the journal may hold the only copy of the original contents. Once every update is dismissed, removing the vault deletes its journal folder along with its index and layout.
+- **Removing a vault** from the app while it has an active journal, readable or not, is refused with an explanation, because the journal may hold the only copy of the original contents. A record whose quarantine failed is still active and still blocks removal. Quarantined records do not block removal, and removal never deletes them: `link_updates/` is not part of the app data deleted with a vault, nor of the clean-up of data left by removed vaults. They stay under app support (on Android until the app's data is cleared or the app is uninstalled). A vault added again gets a new id, so old records are never mixed with its new updates.
 - **Index.** Note writes go through the serialized storage, so the index hears about them like any other write. The journal is not indexed.
 - **Sizes.** The journal holds the whole original of every changed note. Link updates touch only notes that link to the renamed note, so this is small in practice; it is not compressed.
 
@@ -101,6 +103,7 @@ When a vault opens, its journals are read.
 | During planning or preview | unchanged | none | nothing to do |
 | While writing the journal | unchanged | none, or a leftover temporary file (ignored and removed) | nothing to do |
 | The journal's flush or directory sync fails | unchanged (no note is written) | none (a new journal is removed again), or the earlier version, or the new status of an existing one | nothing to do, or the same choices as before |
+| While quarantining an unreadable record | unchanged | the record, still active; perhaps a complete copy in quarantine | the record is offered again |
 | After the journal, before or between note writes | some original, some updated, never partial | `applying` | interrupted: Finish, Undo, or Keep |
 | During one note's write | that note old or new, never partial (atomic rename) | `applying` | as above |
 | After the last note, before `applied` is written | all updated | `applying` | interrupted; Finish finds nothing left |
@@ -126,6 +129,7 @@ When a vault opens, its journals are read.
 - Planning: edits only at target ranges; byte-for-byte preservation with a byte-order mark, CRLF, mixed line endings, trailing whitespace, and non-ASCII text; excluded notes (disagreement, invalid UTF-8); a note without changes has no entry; deterministic plans.
 - Journal: round trip; checksum, truncation, unknown format, and corrupt base64 detected and never acted on; temporary files ignored.
 - Durability: the data is flushed before the journal is published; a failed flush or directory sync of the journal (new, or a status rewrite) stops an apply, a finish, and an undo before any note is written; every created folder is synced in its parent; on Android the real directory sync succeeds on a folder and reports a missing one; on Windows none is used.
+- Quarantine: exact bytes kept, including bytes that are not UTF-8; names already taken are never overwritten; a copy that cannot be made, or made durable, leaves the record active and no incomplete copy; a record that cannot be removed stays active and keeps blocking updates and vault removal; quarantined records survive later dismissals, listings, and vault removal.
 - Deterministic failure injection: the update runs with an injected crash at every step in turn (each journal write, each note's check and write, each status change), and a fresh instance then recovers with Finish and with Undo. Recovery is itself crashed at every one of its steps and run again. In every combination the notes end exactly all updated (Finish) or all original (Undo), apart from notes changed externally, which are left untouched, and no note is ever partial.
 - External changes before apply, between notes, and before recovery are left alone and reported.
 - Per-note write failures, a failed journal write (nothing changes), and a failed status write (the update shows as interrupted and finishing does nothing more).
@@ -143,6 +147,6 @@ When a vault opens, its journals are read.
 
 - ADR-011, section 8, gains an undo: a link update can be undone until it is dismissed. ADR-011's "no undo for a link update in M4" consequence no longer holds.
 - Every link update writes one extra file holding the changed notes' originals until it is dismissed.
-- Removing a vault waits until its link updates are dismissed.
+- Removing a vault waits until its link updates are dismissed; quarantined records outlive it.
 - On Windows the guarantee is scoped to crashes and termination; power loss during an update can lose its record.
 - The recovery notice and review are part of the vault-open flow on both platforms.

@@ -52,5 +52,13 @@ void main() {
       ),
     );
     expect((await journals.list('v')).single, isA<ReadableJournal>());
+
+    // Moving an unreadable record aside syncs too, and keeps its bytes.
+    final File damaged = File(p.join(dir.path, 'link_updates', 'v', 'x.json'))
+      ..writeAsBytesSync(<int>[0xFF]);
+    final String keptAt = await journals.quarantine('v', 'x');
+    expect(File(keptAt).readAsBytesSync(), <int>[0xFF]);
+    expect(damaged.existsSync(), isFalse);
+    expect((await journals.list('v')).single.id, 'u1');
   });
 }

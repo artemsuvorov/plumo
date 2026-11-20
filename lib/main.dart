@@ -53,11 +53,8 @@ Future<void> main() async {
       p.join(documents.path, 'Plumo'),
       fileManager: Platform.isWindows ? showInExplorer : null,
     ),
-    removalBlocker: (VaultId vault) async => linkJournals.hasAny(vault.value)
-        ? 'This vault has a link update that is not dismissed, and the app '
-              'keeps the original contents of its notes until then. Open the '
-              'vault, then finish, undo, or dismiss the update first.'
-        : null,
+    removalBlocker: (VaultId vault) async =>
+        linkJournals.removalBlockReason(vault.value),
     forgetAppData: (VaultId vault) async {
       await indexes.forget(vault);
       await layouts.forget(vault);

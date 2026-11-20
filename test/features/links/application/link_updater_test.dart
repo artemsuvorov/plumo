@@ -89,6 +89,12 @@ final class _Journals implements LinkUpdateJournals {
             );
           }
         },
+        deleteFile: (File f) async {
+          if (failRemovals) {
+            throw FileSystemException('in use', f.path);
+          }
+          await f.delete();
+        },
       );
 
   final Directory root;
@@ -100,6 +106,9 @@ final class _Journals implements LinkUpdateJournals {
 
   /// Makes the real store's directory sync fail (Android).
   static bool failSyncs = false;
+
+  /// Makes removing a quarantined record's original fail.
+  static bool failRemovals = false;
 
   @override
   Future<List<StoredJournal>> list(String vault) => _files.list(vault);
@@ -114,6 +123,10 @@ final class _Journals implements LinkUpdateJournals {
 
   @override
   Future<void> delete(String vault, String id) => _files.delete(vault, id);
+
+  @override
+  Future<String> quarantine(String vault, String id) =>
+      _files.quarantine(vault, id);
 }
 
 final class _OpenNotes implements OpenNotes {
@@ -830,8 +843,37 @@ void main() {
       );
       expect(w.disk.writeCount, 0);
 
-      await w.updater().dismiss('x');
+      final String? keptAt = await w.updater().dismiss('x');
       expect(damaged.existsSync(), isFalse);
+      expect(
+        File(keptAt!).readAsStringSync(),
+        '{"format":1,"checksum":"0","body":"{}"}',
+        reason: 'moved aside unchanged, not deleted',
+      );
+      expect(await w.updater().review(), isEmpty);
+    });
+
+    test('a record that cannot be moved aside stays active and keeps '
+        'blocking', () async {
+      final _World w = world();
+      final File damaged = File(p.join(w.journals.root.path, 'v1', 'x.json'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(<int>[0xFF, 0x00]);
+      _Journals.failRemovals = true;
+      addTearDown(() => _Journals.failRemovals = false);
+
+      await expectLater(
+        w.updater().dismiss('x'),
+        throwsA(isA<JournalWriteFailed>()),
+      );
+
+      expect(damaged.readAsBytesSync(), <int>[0xFF, 0x00]);
+      expect((await w.updater().review()).single.awaitsDecision, isTrue);
+      await expectLater(
+        w.updater().apply(await w.plan()),
+        throwsA(isA<LinkUpdateRefused>()),
+      );
+      expect(w.disk.writeCount, 0);
     });
 
     test('a temporary file left by an interrupted journal write is ignored '

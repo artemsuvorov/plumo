@@ -174,4 +174,128 @@ void main() {
       expect(journals.hasAny('v1'), isTrue);
     });
   });
+
+  group('quarantine', () {
+    // Not a journal at all, and not UTF-8: the bytes must survive as they
+    // are.
+    final List<int> damaged = <int>[0x7B, 0x22, 0xFF, 0x00, 0x0D, 0x0A, 0xC3];
+
+    File active(String id) =>
+        File(p.join(root.path, 'link_updates', 'v1', '$id.json'));
+
+    Directory quarantine() =>
+        Directory(p.join(root.path, 'link_updates', 'v1', 'quarantine'));
+
+    List<String> quarantined() => quarantine().existsSync()
+        ? (<String>[
+            for (final FileSystemEntity e in quarantine().listSync())
+              p.basename(e.path),
+          ]..sort())
+        : <String>[];
+
+    FileLinkUpdateJournals store({
+      Future<void> Function(Directory directory)? sync,
+      Future<void> Function(File file)? deleteFile,
+    }) => FileLinkUpdateJournals(
+      Directory(p.join(root.path, 'link_updates')),
+      syncDirectory: sync,
+      now: () => DateTime.utc(2026, 11, 21, 9, 30),
+      deleteFile: deleteFile,
+    );
+
+    setUp(() {
+      active('u9')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(damaged);
+    });
+
+    test('moves the record aside with its exact bytes', () async {
+      final StoredJournal before = (await journals.list('v1')).single;
+      expect(before, isA<UnreadableJournal>());
+
+      final String keptAt = await store().quarantine('v1', 'u9');
+
+      expect(quarantined(), <String>['u9.20261121T093000000Z.json']);
+      expect(File(keptAt).readAsBytesSync(), damaged);
+      expect(active('u9').existsSync(), isFalse);
+      expect(await journals.list('v1'), isEmpty, reason: 'no longer active');
+      expect(journals.hasAny('v1'), isFalse);
+    });
+
+    test('never takes a name that is already used', () async {
+      quarantine().createSync(recursive: true);
+      final File taken = File(
+        p.join(quarantine().path, 'u9.20261121T093000000Z.json'),
+      )..writeAsStringSync('an earlier record');
+      File(p.join(quarantine().path, 'u9.20261121T093000000Z-1.json'))
+          .writeAsStringSync('another earlier record');
+
+      final String keptAt = await store().quarantine('v1', 'u9');
+
+      expect(p.basename(keptAt), 'u9.20261121T093000000Z-2.json');
+      expect(File(keptAt).readAsBytesSync(), damaged);
+      expect(taken.readAsStringSync(), 'an earlier record');
+      expect(quarantined(), hasLength(3));
+    });
+
+    test('is kept by later dismissals and listings', () async {
+      await store().quarantine('v1', 'u9');
+      await journals.save(_journal('1'));
+      await journals.list('v1');
+      await journals.delete('v1', '1');
+      expect(quarantined(), hasLength(1));
+    });
+
+    test('a copy that cannot be made leaves the record active', () async {
+      // A file where the quarantine folder should be.
+      File(quarantine().path).writeAsStringSync('in the way');
+
+      await expectLater(
+        store().quarantine('v1', 'u9'),
+        throwsA(isA<JournalWriteFailed>()),
+      );
+      expect(active('u9').readAsBytesSync(), damaged);
+      expect(journals.hasAny('v1'), isTrue);
+    });
+
+    test('a copy that cannot be made durable is removed and the record '
+        'stays active', () async {
+      await expectLater(
+        store(
+          sync: (Directory d) async {
+            if (p.basename(d.path) == 'quarantine') {
+              throw const FileSystemException('fsync failed');
+            }
+          },
+        ).quarantine('v1', 'u9'),
+        throwsA(isA<JournalWriteFailed>()),
+      );
+      expect(active('u9').readAsBytesSync(), damaged);
+      expect(quarantined(), isEmpty, reason: 'no incomplete copy counts');
+      expect(journals.hasAny('v1'), isTrue);
+    });
+
+    test('a record that cannot be removed stays active, and its copy is '
+        'kept', () async {
+      await expectLater(
+        store(
+          deleteFile: (File f) => throw FileSystemException('in use', f.path),
+        ).quarantine('v1', 'u9'),
+        throwsA(
+          isA<JournalWriteFailed>().having(
+            (JournalWriteFailed f) => f.message,
+            'message',
+            contains('stays in place'),
+          ),
+        ),
+      );
+      expect(active('u9').readAsBytesSync(), damaged);
+      expect(journals.hasAny('v1'), isTrue);
+      expect(quarantined(), hasLength(1));
+      // Trying again works, and keeps both copies.
+      await store().quarantine('v1', 'u9');
+      expect(journals.hasAny('v1'), isFalse);
+      expect(quarantined(), hasLength(2));
+    });
+  });
 }

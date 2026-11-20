@@ -106,6 +106,9 @@ class _LinkUpdateReviewDialogState extends State<LinkUpdateReviewDialog> {
   String? _problem;
   LinkUpdateReport? _report;
 
+  /// Where an unreadable record was moved aside, once it was.
+  String? _keptAt;
+
   Future<void> _run(Future<LinkUpdateReport> Function() action) async {
     setState(() {
       _busy = true;
@@ -132,15 +135,28 @@ class _LinkUpdateReviewDialogState extends State<LinkUpdateReviewDialog> {
   }
 
   Future<void> _dismiss({required bool keep}) async {
-    if (widget.pending.dismissDiscardsOriginals &&
-        !await _confirmDiscard(context, keep: keep)) {
+    final bool unreadable = widget.pending.journal == null;
+    if (unreadable
+        ? !await _confirmMoveAside(context)
+        : widget.pending.dismissDiscardsOriginals &&
+              !await _confirmDiscard(context, keep: keep)) {
       return;
     }
     setState(() => _busy = true);
     try {
-      await widget.updater.dismiss(widget.pending.stored.id);
-      if (mounted) {
+      final String? keptAt = await widget.updater.dismiss(
+        widget.pending.stored.id,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (keptAt == null) {
         Navigator.of(context).pop();
+      } else {
+        setState(() {
+          _busy = false;
+          _keptAt = keptAt;
+        });
       }
     } on JournalWriteFailed catch (failure) {
       if (mounted) {
@@ -154,6 +170,26 @@ class _LinkUpdateReviewDialogState extends State<LinkUpdateReviewDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final String? keptAt = _keptAt;
+    if (keptAt != null) {
+      return AlertDialog(
+        title: const Text('Record moved aside'),
+        content: SizedBox(
+          width: _dialogWidth,
+          child: SelectableText(
+            'It is kept unchanged at:\n$keptAt\n\nPlumo never deletes it '
+            'and no longer uses it, so it does not block link updates or '
+            'removing the vault.',
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    }
     final LinkUpdateReport? report = _report;
     if (report != null) {
       return AlertDialog(
@@ -209,10 +245,24 @@ class _LinkUpdateReviewDialogState extends State<LinkUpdateReviewDialog> {
       content: SizedBox(
         width: _dialogWidth,
         child: switch (stored) {
-          UnreadableJournal(:final String reason) => Text(
-            'This record of a link update cannot be read, so it is not used '
-            'and no note is changed because of it. $reason Dismissing '
-            'deletes the record.',
+          UnreadableJournal(:final String reason) => ListView(
+            shrinkWrap: true,
+            children: <Widget>[
+              Text(
+                'This record of a link update cannot be read, so it is not '
+                'used and no note is changed because of it. $reason Until '
+                'it is dismissed, it blocks new link updates and removing '
+                'the vault. Dismissing moves it aside unchanged; it is never '
+                'deleted.',
+              ),
+              if (_problem case final String problem) ...<Widget>[
+                const SizedBox(height: Space.m),
+                Text(
+                  problem,
+                  style: TextStyle(color: PlumoColors.of(context).danger),
+                ),
+              ],
+            ],
           ),
           ReadableJournal() => _PendingView(
             pending: widget.pending,
@@ -380,6 +430,30 @@ class _NoteRow extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<bool> _confirmMoveAside(BuildContext context) async {
+  final bool? confirmed = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext context) => AlertDialog(
+      title: const Text('Move this record aside?'),
+      content: const Text(
+        'It is kept unchanged in Plumo\'s data folder and never deleted, but '
+        'it is no longer used. No note is changed.',
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Move aside'),
+        ),
+      ],
+    ),
+  );
+  return confirmed ?? false;
 }
 
 Future<bool> _confirmDiscard(BuildContext context, {required bool keep}) async {
