@@ -1,6 +1,6 @@
 # ADR-013: Recoverable link updates
 
-- Status: Proposed (2026-11-20), for M4 slice 7. Builds on ADR-011, section 8, which requires this ADR before link updates ship. Revised 2026-11-21 at the owner's request: platform-specific durability (section 10) and quarantine of unreadable records (section 7).
+- Status: Accepted (2026-11-21, by the owner), for M4 slice 7; proposed 2026-11-20. Builds on ADR-011, section 8, which requires this ADR before link updates ship. Revised 2026-11-21 at the owner's request: platform-specific durability (section 10) and quarantine of unreadable records (section 7).
 - Date: 2026-11-20
 - Related: ADR-007 (app storage locations), ADR-011 (wiki links and link updates), ADR-012 (vault index), `docs/05-domain-and-filesystem.md` ("Encoding and line endings", "External changes"), `docs/16-conflict-resolution.md`
 
