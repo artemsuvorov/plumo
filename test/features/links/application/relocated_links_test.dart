@@ -148,21 +148,45 @@ void main() {
     );
   });
 
-  test('candidates are the index\'s sources, by their new paths', () {
-    final Relocation r = Relocation(
-      from: _p('Work'),
-      to: _p('Projects'),
-      notesBefore: <VaultPath>[_p('Work/Plan.md'), _p('a.md'), _p('b.md')],
-      candidatesBefore: <VaultPath>[
-        _p('b.md'),
-        _p('Work/Plan.md'),
-        _p('gone.md'),
-      ],
+  test('planned later, a moved note that is gone or moved again gets no '
+      'links', () {
+    final Relocation r = _move('Plan.md', 'Roadmap.md', <String>[
+      'Plan.md',
+      'Notes.md',
+    ]);
+    final Object? gone = planNote(
+      _p('Notes.md'),
+      Uint8List.fromList(utf8.encode('[[Plan]]\n')),
+      relocatedTargets(r, notesNow: <VaultPath>[_p('Notes.md')]),
     );
-    expect(r.candidates, <VaultPath>[_p('Projects/Plan.md'), _p('b.md')]);
+    expect(gone, isNull);
+    final Object? movedAgain = planNote(
+      _p('Notes.md'),
+      Uint8List.fromList(utf8.encode('[[Plan]]\n')),
+      relocatedTargets(
+        r,
+        notesNow: <VaultPath>[_p('Notes.md'), _p('Goals.md')],
+      ),
+    );
+    expect(movedAgain, isNull);
+  });
+
+  test('planned later, a note written since the move is looked at too', () {
+    final Relocation r = _move('Plan.md', 'Roadmap.md', <String>[
+      'Plan.md',
+      'Notes.md',
+    ]);
+    final Object? planned = planNote(
+      _p('New.md'),
+      Uint8List.fromList(utf8.encode('[[Plan]]\n')),
+      relocatedTargets(
+        r,
+        notesNow: <VaultPath>[_p('Roadmap.md'), _p('Notes.md'), _p('New.md')],
+      ),
+    );
     expect(
-      _move('Work', 'Projects', <String>['Work/Plan.md', 'a.md']).candidates,
-      <VaultPath>[_p('Projects/Plan.md'), _p('a.md')],
+      utf8.decode((planned! as PlannedNote).entry.updated!),
+      '[[Roadmap]]\n',
     );
   });
 

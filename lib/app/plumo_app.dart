@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../design/design.dart';
+import '../features/links/application/link_offer_store.dart';
 import '../features/links/application/link_update_journals.dart';
 import '../features/markdown/domain/link_target.dart';
 import '../features/markdown/presentation/external_links.dart';
@@ -45,6 +46,7 @@ class PlumoApp extends StatefulWidget {
     this.layoutStore,
     this.openCatalog,
     this.linkJournals,
+    this.linkOffers,
   });
 
   final VaultService vaultService;
@@ -74,6 +76,9 @@ class PlumoApp extends StatefulWidget {
   /// link updates.
   final LinkUpdateJournals? linkJournals;
 
+  /// Where pending link-update offers are kept across restarts.
+  final LinkOfferStore? linkOffers;
+
   @override
   State<PlumoApp> createState() => _PlumoAppState();
 }
@@ -83,6 +88,7 @@ class _PlumoAppState extends State<PlumoApp> {
     widget.vaultService,
     openCatalog: widget.openCatalog,
     linkJournals: widget.linkJournals,
+    linkOffers: widget.linkOffers,
   );
 
   late final SettingsController _settings = SettingsController(

@@ -10,6 +10,7 @@ import 'app/plumo_app.dart';
 import 'design/font_licenses.dart';
 import 'core/directory_sync.dart';
 import 'features/index/data/vault_indexes.dart';
+import 'features/links/data/file_link_offer_store.dart';
 import 'features/links/data/file_link_update_journals.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/settings/data/json_app_settings_store.dart';
@@ -47,6 +48,11 @@ Future<void> main() async {
     // and termination (ADR-013, section 10).
     syncDirectory: platformDirectorySync(),
   );
+  // Renames and moves whose links wait for the user, across restarts.
+  final FileLinkOfferStore linkOffers = FileLinkOfferStore(
+    Directory(p.join(support.path, 'link_offers')),
+    syncDirectory: platformDirectorySync(),
+  );
   final VaultService vaultService = VaultService(
     registry: registry,
     locations: LocalVaultLocations(
@@ -58,6 +64,7 @@ Future<void> main() async {
     forgetAppData: (VaultId vault) async {
       await indexes.forget(vault);
       await layouts.forget(vault);
+      linkOffers.forget(vault);
     },
   );
 
@@ -68,6 +75,7 @@ Future<void> main() async {
     };
     indexes.sweep(known);
     layouts.sweep(known);
+    linkOffers.sweep(known);
   } on RegistryUnreadable {
     // Without a readable list nothing is known to be orphaned.
   }
@@ -88,6 +96,7 @@ Future<void> main() async {
       openCatalog: (Vault vault, String rootPath, storage) =>
           indexes.open(vault.id, rootPath, storage),
       linkJournals: linkJournals,
+      linkOffers: linkOffers,
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '

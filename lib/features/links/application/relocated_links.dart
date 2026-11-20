@@ -3,20 +3,19 @@ import '../../notes/domain/entry_name.dart';
 import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../domain/link_resolution.dart';
+import 'link_offer_store.dart';
 import 'link_update_plan.dart';
 
 /// A rename or move of a note or folder, as link updates need it (ADR-011,
-/// section 8): what moved where, and the vault as it was just before.
+/// section 8): what moved where, and the vault's notes just before, as
+/// its folders listed them in the same exclusive step as the move. The
+/// index is not used: it can be behind the files.
 final class Relocation {
   Relocation({
     required this.from,
     required this.to,
     required Iterable<VaultPath> notesBefore,
-    Iterable<VaultPath>? candidatesBefore,
-  }) : notesBefore = List<VaultPath>.unmodifiable(notesBefore),
-       candidatesBefore = candidatesBefore == null
-           ? null
-           : Set<VaultPath>.unmodifiable(candidatesBefore);
+  }) : notesBefore = List<VaultPath>.unmodifiable(notesBefore);
 
   /// The note or folder before and after.
   final VaultPath from;
@@ -24,10 +23,6 @@ final class Relocation {
 
   /// Every note of the vault just before the move.
   final List<VaultPath> notesBefore;
-
-  /// The notes that may hold a link to a moved note, as the index knew
-  /// them just before the move; null to look at every note.
-  final Set<VaultPath>? candidatesBefore;
 
   /// [path] after the move: rebased when it was [from] or inside it.
   VaultPath after(VaultPath path) {
@@ -59,20 +54,10 @@ final class Relocation {
       if (note.isWithin(from)) note: after(note),
   };
 
-  /// Every note after the move, derived from [notesBefore], so it does not
-  /// depend on when the index hears about the move.
+  /// Every note right after the move, derived from [notesBefore].
   List<VaultPath> get notesAfter => <VaultPath>[
     for (final VaultPath note in notesBefore) after(note),
   ];
-
-  /// The notes to look at, by their paths after the move.
-  List<VaultPath> get candidates {
-    final Set<VaultPath> known = notesBefore.toSet();
-    return <VaultPath>[
-      for (final VaultPath note in candidatesBefore ?? notesBefore)
-        if (known.contains(note)) after(note),
-    ]..sort((VaultPath a, VaultPath b) => '$a'.compareTo('$b'));
-  }
 
   /// Whether the name changed in place, rather than the folder.
   bool get isRename => from.parent == to.parent;
@@ -93,11 +78,23 @@ final class Relocation {
 
 /// The new target for each link that the move breaks (ADR-011, section
 /// 8, steps 1 and 3), for [LinkUpdater.plan]: a link is affected when it
-/// led to a moved note before and does not lead to that note now. Other
-/// links are left as they are.
-NewTargetOf relocatedTargets(Relocation relocation) {
+/// led to a moved note alone before and does not lead to that note now.
+/// Other links are left as they are.
+///
+/// [notesNow] are the vault's notes as they are when the update is
+/// planned, which may be long after the move; by default, as right after
+/// it. [later] follows a moved note through the renames and moves made
+/// since, which are still pending, to where it is now. A moved note that
+/// is gone gets no links.
+NewTargetOf relocatedTargets(
+  Relocation relocation, {
+  List<VaultPath>? notesNow,
+  VaultPath Function(VaultPath note)? later,
+}) {
   final NoteLinkResolver before = NoteLinkResolver(relocation.notesBefore);
-  final NoteLinkResolver after = NoteLinkResolver(relocation.notesAfter);
+  final NoteLinkResolver after = NoteLinkResolver(
+    notesNow ?? relocation.notesAfter,
+  );
   final Map<VaultPath, VaultPath> moved = relocation.moved;
   return (VaultPath note, LocatedWikiLink link) {
     final String target = link.parts.target;
@@ -108,10 +105,11 @@ NewTargetOf relocatedTargets(Relocation relocation) {
     if (was is! ResolvedLink) {
       return null;
     }
-    final VaultPath? movedTo = moved[was.note];
-    if (movedTo == null) {
+    final VaultPath? movedThen = moved[was.note];
+    if (movedThen == null) {
       return null;
     }
+    final VaultPath movedTo = later?.call(movedThen) ?? movedThen;
     final LinkResolution now = after.resolve(target, from: note);
     if (now is ResolvedLink && now.note == movedTo) {
       return null;
@@ -153,20 +151,29 @@ String? newLinkTarget(
 
 /// What a rename or move leaves for the user to decide about its links.
 sealed class LinkUpdateOffer {
-  const LinkUpdateOffer(this.relocation);
+  const LinkUpdateOffer(this.pending, {this.notSaved});
 
-  final Relocation relocation;
+  /// The rename or move, as kept across restarts.
+  final PendingRelocation pending;
+
+  Relocation get relocation => pending.relocation;
+
+  /// Set when the offer could not be saved, so it lasts only until the
+  /// app closes; can be shown.
+  final String? notSaved;
 }
 
 /// Some links no longer lead to the moved note: Update links or Leave
-/// (ADR-011, section 8, step 2). Counted when the move was made; the plan
-/// is made again from the current files when the user chooses to update.
+/// (ADR-011, section 8, step 2). Counted from the files as they were when
+/// the offer was made or the vault opened; the update is planned again
+/// from the current files when the user chooses it.
 final class LinksToUpdate extends LinkUpdateOffer {
   const LinksToUpdate(
-    super.relocation, {
+    super.pending, {
     required this.links,
     required this.notes,
     required this.leftOut,
+    super.notSaved,
   });
 
   final int links;
@@ -179,7 +186,7 @@ final class LinksToUpdate extends LinkUpdateOffer {
 /// The links could not be checked; [reason] can be shown. Nothing was
 /// changed, and links that no longer lead anywhere show so.
 final class LinksNotChecked extends LinkUpdateOffer {
-  const LinksNotChecked(super.relocation, this.reason);
+  const LinksNotChecked(super.pending, this.reason, {super.notSaved});
 
   final String reason;
 }

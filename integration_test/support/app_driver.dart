@@ -8,6 +8,7 @@ import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/core/directory_sync.dart';
 import 'package:plumo/design/design.dart';
 import 'package:plumo/features/index/data/vault_indexes.dart';
+import 'package:plumo/features/links/data/file_link_offer_store.dart';
 import 'package:plumo/features/links/data/file_link_update_journals.dart';
 import 'package:plumo/features/markdown/domain/link_target.dart';
 import 'package:plumo/features/markdown/presentation/markdown_editing_controller.dart';
@@ -120,6 +121,10 @@ class AppDriver {
               journals.removalBlockReason(vault.value),
         ),
         linkJournals: journals,
+        linkOffers: FileLinkOfferStore(
+          Directory(p.join(support.path, 'link_offers')),
+          syncDirectory: platformDirectorySync(),
+        ),
         openExternalLink: openExternalLink,
         layoutStore: JsonWorkspaceLayoutStore(
           Directory(p.join(support.path, 'workspace')),

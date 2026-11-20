@@ -671,7 +671,7 @@ class _LinkUpdateOfferBarState extends State<LinkUpdateOfferBar> {
         await _tell('Links were not updated', refused.message);
         return;
       }
-      widget.notes.dismissLinkOffer(offer);
+      await widget.notes.dismissLinkOffer(offer);
       if (!mounted) {
         return;
       }
@@ -710,10 +710,12 @@ class _LinkUpdateOfferBarState extends State<LinkUpdateOfferBar> {
         ? 'Renamed "${moved.fromName}" to "${moved.toName}".'
         : 'Moved "${moved.fromName}" to '
               '${moved.to.parent.isRoot ? 'the vault' : moved.to.parent}.';
-    final String more = offers.length > 1
-        ? ' ${offers.length - 1} earlier '
-              '${offers.length == 2 ? 'change waits' : 'changes wait'} too.'
-        : '';
+    final String more = <String>[
+      if (offers.length > 1)
+        ' ${offers.length - 1} earlier '
+            '${offers.length == 2 ? 'change waits' : 'changes wait'} too.',
+      if (offer.notSaved case final String notSaved) ' $notSaved',
+    ].join();
     return switch (offer) {
       LinksToUpdate(:final int links, :final int notes, :final int leftOut) =>
         NoticeBar(
@@ -745,9 +747,11 @@ class _LinkUpdateOfferBarState extends State<LinkUpdateOfferBar> {
         ),
       LinksNotChecked(:final String reason) => NoticeBar(
         tone: NoticeTone.warning,
-        message:
-            '$change Its links could not be checked: $reason Links that '
-            'no longer lead anywhere show so.$more',
+        message: moved.from.isRoot
+            // Saved offers that could not be read: the reason says it all.
+            ? '$reason$more'
+            : '$change Its links could not be checked: $reason Links that '
+                  'no longer lead anywhere show so.$more',
         actions: <Widget>[
           TextButton(
             onPressed: () => widget.notes.dismissLinkOffer(offer),

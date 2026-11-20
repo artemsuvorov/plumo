@@ -22,6 +22,15 @@ final class _Crash implements Exception {}
 /// A vault whose writes can fail for one note.
 final class _Disk extends FakeVaultStorage {
   VaultPath? failWritesOf;
+  VaultPath? failListOf;
+
+  @override
+  Future<List<VaultEntry>> list(VaultPath directory) {
+    if (directory == failListOf) {
+      throw StorageIoFailure(directory, 'Access denied');
+    }
+    return super.list(directory);
+  }
 
   @override
   Future<void> writeBytes(
@@ -48,22 +57,16 @@ void main() {
   late Directory temp;
   late _Disk disk;
   late NoteService notes;
-  late List<VaultPath> askedForSources;
 
-  NoteService service({
-    Future<Iterable<VaultPath>?> Function(VaultPath note)? sources,
-    NoteCatalog? catalog,
-  }) => NoteService(
+  NoteService service({NoteCatalog? catalog}) => NoteService(
     SerializedVaultStorage(disk),
     catalog: catalog,
     linkJournals: FileLinkUpdateJournals(temp),
     vault: 'v1',
-    linkSources: sources,
   );
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('plumo_offers');
-    askedForSources = <VaultPath>[];
     disk = _Disk()
       ..addFile('Work/Plan.md', '# Plan\n')
       ..addFile('a.md', 'See [[Plan]] and [[Work/Plan#Goals|goals]].\n')
@@ -116,7 +119,7 @@ void main() {
     );
     final int writes = disk.writeCount;
 
-    notes.dismissLinkOffer(offer);
+    await notes.dismissLinkOffer(offer);
 
     expect(notes.linkOffers, isEmpty);
     expect(disk.writeCount, writes);
@@ -131,7 +134,7 @@ void main() {
       notes.move(_p('Work/Plan.md'), _p('Archive')),
     );
     expect(offer.links, 1);
-    notes.dismissLinkOffer(offer);
+    await notes.dismissLinkOffer(offer);
 
     disk.addFile('lonely.md', 'no links\n');
     await notes.move(_p('lonely.md'), _p('Archive'));
@@ -151,38 +154,24 @@ void main() {
     expect(disk.textOf('a.md'), 'See [[Plan]] and [[Plan#Goals|goals]].\n');
   });
 
-  test('the index\'s sources are the notes looked at', () async {
-    notes = service(
-      sources: (VaultPath note) async {
-        askedForSources.add(note);
-        return <VaultPath>[_p('b.md')];
-      },
-    );
-    final LinksToUpdate offer = await offerAfter(
-      notes.rename(_p('Work/Plan.md'), 'Roadmap'),
-    );
-
-    expect(askedForSources, <VaultPath>[_p('Work/Plan.md')]);
-    expect(offer.notes, 1, reason: 'a.md was not among the sources');
-  });
-
-  test('while the index cannot answer, every note is looked at', () async {
-    notes = service(sources: (VaultPath note) async => null);
-    final LinksToUpdate offer = await offerAfter(
-      notes.rename(_p('Work/Plan.md'), 'Roadmap'),
-    );
-    expect(offer.notes, 2);
-  });
-
   test('links that cannot be checked are reported, and the rename still '
       'happens', () async {
-    notes = service(catalog: _BrokenCatalog());
+    disk.addFile('Other/x.md', 'x');
+    disk.failListOf = _p('Other');
     await notes.rename(_p('Work/Plan.md'), 'Roadmap');
     await notes.linkOffersReady();
 
     final LinksNotChecked offer = notes.linkOffers.single as LinksNotChecked;
-    expect(offer.reason, contains('missing or cannot be read'));
+    expect(offer.reason, contains('Access denied'));
     expect(disk.files.containsKey(_p('Work/Roadmap.md')), isTrue);
+  });
+
+  test('the index is not asked: notes come from the folders', () async {
+    notes = service(catalog: _BrokenCatalog());
+    final LinksToUpdate offer = await offerAfter(
+      notes.rename(_p('Work/Plan.md'), 'Roadmap'),
+    );
+    expect(offer.notes, 2);
   });
 
   group('open notes', () {

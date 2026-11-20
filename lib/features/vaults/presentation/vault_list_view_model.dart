@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../index/application/vault_index.dart';
-import '../../index/domain/backlink.dart';
+import '../../links/application/link_offer_store.dart';
 import '../../links/application/link_update_journals.dart';
 import '../../notes/application/note_service.dart';
 import '../../search/application/note_catalog.dart';
@@ -59,7 +58,12 @@ typedef NoteCatalogOpener = Future<NoteCatalog> Function(
 );
 
 class VaultListViewModel extends ChangeNotifier {
-  VaultListViewModel(this._service, {this._openCatalog, this._linkJournals});
+  VaultListViewModel(
+    this._service, {
+    this._openCatalog,
+    this._linkJournals,
+    this._linkOffers,
+  });
 
   final VaultService _service;
 
@@ -69,6 +73,10 @@ class VaultListViewModel extends ChangeNotifier {
   /// Where link updates are recorded (ADR-013). Without it, there are no
   /// link updates.
   final LinkUpdateJournals? _linkJournals;
+
+  /// Where renames and moves whose links wait for the user are kept
+  /// across restarts. Without it, they last for the session.
+  final LinkOfferStore? _linkOffers;
   final Expando<NoteService> _noteServices = Expando<NoteService>();
 
   VaultListState _state = const VaultListLoading();
@@ -118,22 +126,17 @@ class VaultListViewModel extends ChangeNotifier {
       if (known != null) {
         return known;
       }
-      final NoteCatalog? catalog = await _catalogOf(id, storage);
-      return _noteServices[storage] = NoteService(
+      final NoteService notes = _noteServices[storage] = NoteService(
         storage,
-        catalog: catalog,
+        catalog: await _catalogOf(id, storage),
         linkJournals: _linkJournals,
         vault: id.value,
-        // The index says which notes link to a moved note; without it,
-        // every note is looked at (ADR-011, section 8).
-        linkSources: switch (catalog) {
-          final VaultIndex index =>
-            (VaultPath note) async =>
-                (await index.backlinks(note))
-                    ?.map((Backlink link) => link.source),
-          _ => null,
-        },
+        linkOffers: _linkOffers,
       );
+      // Renames and moves whose links were not decided on before the app
+      // last closed (ADR-011, section 8).
+      await notes.loadLinkOffers();
+      return notes;
     }, reload: false);
   }
 
