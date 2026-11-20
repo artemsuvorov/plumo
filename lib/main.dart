@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app/plumo_app.dart';
 import 'design/font_licenses.dart';
 import 'features/index/data/vault_indexes.dart';
+import 'features/links/data/file_link_update_journals.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/settings/data/json_app_settings_store.dart';
 import 'features/workspace/data/json_workspace_layout_store.dart';
@@ -37,12 +38,22 @@ Future<void> main() async {
   final VaultIndexes indexes = VaultIndexes(
     Directory(p.join(support.path, 'indexes')),
   );
+  // Link updates keep the original contents of the notes they change
+  // until the user dismisses them (ADR-013).
+  final FileLinkUpdateJournals linkJournals = FileLinkUpdateJournals(
+    Directory(p.join(support.path, 'link_updates')),
+  );
   final VaultService vaultService = VaultService(
     registry: registry,
     locations: LocalVaultLocations(
       p.join(documents.path, 'Plumo'),
       fileManager: Platform.isWindows ? showInExplorer : null,
     ),
+    removalBlocker: (VaultId vault) async => linkJournals.hasAny(vault.value)
+        ? 'This vault has a link update that is not dismissed, and the app '
+              'keeps the original contents of its notes until then. Open the '
+              'vault, then finish, undo, or dismiss the update first.'
+        : null,
     forgetAppData: (VaultId vault) async {
       await indexes.forget(vault);
       await layouts.forget(vault);
@@ -75,6 +86,7 @@ Future<void> main() async {
       layoutStore: layouts,
       openCatalog: (Vault vault, String rootPath, storage) =>
           indexes.open(vault.id, rootPath, storage),
+      linkJournals: linkJournals,
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '

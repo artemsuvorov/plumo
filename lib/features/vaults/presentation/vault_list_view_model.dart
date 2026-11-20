@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../links/application/link_update_journals.dart';
 import '../../notes/application/note_service.dart';
 import '../../search/application/note_catalog.dart';
 import '../application/serialized_vault_storage.dart';
@@ -56,12 +57,16 @@ typedef NoteCatalogOpener = Future<NoteCatalog> Function(
 );
 
 class VaultListViewModel extends ChangeNotifier {
-  VaultListViewModel(this._service, {this._openCatalog});
+  VaultListViewModel(this._service, {this._openCatalog, this._linkJournals});
 
   final VaultService _service;
 
   /// Without one, notes are listed by walking the folders.
   final NoteCatalogOpener? _openCatalog;
+
+  /// Where link updates are recorded (ADR-013). Without it, there are no
+  /// link updates.
+  final LinkUpdateJournals? _linkJournals;
   final Expando<NoteService> _noteServices = Expando<NoteService>();
 
   VaultListState _state = const VaultListLoading();
@@ -114,6 +119,8 @@ class VaultListViewModel extends ChangeNotifier {
       return _noteServices[storage] = NoteService(
         storage,
         catalog: await _catalogOf(id, storage),
+        linkJournals: _linkJournals,
+        vault: id.value,
       );
     }, reload: false);
   }

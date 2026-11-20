@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../design/design.dart';
+import '../features/links/application/link_update_journals.dart';
 import '../features/markdown/domain/link_target.dart';
 import '../features/markdown/presentation/external_links.dart';
 import '../features/notes/presentation/default_editor_mode.dart';
@@ -43,6 +44,7 @@ class PlumoApp extends StatefulWidget {
     this.layout,
     this.layoutStore,
     this.openCatalog,
+    this.linkJournals,
   });
 
   final VaultService vaultService;
@@ -68,6 +70,10 @@ class PlumoApp extends StatefulWidget {
   /// walking the folders.
   final NoteCatalogOpener? openCatalog;
 
+  /// Where link updates are recorded (ADR-013). Without it, there are no
+  /// link updates.
+  final LinkUpdateJournals? linkJournals;
+
   @override
   State<PlumoApp> createState() => _PlumoAppState();
 }
@@ -76,6 +82,7 @@ class _PlumoAppState extends State<PlumoApp> {
   late final VaultListViewModel _vaults = VaultListViewModel(
     widget.vaultService,
     openCatalog: widget.openCatalog,
+    linkJournals: widget.linkJournals,
   );
 
   late final SettingsController _settings = SettingsController(

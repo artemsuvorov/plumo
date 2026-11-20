@@ -1,3 +1,5 @@
+import '../../links/application/link_update_journals.dart';
+import '../../links/application/link_updater.dart';
 import '../../search/application/note_catalog.dart';
 import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
@@ -69,10 +71,27 @@ final class NoteLease {
 /// Methods throw [NoteActionRejected] for rule violations and
 /// [StorageFailure] for storage problems.
 class NoteService {
-  NoteService(this._storage, {NoteCatalog? catalog})
-    : catalog = catalog ?? WalkingNoteCatalog(_storage);
+  NoteService(
+    this._storage, {
+    NoteCatalog? catalog,
+    LinkUpdateJournals? linkJournals,
+    String vault = '',
+  }) : catalog = catalog ?? WalkingNoteCatalog(_storage) {
+    if (linkJournals != null) {
+      linkUpdates = LinkUpdater(
+        storage: _storage,
+        journals: linkJournals,
+        vault: vault,
+        openNotes: _OpenNotesOf(this),
+      );
+    }
+  }
 
   final SerializedVaultStorage _storage;
+
+  /// The vault's link updates (ADR-013); null where the app keeps no
+  /// journals, as in some tests.
+  LinkUpdater? linkUpdates;
 
   /// The vault's notes: from its index in the app, by walking the folders
   /// otherwise.
@@ -255,6 +274,28 @@ class NoteService {
     return true;
   }
 
+  /// For a link update: saves [note] if it is open, and says why it must
+  /// be left out when its file does not hold what the user sees.
+  Future<String?> _settleForLinkUpdate(VaultPath note) async {
+    final NoteDocument? document = _documentAt(note);
+    if (document == null) {
+      return null;
+    }
+    final bool saved = await document.flush();
+    if (!saved ||
+        document.hasUnsavedChanges ||
+        document.state == SaveState.changedOnDisk) {
+      return 'It is open with changes that are not saved.';
+    }
+    return null;
+  }
+
+  /// After a link update wrote [note]: an open document shows the new
+  /// text, or asks when it has edits of its own.
+  Future<void> _afterLinkUpdate(VaultPath note) async {
+    await _documentAt(note)?.checkDisk();
+  }
+
   NoteDocument? _documentAt(VaultPath note) {
     for (final NoteDocument document in _open) {
       if (document.path == note) {
@@ -399,4 +440,17 @@ class NoteService {
       }
     }
   }
+}
+
+/// The open notes of a [NoteService], as a link update needs them.
+final class _OpenNotesOf implements OpenNotes {
+  _OpenNotesOf(this._service);
+
+  final NoteService _service;
+
+  @override
+  Future<String?> settle(VaultPath note) => _service._settleForLinkUpdate(note);
+
+  @override
+  Future<void> written(VaultPath note) => _service._afterLinkUpdate(note);
 }

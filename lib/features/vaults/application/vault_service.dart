@@ -41,12 +41,17 @@ class VaultService {
     required this._locations,
     this._random,
     this._forgetAppData,
+    this._removalBlocker,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
   /// Deletes what the app keeps about a vault outside it (its index and
   /// saved layout) when the vault is removed.
   final Future<void> Function(VaultId vault)? _forgetAppData;
+
+  /// Why a vault cannot be removed now, or null when it can: the app may
+  /// keep the only copy of some of its notes' contents (ADR-013).
+  final Future<String?> Function(VaultId vault)? _removalBlocker;
 
   final VaultRegistry _registry;
   final VaultLocations _locations;
@@ -155,6 +160,10 @@ class VaultService {
   /// this throws [VaultActionRejected] saying so, and the data is deleted
   /// on a later start.
   Future<void> removeVault(VaultId id) async {
+    final String? blocked = await _removalBlocker?.call(id);
+    if (blocked != null) {
+      throw VaultActionRejected(blocked);
+    }
     await _registryChanges.run(() async {
       final List<Vault> vaults = await _registry.load();
       await _registry.save(<Vault>[

@@ -191,6 +191,33 @@ void main() {
     expect(forgotten, <VaultId>[vault.id]);
   });
 
+  test('a vault whose app data must be kept is not removed', () async {
+    bool blocked = true;
+    final VaultService guarded = VaultService(
+      registry: JsonVaultRegistry(dirs.registryFile),
+      locations: LocalVaultLocations(dirs.vaultsHome),
+      removalBlocker: (VaultId id) async =>
+          blocked ? 'A link update is not dismissed.' : null,
+    );
+    final Vault vault = await guarded.createVault('Personal');
+
+    await expectLater(
+      guarded.removeVault(vault.id),
+      throwsA(
+        isA<VaultActionRejected>().having(
+          (VaultActionRejected r) => r.message,
+          'message',
+          'A link update is not dismissed.',
+        ),
+      ),
+    );
+    expect(await guarded.listVaults(), hasLength(1));
+
+    blocked = false;
+    await guarded.removeVault(vault.id);
+    expect(await guarded.listVaults(), isEmpty);
+  });
+
   test('a vault is removed even when its app data cannot be deleted', () async {
     final VaultService failing = VaultService(
       registry: JsonVaultRegistry(dirs.registryFile),
