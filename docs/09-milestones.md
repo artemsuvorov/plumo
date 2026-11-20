@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 7 are built on the `m4-links-search` branch and accepted; ADR-013 was accepted on 2026-11-21. Slice 8 is in progress.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 7 are built on the `m4-links-search` branch and accepted; ADR-013 was accepted on 2026-11-21. Slice 8 awaits the owner's review.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
@@ -344,6 +344,16 @@ Progress:
     - All 69 integration tests on Windows desktop, including `link_update_recovery_test.dart` (an update interrupted on real files is found after a restart, finished, undone, and dismissed, with exact bytes).
     - 67 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
   - **Not validated:** a physical arm64 device; a real process kill or power cut (crashes are simulated at named steps; power loss is scoped out on Windows and depends on the device honoring `fsync` on Android); applying an update from the app, which slice 8 adds; very large notes in one update (planning runs on the UI isolate).
+- **Slice 8, link updates on rename and move** (2026-11-21, awaiting review). ADR-011, section 8, as built.
+  - **Affected links:** just before a note or folder moves, the app records the vault's notes and the notes the index knows to link to each moved note (every note while the index cannot answer). A link is affected when it led to a moved note alone before and does not lead to it now; its new target is the bare title when unique, else the shortest unique path suffix, else the full path, keeping a written `.md`; heading and label stay. Ambiguous, unresolved, and newly resolving links are not rewritten; a case-only rename breaks nothing.
+  - **Offer:** a non-modal notice, above the panes on Windows and in every folder list and on the note screen on a phone: "Renamed "Plan" to "Roadmap". 3 links in 2 notes no longer lead to it." Update links plans again from the current files, shows the preview, applies through the journal (ADR-013), and reports per note; Leave changes nothing. Offers are not kept across a restart.
+  - **Open notes:** saved before planning, so the plan holds what the user sees; a note that cannot be saved or waits for a choice is left out and reported; afterwards open notes show the new text.
+  - **Recovery:** an update applied after a rename is journaled like any other: Undo from the notice until dismissed, and an interrupted one is offered on the next open and blocks new updates until decided.
+  - **Validation (2026-11-21):**
+    - 876 unit and widget tests, among them: affected links and new forms (renames, title clashes, case-only renames, notes and folders moved, links inside the moved notes, ambiguous and unresolved links, case collisions); offers through the note service with the index's sources and without them; Leave; open notes with unsaved edits and with a pending choice; a note that cannot be written; an update interrupted after a rename, recovered, and blocking the next one; the offer, preview, report, and cancel on both layouts. Every commit of the slice was checked on its own.
+    - All 71 integration tests on Windows desktop, including `link_updates_after_rename_test.dart` (offer, preview, exact bytes, Undo, Leave, with the real index).
+    - 69 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
+  - **Not validated:** a physical arm64 device; very large vaults while the index cannot answer (every note is then read on the UI isolate); renames made by other programs (not offered; their links show as unresolved).
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
