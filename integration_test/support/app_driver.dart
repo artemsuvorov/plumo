@@ -254,6 +254,9 @@ class AppDriver {
     await tapWhenShown(find.byTooltip('New vault'));
     await typeName(name);
     await tapWhenShown(find.text(name));
+    // Opened once its screen shows: by then the vault is recorded as the
+    // one used last, so a restart comes back to it.
+    await pumpUntilFound(find.byTooltip('New note'));
   }
 
   /// Creates a note in the folder shown, gives it [title], and leaves it
