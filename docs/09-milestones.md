@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 6 are built on the `m4-links-search` branch; slice 6 awaits the owner's review.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 7 are built on the `m4-links-search` branch; slice 7 and ADR-013 await the owner's review.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
@@ -321,7 +321,7 @@ Progress:
     - All 67 integration tests on Windows desktop, including `search_test.dart` (title and text, case, Cyrillic, ё against е, all words required).
     - 65 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
   - **Not validated:** a physical arm64 device; search speed on vaults much larger than the 2,000-note timing vault; screen readers on the result rows.
-- **Slice 6, find in note** (2026-11-20, awaiting review). As planned, without Replace.
+- **Slice 6, find in note** (2026-11-20, accepted by the owner). As planned, without Replace.
   - **Matching** (`findInText`): ignores case and Unicode form through the same `nameKey` folding, applied per character with its combining marks, so offsets point into the note's own text and a match never starts or ends inside a character. Unlike search, accents are not folded: `cafe` does not find `café`. An empty query finds nothing.
   - **Bar:** `Ctrl+F` (a workspace command, so it also works from the tree, and in the palette) or "Find in note" in the note's menu (the way on Android). The query starts from a short one-line selection. `Enter`/`F3` next, `Shift+Enter`/`Shift+F3` previous, wrapping past either end; "n of m" or "No matches"; `Esc` closes and gives the keyboard back to the editor. The buttons keep the keyboard in the field.
   - **Source and Live Preview:** every match is highlighted in the field, the current one with a stronger background and an underline. The first match is the one at or after the caret. Moving to a match selects it and scrolls to it. Find only sets the selection: it never goes through the field's edit callback, so it never edits, saves, marks the note changed, or adds undo steps (tested: the file is not written, and one Undo still takes back the last real edit). Edits while the bar is open recount.
@@ -332,6 +332,16 @@ Progress:
     - All 68 integration tests on Windows desktop, including `find_in_note_test.dart` (Live Preview and Reading counts, wrapping, Cyrillic, no match, empty query, the file not rewritten).
     - 66 integration tests on the Android emulator (API 37, debug), the same test through the note's menu; 2 Windows-only tests skipped.
   - **Not validated:** a physical arm64 device; screen readers announcing the match count; scrolling to the exact line of a match inside a very long Reading block (it scrolls to the block); find speed on very large notes with thousands of matches.
+- **Slice 7, recoverable link updates** (2026-11-21, awaiting review). ADR-013 (proposed) records the protocol; slice 8 will call it from rename and move.
+  - **Plan and preview:** only the target ranges of the chosen links change, in the note's decoded text, encoded back in its own format; the new text is read again and must have the same links with the same headings and labels. Notes that are not UTF-8, whose links cannot be located exactly, or whose new target would change the link are left out with a reason. The preview lists each link before and after with its line.
+  - **Journal:** one file per update under app support (`link_updates/<vault id>/`), written atomically before any note changes, holding each note's exact original bytes, the edits, and the hashes of the original and the updated bytes, behind a checksum. Damaged or unknown records are never acted on.
+  - **Apply, finish, undo:** each note is checked and written in one exclusive step of the vault's write queue, and only from its original bytes to the updated ones or back. Missing or otherwise changed notes are left alone and reported; a failed write is reported per note and the rest go on. Because the decision comes from the bytes alone, every operation can be stopped anywhere and run again. Open notes are saved first or left out, and take the new text afterwards (or ask, when they have edits of their own).
+  - **Recovery:** when a vault opens, a notice offers Finish, Undo, or Keep notes as they are for an interrupted update, Undo or Dismiss for one not yet dismissed, and Dismiss for an unreadable record; discarding original contents asks first. Interrupted or unreadable records block new updates. A vault with an undismissed update cannot be removed from the app.
+  - **Validation (2026-11-21):**
+    - 824 unit and widget tests, among them: a crash injected at every named step of an apply, then recovery by finish and by undo, each recovery itself crashed at every one of its steps and run again (over 50 combinations each way), and once more with nothing left to do; an undo crashed at every step; byte-for-byte preservation with a byte-order mark, CRLF, mixed line endings, trailing whitespace, and non-ASCII text; external changes before, during, and after an update; per-note write failures; journal write failures before and after the notes; damaged, truncated, and unknown records; leftover temporary files; open notes; the notice and review on both layouts. Every commit of the slice was checked on its own.
+    - All 69 integration tests on Windows desktop, including `link_update_recovery_test.dart` (an update interrupted on real files is found after a restart, finished, undone, and dismissed, with exact bytes).
+    - 67 integration tests on the Android emulator (API 37, debug); 2 Windows-only tests skipped.
+  - **Not validated:** a physical arm64 device; a real process kill or power cut (crashes are simulated at named steps, and ADR-013 records the power-loss limit); applying an update from the app, which slice 8 adds; very large notes in one update (planning runs on the UI isolate).
 
 **Priority (owner, 2026-11-19):** correctness of link resolution, indexing, and recovery comes before search features. Search ships deliberately basic; when time is short, search refinements (snippet polish, jumping to the match, ranking) give way first, never resolution, index consistency, or recovery.
 
