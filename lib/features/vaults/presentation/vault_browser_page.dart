@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../links/application/link_updater.dart';
+import '../../links/presentation/link_update_views.dart';
 import '../../../design/design.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/presentation/note_editor_page.dart';
@@ -226,63 +228,79 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
               ),
             ],
           ),
-          body: switch (state) {
-            VaultBrowserLoading() => const Center(
-              child: CircularProgressIndicator(),
-            ),
-            VaultBrowserFailed(:final String message) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(Space.xl),
-                child: Text(message, textAlign: TextAlign.center),
-              ),
-            ),
-            VaultBrowserLoaded(:final List<VaultEntry> entries)
-                when entries.isEmpty =>
-              const _EmptyFolder(),
-            VaultBrowserLoaded(:final List<VaultEntry> entries) =>
-              ListView.builder(
-                // Room under the last row for the floating button.
-                padding: const EdgeInsets.only(
-                  top: Space.xs,
-                  bottom: floatingActionClearance,
-                ),
-                itemCount: entries.length,
-                itemBuilder: (BuildContext context, int index) {
-                  final VaultEntry entry = entries[index];
-                  return ListTile(
-                    leading: Icon(
-                      entry.isDirectory ? PlumoIcons.folder : PlumoIcons.note,
+          body: Column(
+            children: <Widget>[
+              // Link updates waiting for a decision (ADR-013), at the top
+              // of the vault.
+              if (widget.directory.isRoot)
+                if (widget.notes.linkUpdates case final LinkUpdater updates)
+                  LinkUpdateNotice(updater: updates),
+              Expanded(
+                child: switch (state) {
+                  VaultBrowserLoading() => const Center(
+                    child: CircularProgressIndicator(),
+                  ),
+                  VaultBrowserFailed(:final String message) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Space.xl),
+                      child: Text(message, textAlign: TextAlign.center),
                     ),
-                    title: entry.path == _renaming
-                        ? InlineNameField(
-                            initialValue: _label(entry),
-                            semanticLabel: 'New name for ${_label(entry)}',
-                            onSubmit: (String name) => _applyName(entry, name),
-                            onDone: () => setState(() => _renaming = null),
-                          )
-                        : Text(entry.path.name),
-                    onTap: entry.path == _renaming
-                        ? null
-                        : () => entry.isDirectory
-                              ? _openFolder(entry)
-                              : _openNote(entry.path),
-                    onLongPress: entry.path == _renaming
-                        ? null
-                        : () => openContextMenu(
-                            context,
-                            position: Offset.zero,
-                            entries: _actionsFor(entry),
-                            title: entry.path.name,
+                  ),
+                  VaultBrowserLoaded(:final List<VaultEntry> entries)
+                      when entries.isEmpty =>
+                    const _EmptyFolder(),
+                  VaultBrowserLoaded(:final List<VaultEntry> entries) =>
+                    ListView.builder(
+                      // Room under the last row for the floating button.
+                      padding: const EdgeInsets.only(
+                        top: Space.xs,
+                        bottom: floatingActionClearance,
+                      ),
+                      itemCount: entries.length,
+                      itemBuilder: (BuildContext context, int index) {
+                        final VaultEntry entry = entries[index];
+                        return ListTile(
+                          leading: Icon(
+                            entry.isDirectory
+                                ? PlumoIcons.folder
+                                : PlumoIcons.note,
                           ),
-                    trailing: ContextMenuButton(
-                      tooltip: 'Actions for ${entry.path.name}',
-                      title: entry.path.name,
-                      entries: () => _actionsFor(entry),
+                          title: entry.path == _renaming
+                              ? InlineNameField(
+                                  initialValue: _label(entry),
+                                  semanticLabel:
+                                      'New name for ${_label(entry)}',
+                                  onSubmit: (String name) =>
+                                      _applyName(entry, name),
+                                  onDone: () =>
+                                      setState(() => _renaming = null),
+                                )
+                              : Text(entry.path.name),
+                          onTap: entry.path == _renaming
+                              ? null
+                              : () => entry.isDirectory
+                                    ? _openFolder(entry)
+                                    : _openNote(entry.path),
+                          onLongPress: entry.path == _renaming
+                              ? null
+                              : () => openContextMenu(
+                                  context,
+                                  position: Offset.zero,
+                                  entries: _actionsFor(entry),
+                                  title: entry.path.name,
+                                ),
+                          trailing: ContextMenuButton(
+                            tooltip: 'Actions for ${entry.path.name}',
+                            title: entry.path.name,
+                            entries: () => _actionsFor(entry),
+                          ),
+                        );
+                      },
                     ),
-                  );
                 },
               ),
-          },
+            ],
+          ),
           // One primary action, floating; New folder is contextual, in
           // the app bar, and acts on the folder shown.
           floatingActionButton: loaded

@@ -2,6 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/design/design.dart';
+import 'package:plumo/features/links/application/link_update_plan.dart';
+import 'package:plumo/features/links/application/link_updater.dart';
+import 'package:plumo/features/markdown/domain/wiki_link_locator.dart';
 import 'package:plumo/features/notes/application/note_document.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/notes/presentation/note_editor_page.dart';
@@ -10,6 +13,7 @@ import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
 import 'package:plumo/features/vaults/presentation/vault_browser_page.dart';
 
+import '../../../support/memory_link_update_journals.dart';
 import '../../../support/vault_fakes.dart';
 import '../../../support/plumo_test_theme.dart';
 import '../../../support/test_index.dart';
@@ -20,11 +24,17 @@ void main() {
 
   setUp(() => storage = FakeVaultStorage());
 
-  Future<void> pumpBrowser(WidgetTester tester, {TestIndexes? index}) async {
+  Future<void> pumpBrowser(
+    WidgetTester tester, {
+    TestIndexes? index,
+    MemoryLinkUpdateJournals? linkJournals,
+  }) async {
     final SerializedVaultStorage vault = SerializedVaultStorage(storage);
     notes = NoteService(
       vault,
       catalog: index == null ? null : await index.openFor(vault),
+      linkJournals: linkJournals,
+      vault: 'v1',
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -542,5 +552,39 @@ void main() {
 
       expect(shownEntries(tester), <String>['Projects', 'Idea.md']);
     });
+  });
+
+  testWidgets('an interrupted link update is offered at the vault root', (
+    tester,
+  ) async {
+    storage.addFile('a.md', '[[Plan]]\n');
+    final MemoryLinkUpdateJournals journals = MemoryLinkUpdateJournals();
+    final LinkUpdater crashing = LinkUpdater(
+      storage: SerializedVaultStorage(storage),
+      journals: journals,
+      vault: 'v1',
+      checkpoint: (String step) async {
+        if (step == 'note:a.md') {
+          throw StateError('crash');
+        }
+      },
+    );
+    final LinkUpdatePlan plan = await crashing.plan(
+      description: 'Rename Plan to Roadmap',
+      notes: <VaultPath>[VaultPath.parse('a.md')],
+      newTargetOf: (VaultPath n, LocatedWikiLink l) => 'Roadmap',
+    );
+    await expectLater(crashing.apply(plan), throwsStateError);
+
+    await pumpBrowser(tester, linkJournals: journals);
+
+    expect(find.textContaining('A link update was interrupted'), findsOne);
+    expect(find.text('a.md'), findsOne, reason: 'the list is still shown');
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(storage.textOf('a.md'), '[[Plan]]\n');
+    expect(find.text('Link update undone'), findsOne);
   });
 }

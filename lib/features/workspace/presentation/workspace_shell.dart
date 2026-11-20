@@ -4,6 +4,8 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../links/application/link_updater.dart';
+import '../../links/presentation/link_update_views.dart';
 import '../../../app/layout_mode.dart';
 import '../../../app/settings_page.dart';
 import '../../../design/design.dart';
@@ -1368,18 +1370,28 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   Widget _mainArea() {
     final NoteService? notes = _notes;
     final bool showLayout = notes != null && !_layout.isEmpty;
+    final LinkUpdater? linkUpdates = notes?.linkUpdates;
     return Material(
       color: PlumoColors.of(context).canvas,
-      child: Stack(
+      child: Column(
         children: <Widget>[
-          if (showLayout)
-            // Hidden, not removed, under Settings: the notes stay open.
-            Offstage(
-              offstage: _showSettings,
-              child: _buildNode(_layout.root, notes, firstGroup: true),
+          // Link updates waiting for a decision (ADR-013), once per vault.
+          if (linkUpdates != null)
+            LinkUpdateNotice(key: ObjectKey(linkUpdates), updater: linkUpdates),
+          Expanded(
+            child: Stack(
+              children: <Widget>[
+                if (showLayout)
+                  // Hidden, not removed, under Settings: the notes stay open.
+                  Offstage(
+                    offstage: _showSettings,
+                    child: _buildNode(_layout.root, notes, firstGroup: true),
+                  ),
+                if (_showSettings) _settingsView(),
+                if (!_showSettings && !showLayout) _emptyView(),
+              ],
             ),
-          if (_showSettings) _settingsView(),
-          if (!_showSettings && !showLayout) _emptyView(),
+          ),
         ],
       ),
     );

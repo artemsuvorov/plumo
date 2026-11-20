@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -5,7 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/app/plumo_app.dart';
 import 'package:plumo/design/design.dart';
+import 'package:plumo/features/links/application/link_update_journals.dart';
+import 'package:plumo/features/links/application/link_update_plan.dart';
+import 'package:plumo/features/links/application/link_updater.dart';
+import 'package:plumo/features/markdown/domain/wiki_link_locator.dart';
 import 'package:plumo/features/markdown/presentation/markdown_view.dart';
+import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/notes/presentation/find_bar.dart';
 import 'package:plumo/features/notes/presentation/note_pane.dart';
 import 'package:plumo/features/vaults/application/vault_service.dart';
@@ -20,6 +27,7 @@ import 'package:plumo/features/workspace/presentation/note_tab_strip.dart';
 import 'package:plumo/features/vaults/domain/vault_locations.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
 
+import '../../../support/memory_link_update_journals.dart';
 import '../../../support/test_index.dart';
 import '../../../support/vault_fakes.dart';
 
@@ -63,6 +71,7 @@ void main() {
     Size size = const Size(1280, 800),
     WorkspaceLayoutStore? layoutStore,
     TestIndexes? index,
+    LinkUpdateJournals? linkJournals,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -75,6 +84,7 @@ void main() {
         layout: AppLayout.workspace,
         layoutStore: layoutStore,
         openCatalog: index?.open,
+        linkJournals: linkJournals,
       ),
     );
     await tester.pumpAndSettle();
@@ -687,6 +697,40 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(newNote(), findsNothing);
+  }, variant: desktop);
+
+  testWidgets('an interrupted link update is offered when the vault opens', (
+    tester,
+  ) async {
+    final FakeVaultStorage storage = await givenVault(tester, 'Work');
+    storage.addFile('a.md', '[[Plan]]\n');
+    final Vault vault = (await fakes().service.listVaults()).single.vault;
+    final MemoryLinkUpdateJournals journals = MemoryLinkUpdateJournals();
+    final LinkUpdater updater = LinkUpdater(
+      storage: SerializedVaultStorage(storage),
+      journals: journals,
+      vault: vault.id.value,
+      checkpoint: (String step) async {
+        if (step == 'note:a.md') {
+          throw const FileSystemException('crash');
+        }
+      },
+    );
+    final LinkUpdatePlan plan = await updater.plan(
+      description: 'Rename Plan to Roadmap',
+      notes: <VaultPath>[VaultPath.parse('a.md')],
+      newTargetOf: (VaultPath n, LocatedWikiLink l) => 'Roadmap',
+    );
+    await expectLater(updater.apply(plan), throwsA(isA<FileSystemException>()));
+
+    await pumpWorkspace(tester, linkJournals: journals);
+
+    expect(find.textContaining('A link update was interrupted'), findsOne);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+    expect(storage.textOf('a.md'), '[[Roadmap]]\n');
   }, variant: desktop);
 
   testWidgets('Ctrl+F finds in the active note from the tree', (tester) async {
