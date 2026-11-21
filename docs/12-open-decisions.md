@@ -145,6 +145,25 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 **Proposal:** bundle Inter (interface and documents) and JetBrains Mono (code), both under the SIL Open Font License, so Windows and Android look the same; use an outline icon set with a consistent stroke. Bundled font files add a few megabytes to each build. An icon package is a dependency and needs approval like any other.
 
+## D-16 — Application data root on Windows
+
+**Status: proposed (2026-11-22) in `docs/decisions/ADR-016-app-data-root.md`, awaiting the owner's review.**
+
+**Question:** Where does Plumo keep its device-local data (registry, settings, indexes, journals, Git directories, logs) on Windows, and can the user choose the drive?
+
+**Owner requirements (2026-11-22):**
+- the default is `%LOCALAPPDATA%\Plumo`, not Roaming;
+- a custom folder can be chosen;
+- one root holds all device-local data, and vaults stay where they are;
+- Git directories are durable;
+- changing the root copies, verifies, then switches, and never deletes the original first;
+- a missing drive leads to a recovery state;
+- only a minimal bootstrap sits in a predictable place.
+
+Portable mode is to be evaluated; Program Files must work without elevation.
+
+**Proposal:** one self-identifying data root resolved through a small bootstrap, with recovery states and a copy-verify-switch migration. Portable mode is explicit, by a marker beside the executable, and comes later. Android stays on app-private support storage.
+
 ## Decision process
 
 For each decision:
