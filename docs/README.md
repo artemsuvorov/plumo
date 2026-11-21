@@ -64,3 +64,4 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-011` — Wiki links: path identity, syntax, resolution, heading anchors, and offered link updates.
 - `ADR-012` — Per-vault index and search on SQLite FTS5 through `package:sqlite3`, rebuildable and never blocking note writes.
 - `ADR-015` — Sync layout: one repository per vault, its Git directory in app support and bare on disk; synchronized `.plumo/` metadata in the vault (a narrow ADR-007 exception).
+- `ADR-016` — Proposed: a configurable application data root on Windows (default `%LOCALAPPDATA%\Plumo`), copy-verify-switch migration, recovery states, and an explicit portable mode.
