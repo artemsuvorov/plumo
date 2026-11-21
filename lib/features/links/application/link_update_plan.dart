@@ -6,6 +6,7 @@ import '../../markdown/domain/wiki_link.dart';
 import '../../markdown/domain/wiki_link_locator.dart';
 import '../../notes/domain/note_text_format.dart';
 import '../../vaults/domain/vault_path.dart';
+import '../../vaults/domain/vault_storage.dart';
 import '../domain/link_update.dart';
 
 /// The new target for [link] in [note], or null to leave the link as it
@@ -187,4 +188,31 @@ LinkChange _changeOf(
     }
   }
   return LinkChange(line: line, before: before, after: after);
+}
+
+/// Plans each of [notes] as [planNote] does: a [PlannedNote], an
+/// [ExcludedNote], or null, in order. The app runs this away from the UI
+/// isolate (see `VaultScanner`); everything it is given and returns can
+/// cross isolates.
+typedef NotePlanner = Future<List<Object?>> Function(
+  List<VaultPath> notes,
+  NewTargetOf newTargetOf,
+);
+
+/// Reads [note] from [storage] and plans it, as [planNote] does; a note
+/// that cannot be read is excluded with the reason.
+Future<Object?> planNoteIn(
+  VaultStorage storage,
+  VaultPath note,
+  NewTargetOf newTargetOf,
+) async {
+  final Uint8List bytes;
+  try {
+    bytes = await storage.readBytes(note);
+  } on EntryNotFound {
+    return ExcludedNote(note, 'It no longer exists.');
+  } on StorageFailure catch (failure) {
+    return ExcludedNote(note, failure.message);
+  }
+  return planNote(note, bytes, newTargetOf);
 }

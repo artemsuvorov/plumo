@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../links/application/link_offer_store.dart';
+import '../../links/application/vault_scanner.dart';
 import '../../links/application/link_update_journals.dart';
 import '../../notes/application/note_service.dart';
 import '../../search/application/note_catalog.dart';
@@ -63,6 +64,7 @@ class VaultListViewModel extends ChangeNotifier {
     this._openCatalog,
     this._linkJournals,
     this._linkOffers,
+    this._scannerFor,
   });
 
   final VaultService _service;
@@ -77,6 +79,10 @@ class VaultListViewModel extends ChangeNotifier {
   /// Where renames and moves whose links wait for the user are kept
   /// across restarts. Without it, they last for the session.
   final LinkOfferStore? _linkOffers;
+
+  /// Reads a vault for link updates, given its folder on this device.
+  /// Without it, on the calling isolate.
+  final VaultScannerFactory? _scannerFor;
   final Expando<NoteService> _noteServices = Expando<NoteService>();
 
   VaultListState _state = const VaultListLoading();
@@ -132,6 +138,14 @@ class VaultListViewModel extends ChangeNotifier {
         linkJournals: _linkJournals,
         vault: id.value,
         linkOffers: _linkOffers,
+        // Renames and moves read the whole vault; off the UI isolate in
+        // the app.
+        linkScanner: switch ((_scannerFor, await _service.vaultWithId(id))) {
+          (final VaultScannerFactory make, final Vault vault) => make(
+            _service.describeEntry(vault, VaultPath.root),
+          ),
+          _ => null,
+        },
       );
       // Renames and moves whose links were not decided on before the app
       // last closed (ADR-011, section 8).

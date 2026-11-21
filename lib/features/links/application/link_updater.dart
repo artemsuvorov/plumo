@@ -121,29 +121,35 @@ class LinkUpdater {
 
   /// Plans an update of [notes]: reads each, and replaces the targets
   /// [newTargetOf] chooses. Writes nothing.
+  ///
+  /// Open notes are saved first, here, so the plan reads what the user
+  /// sees. The notes are then read and planned by [planner]: by default
+  /// here, in the app on a background isolate.
   Future<LinkUpdatePlan> plan({
     required String description,
     required Iterable<VaultPath> notes,
     required NewTargetOf newTargetOf,
+    NotePlanner? planner,
   }) async {
+    final List<VaultPath> all = <VaultPath>{...notes}.toList();
+    final Map<VaultPath, String> notOpen = <VaultPath, String>{};
+    for (final VaultPath note in all) {
+      if (await _openNotes?.settle(note) case final String reason) {
+        notOpen[note] = reason;
+      }
+    }
+    final List<Object?> results =
+        await (planner ??
+            (List<VaultPath> notes, NewTargetOf f) async => <Object?>[
+              for (final VaultPath note in notes)
+                await planNoteIn(_storage, note, f),
+            ])(all, newTargetOf);
     final List<PlannedNote> planned = <PlannedNote>[];
     final List<ExcludedNote> excluded = <ExcludedNote>[];
-    for (final VaultPath note in <VaultPath>{...notes}) {
-      // An open note is saved first, so the plan reads what the user sees.
-      final String? notOpen = await _openNotes?.settle(note);
-      final Uint8List bytes;
-      try {
-        bytes = await _storage.readBytes(note);
-      } on EntryNotFound {
-        excluded.add(ExcludedNote(note, 'It no longer exists.'));
-        continue;
-      } on StorageFailure catch (failure) {
-        excluded.add(ExcludedNote(note, failure.message));
-        continue;
-      }
-      switch (planNote(note, bytes, newTargetOf)) {
-        case final PlannedNote p when notOpen != null:
-          excluded.add(ExcludedNote(p.path, notOpen));
+    for (final Object? result in results) {
+      switch (result) {
+        case final PlannedNote p when notOpen.containsKey(p.path):
+          excluded.add(ExcludedNote(p.path, notOpen[p.path]!));
         case final PlannedNote p:
           planned.add(p);
         case final ExcludedNote x:

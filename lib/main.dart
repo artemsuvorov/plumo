@@ -12,6 +12,7 @@ import 'core/directory_sync.dart';
 import 'features/index/data/vault_indexes.dart';
 import 'features/links/data/file_link_offer_store.dart';
 import 'features/links/data/file_link_update_journals.dart';
+import 'features/links/data/isolate_vault_scanner.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/settings/data/json_app_settings_store.dart';
 import 'features/workspace/data/json_workspace_layout_store.dart';
@@ -97,6 +98,8 @@ Future<void> main() async {
           indexes.open(vault.id, rootPath, storage),
       linkJournals: linkJournals,
       linkOffers: linkOffers,
+      // Renames and moves read the whole vault, off the UI isolate.
+      linkScanner: IsolateVaultScanner.new,
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '

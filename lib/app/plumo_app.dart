@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../design/design.dart';
 import '../features/links/application/link_offer_store.dart';
 import '../features/links/application/link_update_journals.dart';
+import '../features/links/application/vault_scanner.dart';
 import '../features/markdown/domain/link_target.dart';
 import '../features/markdown/presentation/external_links.dart';
 import '../features/notes/presentation/default_editor_mode.dart';
@@ -47,6 +48,7 @@ class PlumoApp extends StatefulWidget {
     this.openCatalog,
     this.linkJournals,
     this.linkOffers,
+    this.linkScanner,
   });
 
   final VaultService vaultService;
@@ -79,6 +81,9 @@ class PlumoApp extends StatefulWidget {
   /// Where pending link-update offers are kept across restarts.
   final LinkOfferStore? linkOffers;
 
+  /// Reads a vault for link updates; on a background isolate in the app.
+  final VaultScannerFactory? linkScanner;
+
   @override
   State<PlumoApp> createState() => _PlumoAppState();
 }
@@ -89,6 +94,7 @@ class _PlumoAppState extends State<PlumoApp> {
     openCatalog: widget.openCatalog,
     linkJournals: widget.linkJournals,
     linkOffers: widget.linkOffers,
+    scannerFor: widget.linkScanner,
   );
 
   late final SettingsController _settings = SettingsController(

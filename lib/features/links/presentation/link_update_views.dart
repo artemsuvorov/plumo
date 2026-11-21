@@ -714,7 +714,6 @@ class _LinkUpdateOfferBarState extends State<LinkUpdateOfferBar> {
       if (offers.length > 1)
         ' ${offers.length - 1} earlier '
             '${offers.length == 2 ? 'change waits' : 'changes wait'} too.',
-      if (offer.notSaved case final String notSaved) ' $notSaved',
     ].join();
     return switch (offer) {
       LinksToUpdate(:final int links, :final int notes, :final int leftOut) =>

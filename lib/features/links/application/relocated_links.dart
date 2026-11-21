@@ -151,16 +151,12 @@ String? newLinkTarget(
 
 /// What a rename or move leaves for the user to decide about its links.
 sealed class LinkUpdateOffer {
-  const LinkUpdateOffer(this.pending, {this.notSaved});
+  const LinkUpdateOffer(this.pending);
 
   /// The rename or move, as kept across restarts.
   final PendingRelocation pending;
 
   Relocation get relocation => pending.relocation;
-
-  /// Set when the offer could not be saved, so it lasts only until the
-  /// app closes; can be shown.
-  final String? notSaved;
 }
 
 /// Some links no longer lead to the moved note: Update links or Leave
@@ -173,7 +169,6 @@ final class LinksToUpdate extends LinkUpdateOffer {
     required this.links,
     required this.notes,
     required this.leftOut,
-    super.notSaved,
   });
 
   final int links;
@@ -186,7 +181,7 @@ final class LinksToUpdate extends LinkUpdateOffer {
 /// The links could not be checked; [reason] can be shown. Nothing was
 /// changed, and links that no longer lead anywhere show so.
 final class LinksNotChecked extends LinkUpdateOffer {
-  const LinksNotChecked(super.pending, this.reason, {super.notSaved});
+  const LinksNotChecked(super.pending, this.reason);
 
   final String reason;
 }

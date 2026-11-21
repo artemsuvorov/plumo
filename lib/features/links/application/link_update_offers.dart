@@ -1,31 +1,34 @@
 import 'dart:async';
 import 'dart:math';
 
-import '../../search/application/note_catalog.dart';
-import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import 'link_offer_store.dart';
 import 'link_update_plan.dart';
 import 'link_updater.dart';
 import 'relocated_links.dart';
+import 'vault_scanner.dart';
 
 /// The renames and moves of one vault whose links wait for the user
 /// (ADR-011, section 8), kept across restarts.
 ///
 /// Correctness comes before speed here: the vault's notes are listed from
 /// its folders, and every note's current contents are read, so a link
-/// saved a moment ago counts even while the index has not seen it.
+/// saved a moment ago counts even while the index has not seen it. The
+/// reading runs on [VaultScanner], a background isolate in the app.
+///
+/// A rename or move is made only once its offer is saved, so a decision
+/// is never lost when the app closes (owner, 2026-11-21).
 class LinkUpdateOffers {
   LinkUpdateOffers({
-    required this._storage,
+    required this._scanner,
     required this._updater,
     required this._vault,
     this._store,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
-  final SerializedVaultStorage _storage;
+  final VaultScanner _scanner;
   final LinkUpdater _updater;
   final String _vault;
   final LinkOfferStore? _store;
@@ -44,7 +47,6 @@ class LinkUpdateOffers {
   final Set<String> _quiet = <String>{};
   final StreamController<void> _changes = StreamController<void>.broadcast();
   Future<void> _work = Future<void>.value();
-  String? _notSaved;
 
   /// The offers to show, oldest first.
   List<LinkUpdateOffer> get offers => <LinkUpdateOffer>[
@@ -89,17 +91,18 @@ class LinkUpdateOffers {
   }
 
   /// Inside the exclusive step that moves [from] to [to], before the
-  /// move: records the vault's notes as its folders list them, and saves
-  /// the relocation, so that neither a stale index nor closing the app
-  /// loses it. Returns what to pass to [moved] or [abandon].
-  Future<PendingRelocation?> capture(
-    VaultStorage inner,
-    VaultPath from,
-    VaultPath to,
-  ) async {
+  /// move: records the vault's notes as its folders list them (on the
+  /// scanner, while the step holds the write queue, so no write of the app
+  /// comes in between), and saves the relocation, so that neither a stale
+  /// index nor closing the app loses it. Returns what to pass to [moved]
+  /// or [abandon].
+  ///
+  /// Throws [OfferSaveFailed] when the relocation cannot be saved; then the
+  /// move must not be made.
+  Future<PendingRelocation?> capture(VaultPath from, VaultPath to) async {
     PendingRelocation pending;
     try {
-      final List<VaultPath> notes = await listNotes(inner);
+      final List<VaultPath> notes = await _scanner.listNotes();
       if (!notes.any((VaultPath note) => note.isWithin(from))) {
         return null;
       }
@@ -121,7 +124,12 @@ class LinkUpdateOffers {
       );
     }
     _pending.add(pending);
-    await _save();
+    try {
+      await _saveOrThrow();
+    } on OfferSaveFailed {
+      _pending.remove(pending);
+      rethrow;
+    }
     return pending;
   }
 
@@ -162,7 +170,7 @@ class LinkUpdateOffers {
   /// folders and read, so nothing depends on the index. Writes nothing
   /// but the saves of open notes.
   Future<LinkUpdatePlan> plan(Relocation relocation) async {
-    final List<VaultPath> now = (await listNotes(_storage))
+    final List<VaultPath> now = (await _scanner.listNotes())
       ..sort((VaultPath a, VaultPath b) => '$a'.compareTo('$b'));
     // Renames and moves made after this one and still pending: a note it
     // moved may have moved again, and its links should follow it there.
@@ -180,20 +188,16 @@ class LinkUpdateOffers {
       newTargetOf: relocatedTargets(
         relocation,
         notesNow: now,
-        later: (VaultPath note) =>
-            later.fold(note, (VaultPath at, Relocation next) => next.after(at)),
+        later: _following(later),
       ),
+      planner: _scanner.planNotes,
     );
   }
 
   void _count(PendingRelocation pending) {
     _work = _work.then((_) async {
       if (pending.notChecked case final String reason) {
-        _offers[pending.id] = LinksNotChecked(
-          pending,
-          reason,
-          notSaved: _notSaved,
-        );
+        _offers[pending.id] = LinksNotChecked(pending, reason);
         _changed();
         return;
       }
@@ -213,44 +217,40 @@ class LinkUpdateOffers {
           links: plan.linkCount,
           notes: plan.notes.length,
           leftOut: plan.excluded.length,
-          notSaved: _notSaved,
         );
       } on StorageFailure catch (failure) {
-        _offers[pending.id] = LinksNotChecked(
-          pending,
-          failure.message,
-          notSaved: _notSaved,
-        );
+        _offers[pending.id] = LinksNotChecked(pending, failure.message);
       } on Object catch (error) {
         // Shown, never hidden, and later offers still come.
         _offers[pending.id] = LinksNotChecked(
           pending,
           'Something went wrong: $error',
-          notSaved: _notSaved,
         );
       }
       _changed();
     });
   }
 
-  /// Saves the pending relocations; a failure is shown on the offers, which
-  /// then last until the app closes.
+  /// Saves the pending relocations after one was forgotten. A failure
+  /// leaves more saved than is pending, which is the safe side: what
+  /// reappears after a restart is counted again and dropped if done.
   Future<void> _save() async {
+    try {
+      await _saveOrThrow();
+    } on OfferSaveFailed {
+      // See above.
+    }
+  }
+
+  Future<void> _saveOrThrow() async {
     final LinkOfferStore? store = _store;
     if (store == null) {
       return;
     }
-    try {
-      await store.save(_vault, <PendingRelocation>[
-        for (final PendingRelocation p in _pending)
-          if (p.relocation.from != VaultPath.root) p,
-      ]);
-      _notSaved = null;
-    } on OfferSaveFailed catch (failure) {
-      _notSaved =
-          '${failure.message} Until it is, these offers last only '
-          'until Plumo closes.';
-    }
+    await store.save(_vault, <PendingRelocation>[
+      for (final PendingRelocation p in _pending)
+        if (p.relocation.from != VaultPath.root) p,
+    ]);
   }
 
   String _newId() {
@@ -261,3 +261,10 @@ class LinkUpdateOffers {
     return '$time-${_random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0')}';
   }
 }
+
+/// Follows a note through [later] renames and moves, in order. Built here,
+/// outside any instance, because the planning function it is part of is
+/// sent to the scanner's isolate.
+VaultPath Function(VaultPath note) _following(List<Relocation> later) =>
+    (VaultPath note) =>
+        later.fold(note, (VaultPath at, Relocation next) => next.after(at));

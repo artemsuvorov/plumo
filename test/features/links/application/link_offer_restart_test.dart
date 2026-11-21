@@ -184,18 +184,47 @@ void main() {
     },
   );
 
-  test('offers that cannot be saved say so and still work', () async {
+  test('a rename whose offer cannot be saved is not made', () async {
     final NoteService first = await start();
     store.failSaves = true;
-    await first.rename(_p('Plan.md'), 'Roadmap');
+    final int writes = disk.writeCount;
+
+    await expectLater(
+      first.rename(_p('Plan.md'), 'Roadmap'),
+      throwsA(
+        isA<NoteActionRejected>().having(
+          (NoteActionRejected r) => r.message,
+          'message',
+          allOf(contains('Nothing was moved'), contains('Disk full')),
+        ),
+      ),
+    );
     await first.linkOffersReady();
 
-    final LinksToUpdate offer = first.linkOffers.single as LinksToUpdate;
-    expect(offer.notSaved, contains('last only until Plumo closes'));
-    await first.linkUpdates!.apply(
-      await first.planLinkUpdate(offer.relocation),
+    expect(disk.files.containsKey(_p('Plan.md')), isTrue);
+    expect(disk.files.containsKey(_p('Roadmap.md')), isFalse);
+    expect(disk.writeCount, writes);
+    expect(first.linkOffers, isEmpty, reason: 'no offer only in memory');
+
+    // Once saving works again, the rename and its offer go through.
+    store.failSaves = false;
+    await first.rename(_p('Plan.md'), 'Roadmap');
+    await first.linkOffersReady();
+    expect((await store.load('v1')).pending, hasLength(1));
+  });
+
+  test('a folder move whose offer cannot be saved is not made', () async {
+    disk.addFile('Work/x.md', '[[Plan]]\n');
+    disk.addFile('Archive/keep.md', '');
+    final NoteService first = await start();
+    store.failSaves = true;
+
+    await expectLater(
+      first.move(_p('Work'), _p('Archive')),
+      throwsA(isA<NoteActionRejected>()),
     );
-    expect(disk.textOf('a.md'), 'See [[Roadmap]].\n');
+    expect(disk.files.containsKey(_p('Work/x.md')), isTrue);
+    expect(disk.files.containsKey(_p('Archive/Work/x.md')), isFalse);
   });
 
   test('saved offers that cannot be read are shown and kept aside', () async {

@@ -6,6 +6,7 @@ import '../../links/application/link_update_offers.dart';
 import '../../links/application/link_update_plan.dart';
 import '../../links/application/link_updater.dart';
 import '../../links/application/relocated_links.dart';
+import '../../links/application/vault_scanner.dart';
 import '../../search/application/note_catalog.dart';
 import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
@@ -83,6 +84,7 @@ class NoteService {
     LinkUpdateJournals? linkJournals,
     String vault = '',
     LinkOfferStore? linkOffers,
+    VaultScanner? linkScanner,
   }) : catalog = catalog ?? WalkingNoteCatalog(_storage) {
     if (linkJournals != null) {
       final LinkUpdater updater = linkUpdates = LinkUpdater(
@@ -92,7 +94,9 @@ class NoteService {
         openNotes: _OpenNotesOf(this),
       );
       _offers = LinkUpdateOffers(
-        storage: _storage,
+        // The whole vault is read for link updates; the app passes one
+        // that does so on a background isolate.
+        scanner: linkScanner ?? InProcessVaultScanner(_storage),
         updater: updater,
         vault: vault,
         store: linkOffers,
@@ -239,7 +243,16 @@ class NoteService {
       await _ensureNameFree(inner, to.parent, to.name, except: from);
       // In the same exclusive step, before anything moves: the vault's
       // notes from its folders, saved, for its links (ADR-011, section 8).
-      relocation = await _offers?.capture(inner, from, to);
+      try {
+        relocation = await _offers?.capture(from, to);
+      } on OfferSaveFailed catch (failure) {
+        // Its links must stay decidable after a restart (owner,
+        // 2026-11-21), so without a saved offer nothing moves.
+        throw NoteActionRejected(
+          'Nothing was moved: ${failure.message} Try again when there is '
+          'space or access.',
+        );
+      }
       try {
         await inner.move(from, to);
       } on Object {
