@@ -567,6 +567,8 @@ Estimate: 2–4 weeks (was 1–3; the layout comparison, working-tree ownership,
 
 **Goal:** deliver safe Git synchronization without full account automation.
 
+**Prerequisite:** the data-root milestone (ADR-016) is complete (owner, 2026-11-22). The sync subsystem registers its own area in the app data root, with prepare and validate through its provider abstraction, and never writes persistent provider data under the old storage arrangement.
+
 Deliverables:
 - Sync workspace/repository model.
 - Local workspace initialization or clone.
@@ -619,7 +621,8 @@ Deliverables:
 - Conservative concurrent-append auto-merge for the strict safe case described in `docs/16-conflict-resolution.md`.
 - Deterministic output regardless of which device initiates a merge.
 - Settings polish. The themes themselves are M3.5.
-- Documentation and release packaging.
+- Documentation and release packaging, including MSIX behavior of the app data root if Plumo is packaged that way (ADR-016).
+- Portable mode (ADR-016, section 6): an explicit marker beside the executable, `data\` beside it as the root, an error state when it is not writable, and no trace on the machine. Deferred here by the owner (2026-11-22).
 
 Acceptance:
 - The end-to-end workflows are reliable on Windows and Android.
@@ -629,7 +632,7 @@ Estimate: 2–4 weeks initially, with ongoing polish afterward.
 
 ## Metadata milestone — front matter and tags (D-07)
 
-**Goal:** decide and implement how notes carry metadata, without making any metadata required. Split out of M4 by the owner (2026-11-21). Its place relative to M5–M8 is to be decided; tags are P1 (FR-13), so it comes before the first release.
+**Goal:** decide and implement how notes carry metadata, without making any metadata required. Split out of M4 by the owner (2026-11-21). Tags are P1 (FR-13), so it comes before the first release. Order (owner, 2026-11-22): after M5, before the data-root milestone, which precedes M6.
 
 Deliverables:
 - **D-07 decided first, in an ADR:** front matter (delimiters `---` and `...`, YAML subset, a byte-order mark and CRLF, malformed blocks), inline tags, or both; title and tag precedence; date format; unknown fields preserved byte for byte.
@@ -645,6 +648,83 @@ Acceptance:
 - Heading anchors, backlinks, search, and link updates follow the decided rules; tests cover the change from today's reading.
 
 Known limitation until then: a front-matter block shows as a rule plus a heading, and that heading counts for heading links and search.
+
+## Data-root milestone — configurable application data root (ADR-016)
+
+**Goal:** move every piece of Plumo's device-local data on Windows into one configurable, self-identifying app data root before any sync data exists, so that it never has to be rescued from the old storage arrangement. Implements ADR-016 (accepted 2026-11-22).
+
+**Order (owner, 2026-11-22):** after the metadata milestone and before M6. **A hard prerequisite of M6:** sync integration must not create persistent provider data under the old storage arrangement (`getApplicationSupportDirectory()`, the Roaming folder on Windows).
+
+Status: planned, not started.
+
+Scope:
+- **Windows data-root resolver and fixed bootstrap.**
+  - `%LOCALAPPDATA%\Plumo\bootstrap.json` holds only what ADR-016, section 3, allows, and is never part of a data root.
+  - The resolver runs first in the composition root, before any store opens. It reads the bootstrap, checks the root's marker (`plumo-data.json`, root ID) and takes the root's lock.
+  - It resolves known folders without creating anything, because `path_provider` creates folders silently.
+- **Default and custom root at initial setup.**
+  - On first launch (no bootstrap, no marked root), the user confirms the default `%LOCALAPPDATA%\Plumo\Data` or chooses a custom local folder.
+  - The destination checks of ADR-016, section 7 apply: writable, enough space, not inside a vault, the executable's folder, or the bootstrap's folder; network shares refused; removable drives and FAT32 or exFAT warned about.
+  - "Change data location" in Settings uses the migration below.
+- **Subsystem areas.** Every store that today writes under app support gets its area and registers it with the data-root manager, with its group (durable, rebuildable, logs), **prepare**, and **validate**:
+  - vault registry;
+  - settings;
+  - workspace layouts;
+  - indexes (rebuildable);
+  - link-update journals;
+  - link offers.
+
+  Stored data refers to the root's contents by relative path only.
+- **Migration from the existing Roaming folder** (`%APPDATA%\io.github.artemsuvorov\Plumo`), as ADR-016, section 8, describes, through the same mechanism as any root change.
+- **Transactional migration:**
+  - destination checks;
+  - every area prepared;
+  - copy with SHA-256 verification of every file;
+  - subsystem-owned validation;
+  - atomic bootstrap switch;
+  - a restart into a **read-only verification phase** (no editing, autosave, index writes, or any other write) until every subsystem passes;
+  - then completion.
+- **Single-instance locking:** one Plumo process per root; during a move, the moving instance holds both roots' locks and the bootstrap's.
+- **Recovery at every stage:**
+  - a crash or power loss before the switch resumes or rolls back with the original untouched;
+  - a failure in the verification phase switches back to the original;
+  - the bootstrap's recorded state decides on the next start.
+- **Recovery states** for a missing, unexpected, read-only, full, or locked root, and an unreadable bootstrap (ADR-016, section 5). Never a silent initialization.
+- **Automatic cleanup** of the retired root after successful verification: only a folder whose marker says `retired`, retried later when files are locked or a drive is offline, at most one retired root at a time, and the user never asked to delete anything.
+- **User-facing text** says only that Plumo is moving or checking its data, never folder structure, subsystem names, or sync terms.
+- **Android:** the root stays `getApplicationSupportDirectory()`. No user choice and no path change; vaults stay where they are. The same area registration runs there, so Android passes the same subsystem checks.
+
+Out of scope:
+- **Portable mode:** deferred to M8 (ADR-016, section 6); the resolver only has to leave room for it.
+- **Sync:** there is no sync subsystem yet, and there is **no Git-specific or provider-specific logic** in this milestone. M6's sync subsystem registers its own area and implements prepare and validate through its provider abstraction (ADR-015).
+- Logs: an area is reserved, but there is no logging feature.
+- MSIX packaging behavior (M8).
+
+Dependencies:
+- ADR-016 (accepted), ADR-007 (amended by it), ADR-012 and ADR-013 (indexes and journals become areas, unchanged in format).
+- The metadata milestone precedes it. Nothing in it depends on M5's outcome, but M6 depends on it.
+
+Acceptance:
+- On Windows, a new installation creates the bootstrap and, after the user confirms, the default or a chosen root. An existing installation moves its Roaming data through the verified migration, and the Roaming copy is removed automatically only after the new root has passed the read-only verification.
+- Every byte of every durable file survives a root change (checksums), and every subsystem validates the new root before editing is enabled.
+- A crash or power loss injected at every migration stage (before, during, and after the copy; at the switch; in verification; during cleanup) leaves Plumo starting on a valid root with no data lost. Tested at named points, as for ADR-013.
+- An unavailable drive, a folder without a marker or with another root's ID, a read-only or full root, an unreadable bootstrap, and a corrupted file each lead to the documented recovery or error state. None leads to a new empty root without the user's explicit choice.
+- A second Plumo instance cannot open a root in use, nor either root during a move.
+- Permission problems (a destination without write access, files that cannot be read in the source) stop the move with the original in use.
+- Cleanup retries until it finishes, deletes nothing that is not a marked retired root, and never leaves more than one retired root.
+- Android: the full unit, widget, and integration suites pass on the emulator with app-private storage unchanged; no Android path differs from before.
+- Windows release build; `flutter analyze`, `flutter test`, and the Windows integration tests pass.
+
+Risks and caveats:
+- **Exclusive access on Windows:** antivirus, search indexers, and backup tools hold files open, which can block the copy (retry and report) or cleanup (retry later).
+- **Durability on Windows** is scoped to crashes and termination; power loss depends on the drive honoring flushes (as in ADR-013, section 10). Recovery must not assume a flushed rename survived.
+- **Free-space checks** can race with other programs filling the drive: the copy must handle a full disk mid-way and keep the original in use.
+- **Path length:** a custom root deep in the file system plus subsystem paths may exceed 260 characters; the destination check must account for it.
+- **SQLite in WAL mode:** prepare must checkpoint and close, or the copy is incomplete.
+- **Startup time:** resolution, marker checks, and validation run before the first frame of the editor; keep them fast, with a visible state when a check takes longer.
+- **Test isolation:** tests must never touch the developer's real `%LOCALAPPDATA%` or Roaming folder; the resolver takes its known folders as inputs.
+
+Estimate: 1–2 weeks.
 
 ## Optional later milestones
 
