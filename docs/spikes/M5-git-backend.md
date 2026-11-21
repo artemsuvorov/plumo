@@ -114,3 +114,66 @@ A physical arm64 device and release builds (both slice 8); NFD names arriving fr
 ### Interim assessment
 
 git2dart matched real Git on every scenario on both platforms, once its status call is worked around. git_dart matched it except for two defects in core behavior, and its hooks default is unsafe for Plumo. Both stay in the spike for slices 3 to 5; neither is chosen yet.
+
+## Slice 3: repository layouts
+
+Done 2026-11-22. Prototypes: `spikes/git_backend/test/layouts_test.dart` (21 tests, Windows host). Proposed decision: `docs/decisions/ADR-015-sync-repository-layout.md`.
+
+### Layouts compared
+
+1. **`.git` in the vault:** the vault folder is the repository.
+2. **Git directory outside the vault:** one repository per vault; its Git directory lives in app support and the vault is its working tree. **2a** writes nothing Git-related into the vault; **2b** leaves a `.git` file pointing at the Git directory, which tools follow.
+3. **Parent repository containing the vault:** the repository root is a folder above the vault.
+4. **Shared workspace:** one repository whose top-level folders are several vaults. On Windows, layout 3 is layout 4 with one vault, placed wherever the vault happened to be; it is assessed with 4 and differs only where noted.
+
+Most checks are Git semantics, so command-line Git (system and global configuration off) runs them. Where a layout depends on a library (a separate Git directory, finding the repository, nested repositories, ignore rules), git2dart and git_dart run them too.
+
+### What the prototypes showed
+
+- **Plumo already hides Git and sync metadata.** `visibleEntries` and the index rule leave out `.git`, `.plumo`, `.gitignore`, and anything inside a dot-named folder. Notes beside a nested repository's `.git` are ordinary notes in the tree.
+- **Layout 1:** copying the vault folder copies its whole history and any identity file in it, so two vaults on one device can claim the same identity. Moving `.git` aside to app support turns sync off without touching a note; moving it back restores the history.
+- **Layout 2a with command-line Git** (`--git-dir` and `--work-tree`, or `core.worktree`): nothing is written into the vault, and command-line Git run inside the vault finds no repository.
+- **Layout 2a with git2dart:** `Repository.init` with a separate working directory **writes a `.git` file into the vault** (layout 2b). A bare init followed by `core.bare=false` and `core.worktree` gives 2a; `Repository.open` on the Git directory then finds the working tree.
+- **Layout 2a with git_dart:** `Repository.at(gitDirectory, workTree: vault)` stages and commits without writing into the vault. It does not record `core.worktree`, so other tools must be told the working tree.
+- **A moved vault (layout 2):** command-line Git (`must be run in a work tree`) and libgit2 (`failed to resolve path`) both refuse to open. Neither reports the notes as deleted.
+- **A binding pointing at the wrong folder (layout 2):** status shows every note of the vault as deleted and the other folder's files as untracked. A sync that staged everything would delete the vault on every device. Plumo must check the vault's identity before every sync (ADR-015).
+- **Finding the repository:** git_dart's `Repository.open` **walks up into a parent repository** and lists files outside the vault (`Taxes/2026.xlsx` in the prototype). git2dart's `Repository.open` does not walk up. Command-line Git in a vault without `.git` walks up, so external tools may see the vault as part of a parent repository.
+- **A nested repository inside a vault** (all three backends): status shows the folder as one opaque entry (`?? Code/`). `git add Code` records a link to the inner repository (mode 160000), not its notes, so notes inside it would silently not sync.
+- **Layouts 3 and 4, files beside the vaults:** everything else under the repository root is untracked and one `add -A` away from being committed (`Taxes/2026.xlsx` again). An allow-list `.gitignore` (`/*`, then `!/.gitignore`, `!/.plumo/`, `!/Personal/`, `!/Work/`) contains it with command-line Git and libgit2. **git_dart does not re-include negated folders**: with the same file it reports only `.gitignore`, so every vault would silently drop out of sync.
+- **Layout 4, turning sync off for one vault:**
+  - untracking it on one device (`git rm --cached`, then ignoring it) **deletes that vault's notes on the other device** at its next pull;
+  - a device-local sparse checkout instead **removes the vault's notes from that device's disk**.
+  Neither keeps the notes where they are on every device. Turning one vault off safely means moving it out of the workspace first: a migration.
+- **Layout 4, failure isolation:** a conflicting edit in `Work` stops Git's merge for the whole workspace. `Personal`'s clean change is applied but cannot be committed or pushed until `Work` is resolved. App-level merging with conflict copies could let the merge commit complete, but every vault still shares one commit, push, and failure.
+- **Layout 2 with one remote for several vaults:** each vault's repository pushes to its own branch (`vaults/<id>`) of one remote. A second device lists the vaults from the remote's branches, takes one, and gets only its notes. Stopping sync there removes the binding only; the notes and the remote branch stay.
+
+### Comparison
+
+| Criterion | 1: `.git` in vault | 2a: Git directory outside | 3: parent repository | 4: shared workspace |
+|---|---|---|---|---|
+| Windows vault anywhere | In place, no move | In place, no move | Captures the parent folder's other files, or the vault moves into a new parent | Every vault must be inside the workspace root: existing vaults are copied in (migration) |
+| Android app storage, several vaults | One repository per vault folder | Git directory in app support, vault in documents: matches ADR-007's split | Same as 4 | `<documents>/Plumo/` is a natural root, but then every vault on the device is in it |
+| External Git tools | Work fully; can also change the repository under Plumo (branches, rebases, user config) | See no repository (2a); 2b lets them in on request | Work on the parent | Work on the workspace |
+| Existing repositories | Adopting means Plumo commits into the user's history, with their configuration (`autocrlf`, filters, LFS) | Independent of an existing `.git` in the vault, which is confusing: two histories of the same files | A parent repository may already exist | Same as 3 |
+| Nested repositories | Opaque; notes inside do not sync (all layouts) | Same | Same | Same |
+| Turning sync on and off | On: create `.git` in the vault. Off: move `.git` aside. Notes untouched | On: create a Git directory. Off: drop the binding. Nothing in the vault changes | As 4 | Off for one vault: untracking deletes it elsewhere, a sparse checkout deletes it here; safe only by moving it out |
+| Backup and restore | A copy of the folder carries the history (also into OneDrive or Dropbox, which can corrupt a live `.git`) | A copy carries the notes only; history comes back from the remote. Clearing app support loses local history, never notes | As 4 | One backup for all vaults; restoring one vault means extracting it |
+| Failure isolation | Per vault | Per vault | Per parent | One conflict, push failure, or corruption affects every vault |
+| Shared vault identity and conflict-copy metadata | Tracked file in the vault; copies of the folder duplicate it | Tracked file in the vault; the binding in app support also records the ID, so a mismatch is detectable | Could live at the root, outside the vault | Lives at the workspace root, outside every vault (fits ADR-007 best) |
+| Files outside the vault | No, if Plumo never searches upward | No: the working tree is exactly the vault; a wrong binding is the risk, and an identity check closes it | Yes, unless every operation is limited to the vault or an allow-list holds | Yes, unless an allow-list holds; git_dart's allow-list is broken |
+
+### Findings for Plumo, whichever layout
+
+- **Never let a library search upward for a repository.** Open by explicit Git directory and pass the working tree from the vault registry. git_dart's `Repository.open` must not be used.
+- **Before every sync, check that the working tree is the bound vault:** the folder exists and its identity matches the binding. A wrong binding looks like a mass deletion.
+- **Detect nested repositories and existing `.git` folders** in a vault and tell the user; never sync them silently.
+- **Stage only the vault's own paths.** Never stage "everything under the root" without a check.
+- The libraries differ on layout 2a: git2dart needs a bare init plus `core.worktree` (its separate-workdir init writes a `.git` file); git_dart works with an explicit working tree but does not record it.
+
+### Recommendation
+
+**Layout 2a**: one repository per vault, its Git directory in app support, the vault folder as its working tree, nothing Git-related written into the vault, and one remote shared by several vaults through a branch per vault. It needs no migration on either platform, turning sync off never touches a note, failures stay per vault, and nothing outside the vault can be included. Its risks (a wrong binding, history not carried by a folder copy, no history for external tools) have checks or acceptable answers. Layout 4 matches the owner's wish for one setup for several vaults, but its costs (migration on Windows, no safe way to stop syncing one vault, shared failures, git_dart's broken allow-list) are structural; branch-per-vault delivers the one-setup part without them. The decision is ADR-015's, for the owner's review.
+
+### Not validated in this slice
+
+These prototypes on Android (they use command-line Git, which Android lacks; the library checks that matter there run in slices 4 and 8); a vault on OneDrive or Dropbox while Git writes; Windows junctions and symbolic links inside a vault; a vault on a removable drive that comes and goes; GitHub specifics of branch-per-vault (default branch, branch protection, repository size limits), which are M7's.
