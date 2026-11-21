@@ -414,6 +414,113 @@ void main() {
     });
   });
 
+  group('layout 2 with one remote for several vaults', () {
+    /// A vault bound to its own Git directory, pushing to [branch] of a
+    /// shared remote.
+    void bindAndPush(
+      String vault,
+      String gitDir,
+      String remote,
+      String branch,
+    ) {
+      git(<String>[
+        'init',
+        '-q',
+        '--bare',
+        '-b',
+        branch,
+        gitDir,
+      ], cwd: sandbox.path);
+      git(<String>[
+        '--git-dir=$gitDir',
+        'config',
+        'core.bare',
+        'false',
+      ], cwd: sandbox.path);
+      git(<String>[
+        '--git-dir=$gitDir',
+        '--work-tree=$vault',
+        'add',
+        '-A',
+      ], cwd: vault);
+      git(<String>[
+        '--git-dir=$gitDir',
+        '--work-tree=$vault',
+        'commit',
+        '-qm',
+        'first',
+      ], cwd: vault);
+      git(<String>[
+        '--git-dir=$gitDir',
+        'push',
+        '-q',
+        remote,
+        'HEAD:refs/heads/$branch',
+      ], cwd: sandbox.path);
+    }
+
+    test('each vault on its own branch: independent histories, one remote', () {
+      final String remote = p.join(dir('remote'), 'notes.git');
+      git(<String>[
+        'init',
+        '-q',
+        '--bare',
+        '-b',
+        'main',
+        remote,
+      ], cwd: sandbox.path);
+      final String personal = makeVault('Personal');
+      final String work = dir('Work');
+      write(work, 'Plan.md', '# Plan\n');
+      final String support = dir('support');
+      bindAndPush(personal, p.join(support, 'p.git'), remote, 'vaults/p');
+      bindAndPush(work, p.join(support, 'w.git'), remote, 'vaults/w');
+
+      // A second device lists the vaults the remote has, then takes one.
+      final String branches = git(<String>[
+        'ls-remote',
+        '--heads',
+        remote,
+      ], cwd: sandbox.path);
+      expect(branches, contains('refs/heads/vaults/p'));
+      expect(branches, contains('refs/heads/vaults/w'));
+      final String deviceB = dir('deviceB/Work');
+      final String gitB = p.join(dir('deviceB-support'), 'w.git');
+      git(<String>['init', '-q', '--bare', gitB], cwd: sandbox.path);
+      git(<String>[
+        '--git-dir=$gitB',
+        'config',
+        'core.bare',
+        'false',
+      ], cwd: sandbox.path);
+      git(<String>[
+        '--git-dir=$gitB',
+        'fetch',
+        '-q',
+        remote,
+        'refs/heads/vaults/w:refs/heads/vaults/w',
+      ], cwd: sandbox.path);
+      git(<String>[
+        '--git-dir=$gitB',
+        '--work-tree=$deviceB',
+        'checkout',
+        '-q',
+        'vaults/w',
+      ], cwd: deviceB);
+      expect(exists(deviceB, 'Plan.md'), isTrue);
+      expect(exists(deviceB, 'Welcome.md'), isFalse);
+
+      // Stopping sync of Work on this device deletes nothing anywhere: the
+      // binding goes, the notes and the remote branch stay.
+      Directory(gitB).deleteSync(recursive: true);
+      expect(exists(deviceB, 'Plan.md'), isTrue);
+      expect(
+        git(<String>['ls-remote', '--heads', remote], cwd: sandbox.path),
+        contains('refs/heads/vaults/w'),
+      );
+    });
+  });
+
   group('finding the repository', () {
     test('git_dart discovery walks up into a parent repository', () {
       final String parent = dir('Documents');
