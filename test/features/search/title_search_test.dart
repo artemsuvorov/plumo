@@ -10,6 +10,40 @@ void main() {
     for (final String path in all) VaultPath.parse(path),
   ];
 
+  group('matchTitles compares as names are compared', () {
+    test('composed and decomposed forms match each other', () {
+      // "Cafe" with a combining accent, and the query with a composed one.
+      final List<TitleMatch> found = matchTitles(
+        paths(<String>['Cafe\u0301 notes.md', 'Cafe plain.md']),
+        'caf\u00E9',
+      );
+      expect(found.map((TitleMatch m) => m.title), <String>[
+        'Cafe\u0301 notes',
+      ]);
+      // The highlight covers the accent, in the title's own offsets.
+      expect(found.single.ranges, <(int, int)>[(0, 5)]);
+    });
+
+    test('an exact title ranks first in either form', () {
+      final List<TitleMatch> found = matchTitles(
+        paths(<String>['A/Caf\u00E9 plan.md', 'B/Cafe\u0301.md']),
+        'caf\u00E9',
+      );
+      expect(found.first.note, VaultPath.parse('B/Cafe\u0301.md'));
+    });
+
+    test(
+      'Cyrillic case is ignored; \u0451 and \u0435 stay different letters',
+      () {
+        final List<VaultPath> notes = paths(<String>[
+          '\u0401\u043B\u043A\u0430.md',
+        ]);
+        expect(matchTitles(notes, '\u0451\u043B\u043A'), hasLength(1));
+        expect(matchTitles(notes, '\u0435\u043B\u043A'), isEmpty);
+      },
+    );
+  });
+
   group('matchTitles', () {
     final List<VaultPath> notes = paths(<String>[
       'Weekly review.md',

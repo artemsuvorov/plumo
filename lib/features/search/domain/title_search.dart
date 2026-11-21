@@ -1,4 +1,6 @@
 import '../../notes/domain/entry_name.dart';
+import '../../notes/domain/text_find.dart';
+import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
 
 /// A note whose title matches a query, with where in the title it matched
@@ -17,7 +19,9 @@ final class TitleMatch {
 /// Title search until M4 brings full-text search: which of [notes] match
 /// [query], best first.
 ///
-/// Every word of the query must appear in the title, ignoring case. Titles
+/// Every word of the query must appear in the title, compared as names are
+/// everywhere else ([nameKey]: case and Unicode form ignored, so `cafe`
+/// with a combining accent matches `café`; see [findInText]). Titles
 /// that equal the query come first, then titles that start with it, then
 /// titles where every word matches at the start of a word, then the rest.
 /// Within a rank, shorter titles come first, then by title and path, so
@@ -25,10 +29,10 @@ final class TitleMatch {
 List<TitleMatch> matchTitles(Iterable<VaultPath> notes, String query) {
   final List<String> words = _words(query);
   final String whole = words.join(' ');
+  final String wholeKey = nameKey(whole);
   final List<(int, TitleMatch)> found = <(int, TitleMatch)>[];
   for (final VaultPath note in notes) {
     final String title = noteTitleOf(note);
-    final String lower = title.toLowerCase();
     if (words.isEmpty) {
       found.add((0, TitleMatch(note, title, const <(int, int)>[])));
       continue;
@@ -37,21 +41,24 @@ List<TitleMatch> matchTitles(Iterable<VaultPath> notes, String query) {
     bool allAtWordStart = true;
     bool all = true;
     for (final String word in words) {
-      final int atStart = _wordStart(lower, word);
-      final int at = atStart >= 0 ? atStart : lower.indexOf(word);
-      if (at < 0) {
+      final List<TextMatch> matches = findInText(title, word);
+      if (matches.isEmpty) {
         all = false;
         break;
       }
-      allAtWordStart &= atStart >= 0;
-      ranges.add((at, at + word.length));
+      final TextMatch? atStart = matches
+          .where((TextMatch m) => _startsWord(title, m.start))
+          .firstOrNull;
+      final TextMatch at = atStart ?? matches.first;
+      allAtWordStart &= atStart != null;
+      ranges.add((at.start, at.end));
     }
     if (!all) {
       continue;
     }
-    final int rank = lower == whole
+    final int rank = nameKey(title) == wholeKey
         ? 0
-        : lower.startsWith(whole)
+        : findInText(title, whole).firstOrNull?.start == 0
         ? 1
         : allAtWordStart
         ? 2
@@ -65,9 +72,7 @@ List<TitleMatch> matchTitles(Iterable<VaultPath> notes, String query) {
     if (words.isNotEmpty && a.$2.title.length != b.$2.title.length) {
       return a.$2.title.length.compareTo(b.$2.title.length);
     }
-    final int byTitle = a.$2.title.toLowerCase().compareTo(
-      b.$2.title.toLowerCase(),
-    );
+    final int byTitle = nameKey(a.$2.title).compareTo(nameKey(b.$2.title));
     return byTitle != 0
         ? byTitle
         : a.$2.note.toString().compareTo(b.$2.note.toString());
@@ -75,26 +80,13 @@ List<TitleMatch> matchTitles(Iterable<VaultPath> notes, String query) {
   return <TitleMatch>[for (final (_, TitleMatch m) in found) m];
 }
 
-List<String> _words(String text) => text
-    .toLowerCase()
-    .split(RegExp(r'\s+'))
-    .where((String w) => w.isNotEmpty)
-    .toList();
+List<String> _words(String text) =>
+    text.split(RegExp(r'\s+')).where((String w) => w.isNotEmpty).toList();
 
-/// Where [word] starts a word of [title], or -1. A word starts at the
-/// beginning or after anything that is not a letter or digit.
-int _wordStart(String title, String word) {
-  for (
-    int at = title.indexOf(word);
-    at >= 0;
-    at = title.indexOf(word, at + 1)
-  ) {
-    if (at == 0 || !_isWordChar(title.codeUnitAt(at - 1))) {
-      return at;
-    }
-  }
-  return -1;
-}
+/// Whether offset [at] of [title] starts a word: the beginning, or after
+/// anything that is not a letter or digit.
+bool _startsWord(String title, int at) =>
+    at == 0 || !_isWordChar(title.codeUnitAt(at - 1));
 
 bool _isWordChar(int unit) {
   final String char = String.fromCharCode(unit);
