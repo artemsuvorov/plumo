@@ -223,3 +223,12 @@ Conflict-copy identity:
 - **Asked anyway to attach the missing folder: git2dart refuses (`failed to resolve path`), git_dart reports every note deleted** (` D .plumo/vault.json`, ` D Welcome.md`, ` D Заметки/Идея.md`). The identity check before any Git call is what prevents a mass deletion with git_dart; with git2dart it is a second line of defense.
 
 Still not validated: a physical arm64 device and release builds (slice 8, mandatory); GUI Git tools with the pointer file; recovery and relink against real network remotes (slices 4 and 7).
+
+**Copying versus moving a synced vault** (the owner's last identity case). A folder copy carries the same `.plumo/vault.json`. `duplicateIdentities` finds the two folders by ID before anything syncs. Each folder passes the identity check on its own, and status shows no deletions for either, so detection has to come before the check. Making the copy independent rewrites only its identity (a new ID, so its own branch): every note is unchanged, the original's binding then sees the copy as another vault, and the original keeps syncing. A moved vault is one folder with the same ID, relinked cleanly. The deletion guard now asks for confirmation whenever more than half of the tracked notes would be deleted, whatever the vault's size (owner, 2026-11-22). 27 tests in `test/layout2a_test.dart`.
+
+**ADR-015 was accepted by the owner on 2026-11-22**, with these decisions:
+- the narrow ADR-007 exception for `.plumo/`;
+- no pointer file in the first release;
+- confirmation before deleting more than half of the tracked notes;
+- branch per vault kept as an option, with the default decided in M7;
+- existing repositories refused in the first release.

@@ -1,8 +1,10 @@
 # ADR-015: Sync repository layout
 
-- Status: Proposed (2026-11-22), for the owner's review. Not accepted; nothing in Plumo depends on it yet. Revised 2026-11-22 after the owner accepted layout 2a as the preferred direction and listed six points to close first: external tools, relinking a moved vault, the Git directory's lifecycle, the access boundary of branch per vault, portable metadata, and an Android prototype.
+- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day after the owner accepted layout 2a as the preferred direction and listed six points to close (external tools, relinking a moved vault, the Git directory's lifecycle, the access boundary of branch per vault, portable metadata, an Android prototype), then revised again with the copy-versus-move identity case (section 3a) and the owner's decisions on the open questions (below). Physical arm64 and release-build validation remain mandatory in M5 slice 8.
 - Date: 2026-11-22
-- Related: D-02 in `docs/12-open-decisions.md`, ADR-003 (Git first), ADR-006 (merge engine, no merge without a base), ADR-007 (app storage locations), the M5 plan in `docs/09-milestones.md`, slice 3 of `docs/spikes/M5-git-backend.md` (the evidence), ADR-014 (backend, to come), the conflict-copy ADR (to come)
+- Resolves: D-02 in `docs/12-open-decisions.md`.
+- Amends: ADR-007, with a narrow exception for `.plumo/` (section 6).
+- Related: ADR-003 (Git first), ADR-006 (merge engine, no merge without a base), ADR-007 (app storage locations), the M5 plan in `docs/09-milestones.md`, slice 3 of `docs/spikes/M5-git-backend.md` (the evidence), ADR-014 (backend, to come), the conflict-copy ADR (to come)
 
 ## Context
 
@@ -10,7 +12,7 @@ Sync needs a Git repository for each vault's notes. Where it lives decides wheth
 
 M5 slice 3 compared four layouts with small real repositories: `.git` in the vault (1), a Git directory outside the vault (2), a parent repository containing the vault (3), and a shared workspace of several vaults (4). The owner accepted layout 2a as the preferred direction (2026-11-22). Follow-up prototypes covered the six points above on Windows and, for layout 2a itself, on the Android emulator with both candidate libraries.
 
-## Decision (proposed)
+## Decision
 
 ### 1. One repository per vault, Git directory outside the vault, bare on disk
 
@@ -18,9 +20,9 @@ M5 slice 3 compared four layouts with small real repositories: `.git` in the vau
 - **On disk the Git directory is bare: it records no working tree.** Plumo attaches the vault as the working tree in memory each time it opens the repository (libgit2's `set_workdir`, git_dart's explicit `workTree`, command-line Git's `--work-tree`). A tool or a mistake that opens the Git directory alone therefore acts on no folder at all. Prototyped with command-line Git and both libraries; nothing is written into the vault.
 - Plumo always opens a repository by its Git directory. It never searches upward from a folder (git_dart's `Repository.open` walks into parent repositories; git2dart's separate-workdir init writes a `.git` file, so a bare init is used).
 
-### 2. External Git tools: Plumo-only by default, a pointer file on request
+### 2. External Git tools: Plumo-only; no pointer file in the first release
 
-| | Plumo-only (default) | `.git` pointer file (opt-in per vault) |
+| | Plumo-only (first release) | `.git` pointer file (not in the first release) |
 |---|---|---|
 | What is in the vault | Nothing Git-related | A one-line `.git` file (`gitdir: <path in app support>`), generated on this device |
 | Git directory on disk | Bare; records no working tree | Must record the vault as its working tree (`core.bare=false`, `core.worktree`), or tools refuse (prototyped) |
@@ -31,9 +33,11 @@ M5 slice 3 compared four layouts with small real repositories: `.git` in the vau
 | What tools can do to Plumo's state | Nothing | Anything: commit, switch or create branches, rebase, change configuration, run the user's hooks |
 | Safety of "bare on disk" | Kept | Given up for that vault: the directory records a path |
 
-Rules when the pointer is on: Plumo generates it, never commits it, and removes it when sync is turned off or the vault is relinked (relink rewrites it). Before every sync Plumo re-checks what tools may have changed: the current branch is the vault's branch, HEAD descends from the last pushed commit, no merge, rebase, or lock is in progress, and the configuration values Plumo pins (`core.autocrlf=false`, `core.ignorecase`) are still set. Anything unexpected stops the sync with an explanation. A pointer found in a folder other than the bound one (a copy) is reported, not followed.
+Rules if the pointer is offered later: Plumo generates it, never commits it, and removes it when sync is turned off or the vault is relinked (relink rewrites it). Before every sync Plumo re-checks what tools may have changed: the current branch is the vault's branch, HEAD descends from the last pushed commit, no merge, rebase, or lock is in progress, and the configuration values Plumo pins (`core.autocrlf=false`, `core.ignorecase`) are still set. Anything unexpected stops the sync with an explanation. A pointer found in a folder other than the bound one (a copy) is reported, not followed.
 
-Trade-off: the pointer is the only way to give users their history in ordinary Git tools, and it costs exactly what it gives: tools can then change the repository under Plumo, and folder copies become dangerous. Default off; worth offering as an explicit advanced option.
+Trade-off: the pointer is the only way to give users their history in ordinary Git tools, and it costs exactly what it gives: tools can then change the repository under Plumo, and folder copies become dangerous.
+
+**Decision (owner, 2026-11-22): no `.git` pointer file in the first release.** The rules above are kept for when external Git-tool support is revisited, which must also cover detecting external modifications and concurrent access to the repository.
 
 ### 3. Identity check before any Git call; Relink vault
 
@@ -47,8 +51,20 @@ Trade-off: the pointer is the only way to give users their history in ordinary G
   2. Plumo reads the folder's identity; it must equal the binding's vault ID. Refused otherwise, with the reason.
   3. The folder must not already be bound (a copy of the same vault is a duplicate, section 6).
   4. Plumo attaches the folder in memory and shows what sync would see against the last commit: how many notes changed, were added, or are missing. The mass-deletion guard (below) applies.
-  5. Only after the user confirms does Plumo update the binding (one atomic write) and, with the pointer on, rewrite the pointer and `core.worktree`.
-- **Mass-deletion guard,** independent of the cause: a sync that would commit the deletion of every note, or of more than half of them and at least ten, stops and asks. Prototyped as a rule; thresholds to tune in M6.
+  5. Only after the user confirms does Plumo update the binding (one atomic write).
+- **Mass-deletion guard** (owner, 2026-11-22), independent of the cause and of the vault's size: a sync that would commit the deletion of more than half of the tracked notes stops and asks for explicit confirmation, showing a preview of the affected notes and their count. Prototyped as a rule.
+
+### 3a. Copying a synced vault versus moving it
+
+- **Moving or relinking keeps the stable vault ID.** A moved vault is one folder with the same `.plumo/vault.json`; Relink (section 3) attaches it, and sync continues on the same branch.
+- **Copying or duplicating a vault as a new vault gives it a new vault ID** and an independent sync identity: no binding, its own branch if the user syncs it, and nothing of the original's Git directory. Plumo rewrites only `.plumo/vault.json` in the copy; no note changes.
+- **Two folders with the same vault ID** (a folder copy carries the identity file) are detected before anything syncs, across the vault registry and any folder being added or relinked. Plumo then syncs neither of them silently: sync for that vault stops, and the user chooses:
+  - **Relink the existing vault** to one of the folders (section 3, with its preview); or
+  - **Make an independent copy** of the other folder: a new vault ID, not synced until the user enables it.
+
+  Until the user chooses, nothing is staged, committed, or pushed.
+- **This is never read as deletion.** Each folder passes the identity check on its own, and status against the vault's history shows no deletions for either (prototyped). Edits in a copy never reach the original's branch until the user has chosen.
+- Prototyped (`spikes/git_backend/test/layout2a_test.dart`): duplicates are found by ID; making the copy independent leaves every note unchanged, makes the copy another vault to the original's binding, and the original keeps syncing; a move keeps the ID and relinks cleanly.
 
 ### 4. The Git directory is durable state
 
@@ -72,7 +88,8 @@ The Git object database is the vault's local history and the only copy of commit
 - Each vault's branch is `vaults/<vaultId>`, named from the stable vault ID only, never from the vault's title (titles change and may not be valid branch names; prototyped with `check-ref-format`).
 - Each vault's repository fetches only its own branch and pushes only to its own branch, never with force, never as a whole-remote clone or mirror. Prototyped: fetching one vault's branch brings none of another vault's objects, and pushing one vault's history to another vault's branch is rejected without force.
 - **Shared access boundary:** every vault in one remote shares the remote's repository-level permissions. Anyone, or any token, that can read the remote can read every vault in it; write access writes every vault; deleting, transferring, or making the repository public affects all of them; size limits and quotas are shared. Branches separate histories, not access.
-- So vaults that need different access, separate sharing, or a different lifetime use a remote of their own. M7 offers both; the default for a user's personal vaults is one remote.
+- So vaults that need different access, separate sharing, or a different lifetime use a remote of their own.
+- **Decision (owner, 2026-11-22):** one remote with a branch per vault stays a supported option; whether it or one remote per vault is the default is decided in M7, because of the shared repository-level access permissions.
 - Open for M7: how a new device lists vault names without fetching every vault (branch names carry only IDs).
 
 ### 6. Local app state and synchronized vault metadata
@@ -85,7 +102,7 @@ The Git object database is the vault's local history and the only copy of commit
 | Sync records and journals, link-update journals, pending offers | |
 | Indexes and caches; credentials (secure storage) | |
 
-- **A narrowly scoped exception to ADR-007 is needed** and proposed: Plumo may write one folder, `.plumo/`, at the root of a vault, only once sync is enabled for it, holding only small, versioned, text metadata that must travel with the notes to every device. Never device paths, bindings, credentials, caches, indexes, journals, or local timestamps. Unknown fields and files are preserved. Plumo's tree and index already hide it. Turning sync off leaves it, so turning sync on again finds the same identity.
+- **A narrowly scoped exception to ADR-007, accepted by the owner (2026-11-22):** Plumo may write one folder, `.plumo/`, at the root of a vault, only once sync is enabled for it, holding only small, versioned, text metadata that must travel with the notes to every device. Never device paths, bindings, credentials, caches, indexes, journals, or local timestamps. Unknown fields and files are preserved. Plumo's tree and index already hide it. Turning sync off leaves it, so turning sync on again finds the same identity. All device-local application data remains outside the vault.
 - Without the exception, identity would live only in Git refs or history: invisible to folder copies and other editors, and tied to Git rather than to the vault, against ADR-006's backend independence.
 - **Conflict-copy identity becomes available atomically with the copy:**
   - the copy and its record are created in one commit (prototyped: they travel together);
@@ -95,11 +112,11 @@ The Git object database is the vault's local history and the only copy of commit
   - the apply step is journaled, so a crash leaves both or a resumable apply.
 
   Details belong to the conflict-copy ADR.
-- **Duplicate identity:** a copy of a vault folder carries the same `vault.json`. Two registered folders with one vault ID are reported; the user chooses whether the copy becomes a new vault (new ID) or stays unsynced. Clone, duplicate, and fork rules are the conflict-copy ADR's (owner, 2026-11-22).
+- **Duplicate identity:** see section 3a. How conflict-copy records behave when a vault is cloned, duplicated, or forked is the conflict-copy ADR's (owner, 2026-11-22).
 
 ### 7. Existing repositories, nested repositories, and staging
 
-- In the first sync release, Plumo does not enable sync for a vault whose root holds a `.git`. It says why and changes nothing. Folders inside a vault that hold their own `.git` are reported as not synced; their notes stay in the tree.
+- **Decision (owner, 2026-11-22):** in the first sync release, Plumo refuses to enable sync for a vault whose root holds a `.git`. It says why and changes nothing. Explicit adoption of an existing repository may be considered later. Folders inside a vault that hold their own `.git` are reported as not synced; their notes stay in the tree.
 - Plumo stages only the vault's own paths, after the identity check; never "everything under the root".
 
 ## Consequences
@@ -107,10 +124,10 @@ The Git object database is the vault's local history and the only copy of commit
 - No migration on either platform. Turning sync on or off never touches a note.
 - A conflict, failed push, or broken repository affects one vault.
 - Plumo writes one hidden folder, `.plumo/`, into every synced vault (section 6).
-- External tools see no repository unless the user turns the pointer on, with the costs in section 2.
+- External Git tools see no repository in the first release (section 2).
 - A folder copy carries notes and identity but no history; history comes back from the remote.
 - The Git directory must be protected like user data (section 4): never cleared with caches, kept on vault removal unless the user says otherwise.
-- Relink is a user-facing flow M6 must build, with the mass-deletion guard.
+- Relink, duplicate-identity resolution (section 3a), and the mass-deletion guard are user-facing flows M6 must build.
 
 ## Alternatives considered
 
@@ -130,10 +147,17 @@ The Git object database is the vault's local history and the only copy of commit
 - Android emulator (API 37, x86_64, debug build), both libraries: `integration_test/layout2a_test.dart`. Git directory in app support, vault in app documents; create, commit (CRLF and Cyrillic names kept), status, reopen, nothing written into the vault, a moved vault caught, another vault refused, relink with status intact.
 - Not validated: a physical arm64 device and release builds (planned, slice 8); the pointer file with GUI tools other than command-line Git; vaults inside OneDrive or Dropbox; Windows junctions and links; GitHub specifics of branch per vault (M7); recovery and relink with real network remotes (slices 4 and 7).
 
-## Open questions for the owner
+## Decisions on the open questions (owner, 2026-11-22)
 
-- Accept the scoped ADR-007 exception for `.plumo/` (section 6)?
-- Offer the pointer file as an advanced option in the first sync release, or later?
-- The mass-deletion guard's thresholds.
-- Branch per vault on one remote as the default, with a separate remote per vault as the option for different access (section 5), to be confirmed in M7 with GitHub's limits in view.
-- Should a later release adopt an existing repository in a vault (layout 1 as an explicit mode)?
+- The narrow ADR-007 exception for versioned, portable `.plumo/` sync metadata, written only when sync is enabled, is accepted. All device-local application data remains outside the vault (section 6).
+- No `.git` pointer file in the first release. External Git-tool support is revisited later, including detection of external modifications and concurrent access (section 2).
+- Deleting more than half of the tracked notes needs explicit confirmation, whatever the vault's size, with a preview and the affected-file count (section 3).
+- One remote with a branch per vault is kept as an option; the default is decided in M7 because of repository-level access permissions (section 5).
+- Existing Git repositories are refused in the first release; explicit adoption may be considered later (section 7).
+- Copying a vault as a new vault gives it a new ID; moving keeps it; two folders with one ID are never synced silently (section 3a).
+
+## Later
+
+- External Git-tool support: the pointer file of section 2, with detection of external modifications and concurrent access.
+- Explicit adoption of an existing repository in a vault (layout 1 as a mode).
+- How a new device lists vault names on a shared remote (M7).
