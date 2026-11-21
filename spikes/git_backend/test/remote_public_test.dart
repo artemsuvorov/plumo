@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:git_backend/cutting_proxy.dart';
 import 'package:git_backend/remote_backends.dart';
 import 'package:git_backend/secrets.dart';
 import 'package:path/path.dart' as p;
@@ -94,6 +95,42 @@ void main() {
         expect(out, isA<Failed>());
         expect((out as Failed).kind, FailureKind.network);
       }, skip: !enabled);
+
+      test(
+        'fetch through the local proxy keeps TLS end to end, and a cut '
+        'tunnel is a controlled failure',
+        () async {
+          final RemoteBackend git = b.value((_) => null, Redactor(<String>[]));
+          final String dir = p.join(temp.path, 'hello');
+          expect(await git.clone(publicRepo, dir), isA<Succeeded>());
+          RemoteBackend via(String proxy) => b.key == 'git2dart'
+              ? Git2dartRemote((_) => null, Redactor(<String>[]), proxy: proxy)
+              : GitDartRemote((_) => null, Redactor(<String>[]), proxy: proxy);
+          final CuttingProxy open = await CuttingProxy.start();
+          final RemoteOutcome through = await via(open.url).fetch(dir);
+          await open.close();
+          // ignore: avoid_print
+          print(
+            'PLUMO_M5_NET ${b.key} fetch via proxy: $through '
+            '(tunnels ${open.tunnels})',
+          );
+          expect(through, isA<Succeeded>());
+          expect(open.tunnels, greaterThan(0));
+
+          final CuttingProxy cutting = await CuttingProxy.start(
+            cutAfterDownload: 64,
+          );
+          final RemoteOutcome cutOut = await via(cutting.url).fetch(dir);
+          await cutting.close();
+          // ignore: avoid_print
+          print('PLUMO_M5_NET ${b.key} fetch via cutting proxy: $cutOut');
+          expect(cutOut, isA<Failed>());
+          // The repository still works afterwards.
+          expect(await git.fetch(dir), isA<Succeeded>());
+        },
+        skip: !enabled,
+        timeout: const Timeout(Duration(minutes: 3)),
+      );
 
       test(
         'a made-up token is refused and never shows in the outcome',
