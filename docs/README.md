@@ -63,4 +63,4 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-010` — A split view of our own, with keyboard-resizable dividers, instead of `multi_split_view`.
 - `ADR-011` — Wiki links: path identity, syntax, resolution, heading anchors, and offered link updates.
 - `ADR-012` — Per-vault index and search on SQLite FTS5 through `package:sqlite3`, rebuildable and never blocking note writes.
-- `ADR-015` — Proposed: one repository per vault, its Git directory in app support, one remote for several vaults by branch.
+- `ADR-015` — Sync layout: one repository per vault, its Git directory in app support and bare on disk; synchronized `.plumo/` metadata in the vault (a narrow ADR-007 exception).
