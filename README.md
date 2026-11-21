@@ -1,124 +1,52 @@
 # Plumo
 
-A local-first, cross-platform Markdown note-taking application. The initial targets are Windows and Android, with a shared Flutter/Dart codebase and built-in synchronization.
+A local-first Markdown knowledge base for Windows and Android, built with Flutter from one codebase. Your notes stay ordinary `.md` files you own.
 
-## Status
+## What sets it apart
 
-Early development. The app is usable for local notes on Windows and Android; search, internal links, and synchronization are not built yet. Progress by milestone is in [`docs/09-milestones.md`](docs/09-milestones.md).
+- **Plain files, untouched.** Notes are `.md` files in folders you can open with any editor. Plumo adds nothing to them: encoding, line endings, and byte-order marks are kept byte for byte, and viewing a note never rewrites it.
+- **Offline, no account.** Everything works without a network or a sign-in.
+- **Three views of one file.** Source, Live Preview (styled while you type), and Reading. Switch with Ctrl+E.
+- **Wiki links that tell the truth.** `[[links]]` show whether they lead to one note, several, or none. Plumo never guesses between duplicates; it asks. Links can point to headings, and a missing note is created only when you choose.
+- **`[[` suggestions.** Type `[[` for matching notes. The link written is checked against the files first, so it always leads to the note you picked.
+- **Backlinks.** See every note that links to the current one, with the surrounding text.
+- **Safe link updates.** Renaming or moving a note offers to fix the links it broke. You get a preview first, an undo afterwards, and recovery if the app is interrupted midway; edited notes are never overwritten.
+- **Fast search.** Full-text search over titles and text from a local SQLite index, and find-in-note with Ctrl+F. Case and Unicode forms are handled properly, Cyrillic included.
+- **Never loses your edits.** Autosave with a visible state; if a file changes on disk while you have unsaved edits, you choose which version to keep.
+- **A real workspace on Windows.** Tabs, split views, a backlinks panel, a command palette, and keyboard shortcuts throughout.
 
-## Features
+## Not yet
 
-What works today:
-
-- **Vaults.** Create vaults, reopen recent ones, and on Windows register an existing folder. Notes are ordinary `.md` files; the app adds nothing to a vault folder.
-- **Notes and folders.** Browse, create, rename, move, and delete notes and folders. Names follow one portable rule set on both platforms.
-- **Three ways to view a note**, all over the same unchanged file:
-  - **Source:** the raw Markdown with light syntax coloring.
-  - **Live Preview:** editable text with headings, bold, italics, code, and links styled inline. Syntax markers stay visible but faded.
-  - **Reading:** the rendered note, read-only, with selectable text.
-
-  Switch with the Read/Edit button, the view menu, or Ctrl+E.
-- **Markdown.** CommonMark plus GitHub tables, strikethrough, task lists, and autolinks. Anything unsupported (raw HTML, footnotes, LaTeX) is shown as the text you wrote and is never removed from the file. The full table is under "Supported Markdown" in [`docs/05-domain-and-filesystem.md`](docs/05-domain-and-filesystem.md).
-- **External links.** In Reading mode, web (`http`, `https`) and email (`mailto`) links open in the system browser or mail app. Every other kind of link is explained instead of opened.
-- **Autosave.** Edits are saved automatically, with a visible save state. A file's encoding, line endings, and byte-order mark are kept; viewing a note never rewrites it.
-- **External changes.** If a note changes on disk while you have unsaved edits, nothing is overwritten: you choose between your version and the one on disk.
-- **Offline.** No account and no network are needed.
-
-Not yet:
-
-- Links between notes (`[[wiki links]]` and relative links), backlinks, tags, and search.
-- Synchronization and account connection.
-- Images and attachments; an image shows as its description.
-- Hiding syntax markers, clickable checkboxes, and rendered tables while editing.
-- Tabs, split views, themes, and the planned visual design.
-- A trash: deleting a note or folder is permanent, after a confirmation.
-- Export or backup on Android, where vaults live in app-private storage and are removed with the app.
-
-## Project goals
-
-- Store notes as ordinary Markdown files in user-controlled vaults.
-- Support multiple vaults, folders, search, tags, internal links, backlinks, and external links.
-- Work offline and keep local editing independent of synchronization availability.
-- Provide built-in synchronization, initially targeting Git-backed remote repositories.
-- Minimize user-visible merge conflicts while preserving all user data when automatic merging is unsafe.
-- Keep storage, synchronization, authentication, and UI concerns decoupled.
-
-## Platforms
-
-- Windows
-- Android
-
-Other platforms may be considered later. A web application is not an initial target.
-
-## Technology
-
-- Flutter
-- Dart
-
-See [`CLAUDE.md`](CLAUDE.md) and the [`docs/`](docs/) directory for the current product direction, architecture guidance, development milestones, and recorded decisions. These documents are guidance; the implementation and tested behavior are the operational source of truth.
+Synchronization, tags and front matter, images and attachments, a trash (deleting is permanent, after a confirmation), and export or backup on Android, where vaults live in app-private storage. Progress by milestone is in [`docs/09-milestones.md`](docs/09-milestones.md).
 
 ## Getting started
 
-Prerequisites:
-
-- Flutter 3.50.0 (stable) with Dart 3.14; CI pins the same version.
-- Windows builds: Visual Studio with the "Desktop development with C++" workload.
-- Android builds: Android SDK and JDK 17.
-- Python 3 and [`pre-commit`](https://pre-commit.com/) for the repository hooks.
-
-One-time setup after cloning:
+Requires Flutter 3.50.0 (Dart 3.14), Visual Studio with "Desktop development with C++" for Windows, the Android SDK with JDK 17 for Android, and Python 3 with [`pre-commit`](https://pre-commit.com/).
 
 ```
 git config core.autocrlf false
 pip install pre-commit
 pre-commit install
 flutter pub get
+
+flutter run -d windows
+flutter run -d <android-device-id>
 ```
 
-Quality checks (the same commands run in CI):
+Checks (as in CI):
 
 ```
 dart format --output=none --set-exit-if-changed lib test integration_test
 flutter analyze
 flutter test
+flutter test integration_test -d windows
 pre-commit run --all-files
 ```
 
-Integration tests on a real target (CI runs them on Windows and on an Android emulator; run both before completing a milestone):
+If an Android build fails on Windows with "Could not close incremental caches", the project and the pub cache are on different drives: add `kotlin.incremental=false` to `%USERPROFILE%\.gradle\gradle.properties`.
 
-```
-flutter test integration_test -d windows
-flutter test integration_test -d <android-device-id>
-```
-
-Run and build:
-
-```
-flutter run -d windows
-flutter run -d <android-device-id>
-
-flutter build windows --debug
-flutter build windows --release
-flutter build apk --debug
-flutter build apk --release
-```
-
-Release APKs are currently signed with the debug key; a real signing configuration will be added before distribution.
-
-### Windows: Android build fails with "Could not close incremental caches"
-
-This happens when the project and the pub cache (`%LOCALAPPDATA%\Pub\Cache`) are on different drives: Kotlin's incremental compilation cannot handle plugin sources and build output on different drive roots. It depends on the machine, not the project, so the fix stays local. Add this to your user-level `%USERPROFILE%\.gradle\gradle.properties`:
-
-```
-kotlin.incremental=false
-```
-
-Alternatively, move the project or the pub cache (`PUB_CACHE`) onto the same drive.
-
-## Development
-
-Contributions and implementation should follow the project's architecture, testing, and milestone guidance in `CLAUDE.md` and `docs/`.
+Architecture, decisions, and contribution guidance are in [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/).
 
 ## License
 
-This project is licensed under the MIT License. See [`LICENSE`](LICENSE) for details.
+MIT. See [`LICENSE`](LICENSE).
