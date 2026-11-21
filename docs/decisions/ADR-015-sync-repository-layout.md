@@ -16,7 +16,7 @@ M5 slice 3 compared four layouts with small real repositories: `.git` in the vau
 
 ### 1. One repository per vault, Git directory outside the vault, bare on disk
 
-- Each synced vault has its own Git directory in app support, under a sync-binding ID (for example `<support>/sync/<bindingId>.git`), never inside a vault (ADR-007). Vaults stay where they are on both platforms; enabling sync never moves one.
+- Each synced vault has its own Git directory in the sync subsystem's area of the app data root (ADR-016; app support on Android), under a sync-binding ID (for example `<data root>/sync/<bindingId>.git`), never inside a vault (ADR-007). Vaults stay where they are on both platforms; enabling sync never moves one.
 - **On disk the Git directory is bare: it records no working tree.** Plumo attaches the vault as the working tree in memory each time it opens the repository (libgit2's `set_workdir`, git_dart's explicit `workTree`, command-line Git's `--work-tree`). A tool or a mistake that opens the Git directory alone therefore acts on no folder at all. Prototyped with command-line Git and both libraries; nothing is written into the vault.
 - Plumo always opens a repository by its Git directory. It never searches upward from a folder (git_dart's `Repository.open` walks into parent repositories; git2dart's separate-workdir init writes a `.git` file, so a bare init is used).
 

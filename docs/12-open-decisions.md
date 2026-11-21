@@ -147,7 +147,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-16 — Application data root on Windows
 
-**Status: proposed (2026-11-22) in `docs/decisions/ADR-016-app-data-root.md`, awaiting the owner's review.**
+**Status: decided by the owner (2026-11-22), recorded in `docs/decisions/ADR-016-app-data-root.md`.** A fixed bootstrap at `%LOCALAPPDATA%\Plumo\bootstrap.json` names the data root, by default `%LOCALAPPDATA%\Plumo\Data`. Network shares are refused, portable mode waits for M8, and the root is implemented before M6. The original question is kept below for context.
 
 **Question:** Where does Plumo keep its device-local data (registry, settings, indexes, journals, Git directories, logs) on Windows, and can the user choose the drive?
 
