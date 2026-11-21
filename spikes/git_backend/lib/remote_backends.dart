@@ -8,6 +8,7 @@
 // header.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:git2dart/git2dart.dart' as g2;
@@ -100,8 +101,15 @@ abstract interface class RemoteBackend {
   /// Commits [text] as [path] on the current branch.
   void commitFile(String dir, String path, String text);
 
+  /// Commits exactly [bytes] as [path] on the current branch.
+  void commitBytes(String dir, String path, List<int> bytes);
+
   /// The commit a ref points to, or null.
   String? resolve(String dir, String ref);
+
+  /// Creates local [name] at [from] (a ref or commit) and makes it current,
+  /// without touching the working tree's files.
+  void createBranch(String dir, String name, {String from = 'HEAD'});
 }
 
 void _assertNoUserInfo(String url) {
@@ -206,8 +214,12 @@ class Git2dartRemote implements RemoteBackend {
   });
 
   @override
-  void commitFile(String dir, String path, String text) {
-    File(p.join(dir, path)).writeAsStringSync(text);
+  void commitFile(String dir, String path, String text) =>
+      commitBytes(dir, path, utf8.encode(text));
+
+  @override
+  void commitBytes(String dir, String path, List<int> bytes) {
+    File(p.join(dir, path)).writeAsBytesSync(bytes);
     final g2.Repository repo = g2.Repository.open(dir);
     try {
       final g2.Index index = repo.index;
@@ -237,17 +249,48 @@ class Git2dartRemote implements RemoteBackend {
   String? resolve(String dir, String ref) {
     final g2.Repository repo = g2.Repository.open(dir);
     try {
-      return g2.Reference.lookup(repo: repo, name: ref).target.sha;
+      return (g2.RevParse.single(repo: repo, spec: ref) as g2.Commit).oid.sha;
     } on Object {
       return null;
     } finally {
       repo.free();
     }
   }
+
+  @override
+  void createBranch(String dir, String name, {String from = 'HEAD'}) {
+    final g2.Repository repo = g2.Repository.open(dir);
+    try {
+      final g2.Commit target =
+          g2.RevParse.single(repo: repo, spec: from) as g2.Commit;
+      g2.Branch.create(repo: repo, name: name, target: target).free();
+      repo.setHead('refs/heads/$name');
+    } finally {
+      repo.free();
+    }
+  }
+
+  /// Deletes [name] on `origin`, for cleaning up disposable test branches.
+  Future<RemoteOutcome> deleteRemoteBranch(String dir, String name) => _run(() {
+    final g2.Repository repo = g2.Repository.open(dir);
+    try {
+      final g2.Remote remote = g2.Remote.lookup(repo: repo, name: 'origin');
+      remote.push(
+        refspecs: <String>[':refs/heads/$name'],
+        callbacks: _callbacks(remote.url),
+      );
+      return const Succeeded();
+    } finally {
+      repo.free();
+    }
+  });
 }
 
 class GitDartRemote implements RemoteBackend {
-  GitDartRemote(this.credentials, this.redactor);
+  GitDartRemote(this.credentials, this.redactor, {this.proxy});
+
+  /// An HTTP proxy URL (for the interruption tests), or null.
+  final String? proxy;
 
   final CredentialProvider credentials;
   final Redactor redactor;
@@ -267,6 +310,10 @@ class GitDartRemote implements RemoteBackend {
         ..hooks = gd.HookRunner.none;
 
   Future<RemoteOutcome> _run(Future<RemoteOutcome> Function() body) async {
+    // git_dart takes its HTTP client from a global factory, so each
+    // operation installs its own: dart:io's client with verification
+    // untouched, and this instance's proxy, if any.
+    gd.useGitHttpClient(() => _ProxyAwareClient(proxy));
     try {
       return await body();
     } on Object catch (error) {
@@ -322,8 +369,12 @@ class GitDartRemote implements RemoteBackend {
   });
 
   @override
-  void commitFile(String dir, String path, String text) {
-    File(p.join(dir, path)).writeAsStringSync(text);
+  void commitFile(String dir, String path, String text) =>
+      commitBytes(dir, path, utf8.encode(text));
+
+  @override
+  void commitBytes(String dir, String path, List<int> bytes) {
+    File(p.join(dir, path)).writeAsBytesSync(bytes);
     final gd.Repository repo = _open(dir);
     try {
       repo.stage(path);
@@ -351,4 +402,57 @@ class GitDartRemote implements RemoteBackend {
       repo.close();
     }
   }
+
+  @override
+  void createBranch(String dir, String name, {String from = 'HEAD'}) {
+    final gd.Repository repo = _open(dir);
+    try {
+      repo.createBranch(name, at: repo.resolve(from));
+      repo.checkout(name, runHooks: false);
+    } finally {
+      repo.close();
+    }
+  }
+}
+
+/// dart:io's HTTP client as git_dart uses it, with an optional proxy.
+/// Certificate verification is left as dart:io does it: on.
+class _ProxyAwareClient implements gd.GitHttpClient {
+  _ProxyAwareClient(String? proxy) : _client = HttpClient() {
+    if (proxy != null) {
+      final Uri u = Uri.parse(proxy);
+      _client.findProxy = (Uri _) => 'PROXY ${u.host}:${u.port}';
+    }
+  }
+
+  final HttpClient _client;
+
+  @override
+  Future<gd.GitHttpResponse> send({
+    required String method,
+    required Uri url,
+    Map<String, String> headers = const <String, String>{},
+    List<int>? body,
+  }) async {
+    final HttpClientRequest request = await _client.openUrl(method, url);
+    headers.forEach(request.headers.set);
+    if (body != null) {
+      request.add(body);
+    }
+    return _Response(await request.close());
+  }
+
+  @override
+  void close() => _client.close(force: true);
+}
+
+class _Response implements gd.GitHttpResponse {
+  _Response(this._r);
+  final HttpClientResponse _r;
+  @override
+  int get statusCode => _r.statusCode;
+  @override
+  String? header(String name) => _r.headers.value(name);
+  @override
+  Stream<List<int>> get body => _r;
 }
