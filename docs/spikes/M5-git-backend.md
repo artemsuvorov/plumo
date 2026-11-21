@@ -232,3 +232,54 @@ Still not validated: a physical arm64 device and release builds (slice 8, mandat
 - confirmation before deleting more than half of the tracked notes;
 - branch per vault kept as an option, with the default decided in M7;
 - existing repositories refused in the first release.
+
+## Slice 4: remote operations (in progress)
+
+Started 2026-11-22. Code:
+- `spikes/git_backend/lib/remote_backends.dart`: an adapter per candidate;
+- `lib/secrets.dart`: loading and redaction;
+- `lib/cutting_proxy.dart`: the interrupting proxy;
+- `lib/remote_scenarios.dart`: the private-repository checks;
+- tests: `test/remote_public_test.dart`, `test/remote_private_test.dart`, `test/secrets_test.dart`, and `integration_test/remote_test.dart`.
+
+**Status:** the checks that need no account pass on Windows and on the Android emulator. The private-repository checks are written and skip until the owner's test repository and token are configured. **The physical arm64 run, mandatory for acceptance, has not happened:** no device has been attached yet.
+
+### Credential handling, both candidates
+
+- Credentials are asked from a callback at operation time and never put into a URL (an adapter refuses a URL with user information). git2dart passes them to libgit2's credential callback; git_dart sends them as an `Authorization` header.
+- **git_dart sends credentials with every request, before the server asks;** git2dart only when the server challenges. With git_dart, a token given for an anonymous clone of a public repository was refused at clone time.
+- Every message is passed through a `Redactor`, which removes known secrets, GitHub token shapes, and credentials in URLs. Secrets load from the environment or the git-ignored `.secrets.local` and are never printed (only which keys are set).
+- With a made-up token, a push to a public repository was refused by both (git2dart `Incorrect credentials`; git_dart `the credentials … were refused`). The token appeared in no outcome and in no file of the repository.
+
+### TLS, verification on
+
+| Check | git2dart (Windows) | git_dart (Windows) | git2dart (Android emulator) | git_dart (Android emulator) |
+|---|---|---|---|---|
+| Anonymous clone of a public GitHub repository | ok | ok | ok | ok |
+| expired.badssl.com | refused | refused | refused | refused |
+| self-signed.badssl.com | refused | refused | refused | refused |
+| wrong.host.badssl.com | refused | refused | refused (`hostname does not match certificate`) | refused |
+| untrusted-root.badssl.com | refused | refused | refused | refused |
+| Missing host | network failure | network failure | — | — |
+
+- git2dart on Windows reports every certificate failure as `GIT_ERROR_HTTP: unknown certificate check failure`, which points to the Windows HTTP stack doing the verification. On Android it reports `GIT_ERROR_SSL` with the reason.
+- **git2dart on Android verifies against a CA bundle bundled with `git2dart_binaries`** (Mozilla data as of 2025-11-04, 148 roots), installed by `PlatformSpecific.initialize()`, not against Android's system trust store. User-installed and enterprise roots are therefore not trusted, and the bundle only changes when the package is updated. git_dart uses `dart:io`, which uses the platform's trusted roots.
+- The emulator is API 37, x86_64, debug build; physical arm64 is still to come.
+
+### Interruption
+
+- A local CONNECT proxy forwards TLS unchanged (it never sees plaintext) and can cut the tunnel after a number of bytes.
+- **It must run in its own isolate:** git2dart's network calls are synchronous FFI calls that block the calling isolate. The first version, in the same isolate, deadlocked, and the test timeout could not fire either. This confirms that git2dart has to run on an isolate of its own in Plumo.
+- Against public GitHub: both fetch through the proxy; when it cuts the tunnel, both fail in a controlled way (git2dart a network error, git_dart a TLS handshake error, since the cut came during the handshake), and both fetch normally afterwards.
+- The private checks cut a fetch and a push about 200 KB into a roughly 1 MB transfer, then check that refs are unchanged and the next attempt completes. On Windows, command-line Git's `fsck` checks both clones.
+
+### Other findings so far
+
+- libgit2 can return success from a push while the server refused a ref. The refusal only arrives through the push-update-reference callback, which the adapter checks.
+- git_dart takes its HTTP client from a global factory, so a second instance with other settings changes the first one's; the adapter installs its client at every operation.
+- git_dart's push runs the `pre-push` hook unless `noVerify` is set; the adapter sets it, as well as `HookRunner.none`.
+
+### Waiting on the owner
+
+- **A private GitHub test repository and a fine-grained token** limited to it (Contents: read and write), in `.secrets.local` or the environment (see `spikes/git_backend/README.md`). Optionally, a revoked token and an expired one.
+- **A physical arm64 Android device,** with USB debugging on.
