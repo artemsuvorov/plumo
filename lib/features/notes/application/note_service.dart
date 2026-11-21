@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../links/application/link_update_journals.dart';
 import '../../links/application/link_offer_store.dart';
 import '../../links/application/link_update_offers.dart';
+import '../../links/application/link_suggestions.dart';
 import '../../links/application/link_update_plan.dart';
 import '../../links/application/link_updater.dart';
 import '../../links/application/relocated_links.dart';
@@ -85,7 +86,8 @@ class NoteService {
     String vault = '',
     LinkOfferStore? linkOffers,
     VaultScanner? linkScanner,
-  }) : catalog = catalog ?? WalkingNoteCatalog(_storage) {
+  }) : catalog = catalog ?? WalkingNoteCatalog(_storage),
+       _scanner = linkScanner ?? InProcessVaultScanner(_storage) {
     if (linkJournals != null) {
       final LinkUpdater updater = linkUpdates = LinkUpdater(
         storage: _storage,
@@ -96,7 +98,7 @@ class NoteService {
       _offers = LinkUpdateOffers(
         // The whole vault is read for link updates; the app passes one
         // that does so on a background isolate.
-        scanner: linkScanner ?? InProcessVaultScanner(_storage),
+        scanner: _scanner,
         updater: updater,
         vault: vault,
         store: linkOffers,
@@ -109,6 +111,16 @@ class NoteService {
   /// The vault's link updates (ADR-013); null where the app keeps no
   /// journals, as in some tests.
   LinkUpdater? linkUpdates;
+
+  /// Reads the whole vault from its folders, never the index: for link
+  /// updates and for checking a suggested link before it is written.
+  final VaultScanner _scanner;
+
+  /// The target to write in a link in [from] to [chosen], checked against
+  /// the vault's current files just before it is inserted (M4 slice 9).
+  /// Null when [chosen] is gone or cannot be named alone.
+  Future<String?> linkTargetFor(VaultPath chosen, {required VaultPath from}) =>
+      revalidatedLinkTarget(_scanner, chosen, from: from);
 
   /// The renames and moves whose links wait for the user (ADR-011,
   /// section 8), kept across restarts; null without link updates.
