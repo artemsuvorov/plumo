@@ -502,6 +502,7 @@ Slices, in order. Each ends with its findings recorded in `docs/spikes/M5-git-ba
 2. **Local operations and status.** Init, open, add, commit, history, and the status matrix above on the prototypes. `git2dart`'s status bug is fixed (upstream, a fork, or a documented workaround) with regression tests, or `git2dart` is rejected.
 3. **Repository layouts.** Feasibility of A, B, and C with the prototypes; the comparison recorded against the criteria above.
 4. **Remote transport and TLS.** Clone, fetch, and push over HTTPS to the private test repository with a credential callback, on Windows and the ARM64-translated release build. TLS verification on, with negative tests (an expired, self-signed, and wrong-host certificate are rejected). Offline, timeout, and refused-authentication results.
+   - **Attachment and sync architecture evaluation** (owner, 2026-11-22). Before Git is selected long-term, compare Git for the whole vault, Git + Git LFS, Git for Markdown with a separate content-addressed attachment layer, file-based sync (WebDAV or Syncthing-style), and a dedicated sync backend, on repository growth, first and incremental transfers, binary conflicts, deduplication, offline and lazy download, deletion and garbage collection, hosting quotas and portability, Windows and Android complexity, and fit with Plumo's storage and write pipeline. Establish what `git2dart` actually supports for LFS. Representative workloads: large images, repeated replacement, several devices with the same attachments. Attachments stay ordinary vault files; the storage abstraction stays provider-independent; no LFS or other backend dependency is added to Plumo. Slice 4 continues as a Git remote-operations prototype; no backend is selected until this evaluation is accepted.
 5. **Divergence and conflict inputs.** From the backend, produce base, local, and remote contents and rename and delete information for: non-fast-forward, disjoint edits, overlapping edits, delete vs. edit both ways, rename vs. edit, rename vs. rename, add vs. add, several conflicting notes beside clean changes. Draft the backend side of the `MergeEngine` input contract (`docs/16-conflict-resolution.md`); no product merge rules yet. Prototype a conflict copy far enough to check that it syncs, is recognized from sync state, and stays out of link resolution and backlinks.
 6. **Working-tree ownership.** Apply merged and downloaded contents through Plumo's serialized storage and atomic writes in one exclusive step; build the commit from those bytes; no checkout of note files. Check the interplay with open `NoteDocument`s (save before snapshot, reload or merge after).
 7. **Interruption, recovery, and Plumo state.** A prototype durable sync record in app support; the kill-point matrix; idempotent re-runs; link-update journals and relocation offers as in the criteria above.
@@ -509,7 +510,7 @@ Slices, in order. Each ends with its findings recorded in `docs/spikes/M5-git-ba
 9. **Decisions.** ADR-014, the backend (or none, reopening ADR-003). ADR-015, the repository layout. The conflict-handling requirements above moved into `docs/16-conflict-resolution.md` with the owner's changes. The conflict-copy design and how the recovery guarantee is met, proposed for the owner's review in an ADR that covers at least the portable identity, the deterministic conflict ID, crash-safe and idempotent creation and resolution of the copy and its metadata, and the availability semantics for offline devices (owner, 2026-11-21). The sync-record design for M6. M6's scope adjusted and the overall estimate revised, as planned after M5.
 
 Deliverables:
-- `docs/spikes/M5-git-backend.md` with every slice's results, versions, timings, and what was not validated.
+- `docs/spikes/M5-git-backend.md` with every slice's results, versions, timings, and what was not validated, including the attachment architecture evaluation and its recommendation.
 - The spike project in `spikes/git_backend/`, with its tests; no change to Plumo's dependencies.
 - ADR-014 (backend) and ADR-015 (repository layout), proposed for the owner's review.
 - The conflict-handling requirements in `docs/16-conflict-resolution.md`.
@@ -576,6 +577,7 @@ Status: **scope revised at the end of M5 (2026-11-22); not started.**
 - `docs/18-sync-record-and-recovery.md`: the sync record.
 
 **Deliverables:**
+- **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.
 - **Sync subsystem behind ports** (ADR-014, section 1):
   - `HistoryReader`, the sync repository port, and transport;
@@ -840,7 +842,7 @@ Estimate: 1–2 weeks.
 ## Optional later milestones
 
 - M9: automatic/background sync after manual sync is stable.
-- M10: image/attachment support and asset sync policy.
+- M10: image/attachment support and attachment sync: a content-addressed layer beside Git, meeting the owner's requirements in the M5 attachment evaluation (`docs/spikes/M5-git-backend.md`): a model independent of LFS, real bytes in the vault, objects uploaded before commits, GC safety, streaming and atomic materialization, and GitHub LFS weighed against a deletable store.
 - M11: graph visualization.
 - M12: Linux/macOS support.
 - M13: alternative sync provider or custom backend; reuse the app-level merge engine when the backend can provide a common base.
