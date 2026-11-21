@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- M5 slice 4: remote operations in release builds. Flutter grants this
+         to debug and profile builds only. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="git_backend"
         android:name="${applicationName}"

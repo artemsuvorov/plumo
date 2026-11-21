@@ -29,6 +29,20 @@ android {
         versionName = flutter.versionName
     }
 
+    // M5 spike: PLUMO_ABI=arm64-v8a in the environment packages one ABI only.
+    // git2dart_binaries ships prebuilt libraries for several ABIs, so without
+    // this an arm64 build still carries x86_64 libgit2, and an x86_64
+    // emulator would install that instead of translating ARM64.
+    System.getenv("PLUMO_ABI")?.let { keep ->
+        packaging {
+            jniLibs {
+                listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                    .filter { it != keep }
+                    .forEach { excludes += "lib/$it/**" }
+            }
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

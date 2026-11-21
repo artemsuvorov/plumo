@@ -48,11 +48,26 @@ final class Failed extends RemoteOutcome {
 /// Sorts a library's error text into a kind. Heuristic, per the messages
 /// the two libraries were seen to produce; recorded in the spike report.
 FailureKind classify(String text) {
-  final String t = text.toLowerCase();
+  // Host names are taken out first: "badssl.com" must not read as TLS.
+  final String t = text
+      .toLowerCase()
+      .replaceAll(RegExp(r'https?://[^\s,;]+'), ' ')
+      .replaceAll(RegExp(r"'[a-z0-9.-]+\.[a-z]{2,}'"), ' ')
+      .replaceAll(
+        RegExp(r'\b[a-z0-9-]+(\.[a-z0-9-]+)+\.(com|org|net|io|invalid)\b'),
+        ' ',
+      );
+  if (t.contains('failed to resolve') ||
+      t.contains('host lookup') ||
+      t.contains('could not be resolved') ||
+      t.contains('no address associated') ||
+      t.contains('no such host')) {
+    return FailureKind.network;
+  }
   if (t.contains('certificate') ||
-      t.contains('ssl') ||
-      t.contains('tls') ||
-      t.contains('handshake')) {
+      t.contains('git_error_ssl') ||
+      t.contains('handshake') ||
+      RegExp(r'\b(ssl|tls)\b').hasMatch(t)) {
     return FailureKind.tls;
   }
   if (t.contains('non-fast-forward') ||
@@ -71,8 +86,7 @@ FailureKind classify(String text) {
   if (t.contains('404') || t.contains('not found')) {
     return FailureKind.notFound;
   }
-  if (t.contains('resolve') ||
-      t.contains('timed out') ||
+  if (t.contains('timed out') ||
       t.contains('timeout') ||
       t.contains('connection') ||
       t.contains('connect') ||

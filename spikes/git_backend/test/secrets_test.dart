@@ -49,5 +49,35 @@ void main() {
       classify('failed to resolve address for x.invalid'),
       FailureKind.network,
     );
+    // A host name with "ssl" in it is not a TLS failure (seen on Android
+    // when the release build had no INTERNET permission).
+    expect(
+      classify(
+        'error: git_error_t.GIT_ERROR_NET: failed to resolve address for '
+        'expired.badssl.com: No address associated with hostname',
+      ),
+      FailureKind.network,
+    );
+    expect(
+      classify(
+        "SocketException: Failed host lookup: 'self-signed.badssl.com' "
+        '(OS Error: No address associated with hostname, errno = 7)',
+      ),
+      FailureKind.network,
+    );
+    expect(
+      classify(
+        'error: git_error_t.GIT_ERROR_SSL: the SSL certificate is invalid',
+      ),
+      FailureKind.tls,
+    );
+    expect(
+      classify('GIT_ERROR_HTTP: unknown certificate check failure'),
+      FailureKind.tls,
+    );
+    expect(
+      classify('HandshakeException: Handshake error in client'),
+      FailureKind.tls,
+    );
   });
 }
