@@ -133,9 +133,11 @@ NewTargetOf relocatedTargets(
 
 /// How a link in [from] names [note] after a move (ADR-011, section 8,
 /// step 3): the bare title if it leads to [note] alone, otherwise the
-/// shortest path suffix that does, otherwise the full vault path. Null
-/// when not even that leads to [note] alone, as with two entries whose
-/// names differ only in case; the link is then left as it is.
+/// shortest path suffix that does, otherwise the full vault path, with a
+/// leading `/` when only that makes it a path from the root (a note at the
+/// root whose title is shared, ADR-011, section 2). Null when not even
+/// that leads to [note] alone, as with two entries whose names differ only
+/// in case; the link is then left as it is.
 String? newLinkTarget(
   VaultPath note, {
   required VaultPath from,
@@ -153,6 +155,11 @@ String? newLinkTarget(
     if (resolved is ResolvedLink && resolved.note == note) {
       return target;
     }
+  }
+  final String rooted = '/${<String>[...folders, last].join('/')}';
+  final LinkResolution resolved = resolver.resolve(rooted, from: from);
+  if (resolved is ResolvedLink && resolved.note == note) {
+    return rooted;
   }
   return null;
 }

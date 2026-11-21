@@ -137,6 +137,25 @@ void main() {
     );
   });
 
+  test('a root note whose title is shared is named from the root', () {
+    final NoteLinkResolver resolver = NoteLinkResolver(<VaultPath>[
+      _p('Plan.md'),
+      _p('Archive/Plan.md'),
+    ]);
+    expect(
+      newLinkTarget(_p('Plan.md'), from: _p('n.md'), resolver: resolver),
+      '/Plan',
+    );
+    expect(
+      newLinkTarget(
+        _p('Archive/Plan.md'),
+        from: _p('n.md'),
+        resolver: resolver,
+      ),
+      'Archive/Plan',
+    );
+  });
+
   test('no target leads to a note whose name collides in case', () {
     final NoteLinkResolver resolver = NoteLinkResolver(<VaultPath>[
       _p('A/Plan.md'),
