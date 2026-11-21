@@ -1,6 +1,6 @@
 # ADR-015: Sync repository layout
 
-- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day after the owner accepted layout 2a as the preferred direction and listed six points to close (external tools, relinking a moved vault, the Git directory's lifecycle, the access boundary of branch per vault, portable metadata, an Android prototype), then revised again with the copy-versus-move identity case (section 3a) and the owner's decisions on the open questions (below). Physical arm64 and release-build validation remain mandatory in M5 slice 8.
+- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day after the owner accepted layout 2a as the preferred direction and listed six points to close (external tools, relinking a moved vault, the Git directory's lifecycle, the access boundary of branch per vault, portable metadata, an Android prototype), then revised again with the copy-versus-move identity case (section 3a) and the owner's decisions on the open questions (below). Release builds are validated in M5 on Windows and under the Android emulator's ARM64 translation; a physical arm64 device is a pre-release check (M8, owner 2026-11-22).
 - Date: 2026-11-22
 - Resolves: D-02 in `docs/12-open-decisions.md`.
 - Amends: ADR-007, with a narrow exception for `.plumo/` (section 6).
@@ -145,7 +145,7 @@ The Git object database is the vault's local history and the only copy of commit
 
 - Windows host (command-line Git 2.47.1, git2dart 0.5.6, git_dart 0.4.0): `spikes/git_backend/test/layouts_test.dart` and `test/layout2a_test.dart`.
 - Android emulator (API 37, x86_64, debug build), both libraries: `integration_test/layout2a_test.dart`. Git directory in app support, vault in app documents; create, commit (CRLF and Cyrillic names kept), status, reopen, nothing written into the vault, a moved vault caught, another vault refused, relink with status intact.
-- Not validated: a physical arm64 device and release builds (planned, slice 8); the pointer file with GUI tools other than command-line Git; vaults inside OneDrive or Dropbox; Windows junctions and links; GitHub specifics of branch per vault (M7); recovery and relink with real network remotes (slices 4 and 7).
+- Not validated: a physical arm64 device (pre-release, M8); release builds (slice 8, under ARM64 translation on Android); the pointer file with GUI tools other than command-line Git; vaults inside OneDrive or Dropbox; Windows junctions and links; GitHub specifics of branch per vault (M7); recovery and relink with real network remotes (slices 4 and 7).
 
 ## Decisions on the open questions (owner, 2026-11-22)
 

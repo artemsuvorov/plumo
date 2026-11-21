@@ -433,7 +433,7 @@ Constraints (owner, 2026-11-21):
 3. **No repository layout is chosen in M5.** Three layouts are compared (below) and decided in an ADR after the spike.
 4. **Git never bypasses Plumo's storage for note contents.** Merged or downloaded note contents reach the vault only through Plumo's serialized storage with atomic writes, in an exclusive step, so the index, open documents, and journals see every change. Git owns objects, refs, and transport; it does not check note files out into the vault behind Plumo's back.
 5. **Conflict resolution is a user-facing requirement.** M5 checks that the backend can supply what the intended handling below needs; the UI itself is M6.
-6. **Mandatory validation:** release builds on Windows x64 and a **physical arm64 Android device**, and TLS certificate verification left on and proven to reject bad certificates on both.
+6. **Mandatory validation:** release builds on Windows x64 and an **arm64-only release build on the Android emulator's ARM64 translation** (an x86_64 Google APIs or Google Play image with `libndk_translation`; the APK carries no x86_64 code, and the probe proves the Dart VM runs as `android_arm64`), and TLS certificate verification left on and proven to reject bad certificates on both. **Revised by the owner (2026-11-22):** ARM64 translation replaces the physical arm64 device for M5. A physical arm64 device remains a **pre-release requirement** (M8), not a prerequisite for completing the spike. A true arm64-v8a system image was not used: on this x86_64 PC it runs only under full software emulation, and the owner declined the download.
 7. **Export and backup stay out of M5.** They remain a separate consideration (ADR-007 requires export/import or sync before release).
 
 ### Backend candidates
@@ -514,11 +514,11 @@ Slices, in order. Each ends with its findings recorded in `docs/spikes/M5-git-ba
 1. **Backend screening.** The candidates above against the criteria, on paper and with a minimal build check; at most two chosen for prototypes, the rest rejected with reasons.
 2. **Local operations and status.** Init, open, add, commit, history, and the status matrix above on the prototypes. `git2dart`'s status bug is fixed (upstream, a fork, or a documented workaround) with regression tests, or `git2dart` is rejected.
 3. **Repository layouts.** Feasibility of A, B, and C with the prototypes; the comparison recorded against the criteria above.
-4. **Remote transport and TLS.** Clone, fetch, and push over HTTPS to the private test repository with a credential callback, on Windows and the arm64 device. TLS verification on, with negative tests (an expired, self-signed, and wrong-host certificate are rejected). Offline, timeout, and refused-authentication results.
+4. **Remote transport and TLS.** Clone, fetch, and push over HTTPS to the private test repository with a credential callback, on Windows and the ARM64-translated release build. TLS verification on, with negative tests (an expired, self-signed, and wrong-host certificate are rejected). Offline, timeout, and refused-authentication results.
 5. **Divergence and conflict inputs.** From the backend, produce base, local, and remote contents and rename and delete information for: non-fast-forward, disjoint edits, overlapping edits, delete vs. edit both ways, rename vs. edit, rename vs. rename, add vs. add, several conflicting notes beside clean changes. Draft the backend side of the `MergeEngine` input contract (`docs/16-conflict-resolution.md`); no product merge rules yet. Prototype a conflict copy far enough to check that it syncs, is recognized from sync state, and stays out of link resolution and backlinks.
 6. **Working-tree ownership.** Apply merged and downloaded contents through Plumo's serialized storage and atomic writes in one exclusive step; build the commit from those bytes; no checkout of note files. Check the interplay with open `NoteDocument`s (save before snapshot, reload or merge after).
 7. **Interruption, recovery, and Plumo state.** A prototype durable sync record in app support; the kill-point matrix; idempotent re-runs; link-update journals and relocation offers as in the criteria above.
-8. **Threading, performance, release builds.** Git calls off the UI isolate (likely one long-lived isolate that owns the repository, since FFI calls block and native handles cannot cross isolates); first commit, status, clone, and fetch timed on the 2,000- and 5,000-note vaults on both platforms; Windows x64 and Android arm64 release builds on real hardware; per-ABI APK or App Bundle size; license notices.
+8. **Threading, performance, release builds.** Git calls off the UI isolate (likely one long-lived isolate that owns the repository, since FFI calls block and native handles cannot cross isolates); first commit, status, clone, and fetch timed on the 2,000- and 5,000-note vaults on both platforms; Windows x64 release builds, and Android arm64 release builds under the emulator's ARM64 translation; per-ABI APK or App Bundle size; license notices.
 9. **Decisions.** ADR-014, the backend (or none, reopening ADR-003). ADR-015, the repository layout. The conflict-handling requirements above moved into `docs/16-conflict-resolution.md` with the owner's changes. The conflict-copy design and how the recovery guarantee is met, proposed for the owner's review in an ADR that covers at least the portable identity, the deterministic conflict ID, crash-safe and idempotent creation and resolution of the copy and its metadata, and the availability semantics for offline devices (owner, 2026-11-21). The sync-record design for M6. M6's scope adjusted and the overall estimate revised, as planned after M5.
 
 Deliverables:
@@ -528,7 +528,7 @@ Deliverables:
 - The conflict-handling requirements in `docs/16-conflict-resolution.md`.
 
 Acceptance:
-- On Windows x64 and a physical arm64 Android device, in release builds: a real note is committed, pushed, changed remotely, fetched, and integrated, with TLS verification on and bad certificates rejected.
+- On Windows x64 and the ARM64-translated Android release build: a real note is committed, pushed, changed remotely, fetched, and integrated, with TLS verification on and bad certificates rejected.
 - Status is correct for the whole matrix above on both platforms; regression tests pass.
 - Merged and downloaded note contents are applied only through Plumo's serialized, atomic storage, and the commit matches the bytes written.
 - For each conflict case in slice 5 the backend supplies what the intended handling needs, or the gap is written down.
@@ -538,7 +538,7 @@ Acceptance:
 - Limitations and remaining work are documented.
 
 Risks and caveats:
-- **arm64 is untested so far.** Every slice of M3 and M4 lists a physical arm64 device as not validated, and M1 ran on an x86_64 emulator. Native libraries are what breaks there.
+- **arm64 on real hardware stays untested in M5.** Every slice of M3 and M4 lists a physical arm64 device as not validated, and M1 ran on an x86_64 emulator. Translation runs the real ARM64 libraries, but not on an ARM CPU: timing, memory ordering, and the vendor's own TLS and file-system behavior can still differ. A physical device is the pre-release check (M8).
 - **TLS on Android.** A bundled OpenSSL may not find Android's system certificates. The fix must keep verification on; disabling it is never an acceptable workaround, even in the spike.
 - **Blocking FFI and isolates.** Long native calls freeze the UI if made on its isolate; native handles cannot be sent between isolates.
 - **Working-tree ownership may fight the library.** Some libraries assume a checkout; building commits from Plumo-written bytes may need lower-level calls. If no candidate allows it, that is a finding, not a reason to relax the constraint.
@@ -614,6 +614,7 @@ Estimate: 1–3 weeks; provider policy/callback details may change this.
 
 Deliverables:
 - Crash/process-death recovery tests.
+- **Physical arm64 Android device validation before release** (owner, 2026-11-22): release builds of Plumo, sync, and storage on real ARM hardware, which M5 replaced with the emulator's ARM64 translation.
 - Large vault performance review.
 - Keyboard/touch/accessibility polish.
 - Robust errors for permission loss, revoked auth, offline state, conflict, disk full.

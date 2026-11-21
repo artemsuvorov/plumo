@@ -16,7 +16,7 @@ Done (2026-11-22):
 
 Waiting on the owner:
 - A private GitHub test repository and a fine-grained token limited to it (contents read and write). Needed from slice 4; slices 1 to 3 use local bare repositories only.
-- A physical arm64 Android device for slices 4 and 8 (mandatory, constraint 6).
+- ~~A physical arm64 Android device for slices 4 and 8.~~ Replaced by the owner (2026-11-22) with ARM64 translation on the emulator for M5; a physical device is a pre-release check (M8).
 
 ## Slice 1: backend screening
 
@@ -242,7 +242,7 @@ Started 2026-11-22. Code:
 - `lib/remote_scenarios.dart`: the private-repository checks;
 - tests: `test/remote_public_test.dart`, `test/remote_private_test.dart`, `test/secrets_test.dart`, and `integration_test/remote_test.dart`.
 
-**Status:** the checks that need no account pass on Windows and on the Android emulator. The private-repository checks are written and skip until the owner's test repository and token are configured. **The physical arm64 run, mandatory for acceptance, has not happened:** no device has been attached yet.
+**Status:** the checks that need no account pass on Windows, on the Android emulator (debug, x86_64), and in an **ARM64-only release build under the emulator's ARM64 translation** (below). The private-repository checks are written and skip until the owner's test repository and token are configured. The owner replaced the physical arm64 device with ARM64 translation for M5 (2026-11-22).
 
 ### Credential handling, both candidates
 
@@ -264,7 +264,7 @@ Started 2026-11-22. Code:
 
 - git2dart on Windows reports every certificate failure as `GIT_ERROR_HTTP: unknown certificate check failure`, which points to the Windows HTTP stack doing the verification. On Android it reports `GIT_ERROR_SSL` with the reason.
 - **git2dart on Android verifies against a CA bundle bundled with `git2dart_binaries`** (Mozilla data as of 2025-11-04, 148 roots), installed by `PlatformSpecific.initialize()`, not against Android's system trust store. User-installed and enterprise roots are therefore not trusted, and the bundle only changes when the package is updated. git_dart uses `dart:io`, which uses the platform's trusted roots.
-- The emulator is API 37, x86_64, debug build; physical arm64 is still to come.
+- The emulator runs are API 37: x86_64 debug builds, and the ARM64 release build below.
 
 ### Interruption
 
@@ -282,4 +282,46 @@ Started 2026-11-22. Code:
 ### Waiting on the owner
 
 - **A private GitHub test repository and a fine-grained token** limited to it (Contents: read and write), in `.secrets.local` or the environment (see `spikes/git_backend/README.md`). Optionally, a revoked token and an expired one.
-- **A physical arm64 Android device,** with USB debugging on.
+- No longer: a physical arm64 device (now a pre-release check, M8).
+
+### ARM64 release build under translation
+
+The owner accepted the Android emulator's ARM64 translation in place of a physical device for M5 (2026-11-22), provided it proves that ARM64 libraries actually load and execute, not the app's x86_64 build.
+
+**Why translation and not an arm64-v8a image:**
+- The SDK offers arm64-v8a system images (Android 34: `arm64-v8a-34_r04.zip`, about 705 MB) and an `qemu-system-aarch64` binary.
+- On this PC (AMD Ryzen 5 1600X, x86_64) such an image runs only under full software emulation, without hardware acceleration.
+- The owner declined the download.
+- The installed x86_64 Google Play image (API 37) lists `x86_64,arm64-v8a` as its ABIs, with `ro.dalvik.vm.native.bridge=libndk_translation.so`.
+
+**The build:**
+- `PLUMO_ABI=arm64-v8a flutter build apk --release --target-platform android-arm64 -t lib/main_probe.dart`.
+- The probe is `spikes/git_backend/lib/main_probe.dart`. It logs `PLUMO_M5_PROBE` lines to logcat and ends with `RESULT: PASS` or `RESULT: FAIL <n>`.
+- `git2dart_binaries` ships prebuilt libraries for four ABIs, and `--target-platform` alone left x86_64 and 32-bit ARM copies of libgit2, libssl, libcrypto, libssh2, and libdartjni in the APK. Android would then have installed the x86_64 ones. The spike's Gradle file therefore excludes every other ABI when `PLUMO_ABI` is set; `abiFilters` did not remove the plugin's prebuilt libraries.
+- Result: 8 libraries, all under `lib/arm64-v8a/`. `libgit2`, `libflutter`, `libapp`, and `libssl` have ELF machine `0xB7` (AArch64).
+
+**Proof that ARM64 code executes:**
+- Package manager: `primaryCpuAbi=arm64-v8a`, `secondaryCpuAbi=null`, a non-debuggable release install. With no x86_64 code in the APK, there is nothing else to run.
+- In the app's own process: `Abi.current()` is `android_arm64` and `Platform.version` says `on "android_arm64"`. The Dart VM reports the ABI it was compiled for, which here is the ARM64 `libflutter` and `libapp`.
+- `/system/lib64/libndk_translation.so` is mapped into the process.
+- The translated ARM64 libraries do not appear in `/proc/self/maps` by name (they are loaded by the translator), so maps are not the evidence. The first probe's check for them was wrong and was removed.
+- libgit2 1.9.7 answers FFI calls and runs everything below.
+
+**Results** (API 37 image, ARM64 translation, release build): `RESULT: PASS`.
+- **Local operations:** all 26 applicable matrix scenarios of slice 2 pass for both candidates in app-private storage. That is 13 per candidate; git_dart's deletion-of-the-last-file defect matches its pinned form.
+- **TLS:** both clone the public GitHub repository over HTTPS with verification on. Both refuse expired, self-signed, wrong-host, and untrusted-root certificates:
+  - git2dart reports `GIT_ERROR_SSL` (`the SSL certificate is invalid`, `hostname does not match certificate`);
+  - git_dart reports `HandshakeException`.
+- **Private repository:** not run yet; it waits for the owner's test repository and token.
+
+**Found on the way:**
+- **Release builds need the INTERNET permission in the main manifest.** Flutter's template grants it only to debug and profile builds, so every host lookup failed in the first release run. Plumo's own `android/app/src/main/AndroidManifest.xml` has no INTERNET permission either; sync (M6) must add it.
+- **The failure classifier read "badssl.com" as a TLS error** because the host name contains "ssl", so the first run's four "refused" results were false. It now removes host names before matching and checks resolution failures first. Tests pin the exact messages.
+
+**Secrets for a release build:** `run-as` refuses a non-debuggable app, so the probe reads `m5.secrets` from the app-specific external files folder (`/sdcard/Android/data/io.github.artemsuvorov.git_backend/files/`). adb can write there (checked with an empty file), and the probe deletes the file as soon as it has read it. Only a disposable test emulator ever holds it.
+
+**Not validated by translation:**
+- an ARM CPU itself: timing, memory ordering, performance;
+- a vendor's TLS and file-system behavior;
+- the 16 KB page-size images;
+- these remain the physical device's pre-release check.
