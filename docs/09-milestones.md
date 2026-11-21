@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 7 are built on the `m4-links-search` branch and accepted; ADR-013 was accepted on 2026-11-21. Slices 8 and 9 were accepted by the owner on 2026-11-21, so every slice of M4 is accepted. The branch is not merged into `master` yet.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 7 are built on the `m4-links-search` branch and accepted; ADR-013 was accepted on 2026-11-21. Slices 8 and 9 were accepted by the owner on 2026-11-21, so every slice of M4 is accepted. The branch was fast-forwarded into `master` and pushed on 2026-11-21.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
