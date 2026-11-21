@@ -1,8 +1,8 @@
 # ADR-016: Configurable application data root on Windows, and portable mode
 
-- Status: Proposed (2026-11-22), for the owner's review. Nothing is implemented; Plumo still uses `getApplicationSupportDirectory()`.
+- Status: Proposed (2026-11-22), for the owner's review. Nothing is implemented; Plumo still uses `getApplicationSupportDirectory()`. Revised 2026-11-22 at the owner's request: the retired root is a temporary rollback copy that Plumo deletes itself after a verified migration (section 7), and the data-root manager is independent of the sync type (sections 1 and 7).
 - Date: 2026-11-22
-- Amends (if accepted): ADR-007 (storage roots on Windows), ADR-015 (where Git directories live)
+- Amends (if accepted): ADR-007 (storage roots on Windows), ADR-015 (the sync subsystem's data lives in its area of the data root)
 - Related: ADR-012 (indexes), ADR-013 (link-update journals), `lib/main.dart` (the composition root)
 
 ## Context
@@ -28,28 +28,27 @@ Roaming AppData is meant for small settings that follow a user between domain co
 
 ## Decision (proposed)
 
-### 1. One application data root for all device-local data
+### 1. One application data root, subsystem-owned areas beneath it
 
-A single **app data root** holds every piece of persistent, device-local Plumo data:
-- registry and settings;
-- workspace state;
-- SQLite indexes;
-- link-update journals and offers;
-- sync bindings and Git directories (ADR-015);
-- logs, when they exist;
-- any later metadata.
+A single **app data root** holds every piece of persistent, device-local Plumo data. Vault Markdown files stay where they are: they are never inside the data root, and the data root is never inside a vault.
 
-Vault Markdown files stay where they are; they are never inside the data root, and the data root is never inside a vault.
+**The data-root manager is generic.** It finds the root, checks it, locks it, and moves it. It does not know what any subsystem keeps, and it treats every area's contents as opaque files.
 
-Inside the root, data is grouped by how it may be treated:
+**Each subsystem owns one area** (a folder under the root) and registers it with the data-root manager through a small contract:
+- **name and folder:** for example `vaults` (registry), `settings`, `workspace`, `indexes`, `links` (journals and offers), `sync`, `logs`;
+- **group:** durable, rebuildable, or logs (below);
+- **prepare:** stop writing and bring files to a complete state on disk. For example, the index checkpoints and closes its SQLite databases; the sync subsystem pauses and closes its provider's storage;
+- **validate (given a root):** check its own data there and answer valid, rebuildable, or invalid with a reason. Only the subsystem knows what valid means for it.
 
-| Group | Contents | May be discarded? |
+| Group | Examples | May be discarded? |
 |---|---|---|
-| Durable | registry, settings, workspace state, link-update journals, offers, sync bindings, **Git directories** | Never automatically. Git directories are durable data, not cache (ADR-015, section 4) |
-| Rebuildable | SQLite indexes, caches | Yes, rebuilt from the notes (ADR-012) |
+| Durable | registry, settings, workspace state, link-update journals and offers, **sync data** | Never automatically |
+| Rebuildable | indexes, caches | Yes; rebuilt from the notes (ADR-012) |
 | Logs | diagnostics, bounded in size | Yes, by age or size |
 
 "Clear cache" and index rebuilds touch only the rebuildable group.
+
+**Sync data is opaque here.** The sync subsystem owns its area, and below it each sync provider keeps its state as it needs to. With the first provider, Git (ADR-015), that is bindings and Git directories. The data-root architecture makes no assumption about Git or any other provider. The sync subsystem validates its state through a provider abstraction; with Git, that is the provider's own check that each repository opens and its recorded commits exist. A later provider brings its own storage and its own validation, and nothing in this ADR changes.
 
 ### 2. Where the root is
 
@@ -72,8 +71,8 @@ Inside the root, data is grouped by how it may be treated:
 ### 4. Every root identifies itself
 
 - Each root holds `plumo-data.json`: a format version, a random root ID created with the root, and its creation time.
-- At startup Plumo resolves the root from the bootstrap and checks that the marker exists and its root ID matches the bootstrap's. Only then does anything open (registry, indexes, journals, Git).
-- Stored data refers to the root's contents by relative path only. Bindings name their Git directory relative to the root. Vault locations stay absolute, because vaults are independent of the root. A root can then be moved as a whole without rewriting files.
+- At startup Plumo resolves the root from the bootstrap and checks that the marker exists and its root ID matches the bootstrap's. Only then does any subsystem open its area.
+- Stored data refers to the root's contents by relative path only. Subsystems refer to their own files relative to the root (the sync subsystem's bindings, for example). Vault locations stay absolute, because vaults are independent of the root. A root can then be moved as a whole without rewriting files.
 - **One Plumo process per root.** A lock file in the root, held while the app runs, stops a second instance (an installed and a portable copy, or two windows) from writing the same data. A second instance reports the root as busy.
 
 ### 5. Missing, unavailable, or unexpected root: a recovery state, never a silent start
@@ -103,71 +102,79 @@ Plumo must never create an empty root in place of a missing one, because that lo
 - **Risks:**
   - removable media disappear mid-write (the missing-root state, journals);
   - FAT32 and exFAT give weaker durability and no permissions;
-  - FAT32 limits files to 4 GB (a Git pack could reach that);
+  - FAT32 limits files to 4 GB (large sync data could reach that);
   - antivirus scanning of an executable folder.
 - **Recommendation:** design the root resolver for it now (it is only another way to find the root), and implement and test it after the configurable root, around M8 packaging. Not needed for the first sync release.
 
-### 7. Changing the root: copy, verify, switch, keep the original
+### 7. Changing the root: copy, verify, switch, restart, clean up
 
-A root change runs **while nothing else has the data open**. The user chooses "Change data location" in Settings; Plumo restarts into a migration step before the composition root opens any store. No editor, index, journal, or Git operation runs during it.
+The old root is a **temporary rollback copy, not a backup** (owner, 2026-11-22). Plumo removes it itself once the new root is proven, and never asks the user to delete it.
 
-1. **Check the destination:**
-   - the folder is empty or new, writable, and not inside a vault, the old root, or the executable's folder;
+A root change runs while nothing else has the data open. The user chooses "Change data location" in Settings; Plumo restarts into a migration step before the composition root opens any store.
+
+0. **Check the destination:**
+   - it is empty or new, writable, and not inside a vault, the current root, or the executable's folder;
    - it has enough free space for the root's size plus a margin;
    - warn about removable drives, network shares, and FAT32 or exFAT;
-   - test-write, flush, rename, and delete a probe file.
-2. **Record the change in the bootstrap:** state `copying`, the old and new roots, and a new root ID for the destination. The bootstrap keeps pointing at the old root.
-3. **Prepare:** SQLite databases are checkpointed and closed (WAL), so their files are complete.
-4. **Copy** every file and folder (durable, rebuildable, and logs), without following links, preserving relative paths.
-5. **Verify:**
-   - the same file list;
-   - the same size and SHA-256 for every file;
-   - each Git directory opens and resolves its HEAD and the binding's last pushed commit;
-   - each SQLite database passes an integrity check (or is dropped and marked for rebuild, since indexes are rebuildable);
-   - the new marker is written and read back.
-6. **Switch:** the bootstrap is rewritten atomically (temporary file, flush, rename) to point at the new root, with the state `switched`.
-7. **Keep the original:**
-   - the old root is left complete, with a note marking it `retired` and naming its successor;
-   - its lock is released;
-   - it is never deleted automatically;
-   - Plumo offers to delete it only after the new root has been used successfully (for example after a later launch), and only on the user's explicit request.
+   - a probe file can be written, flushed, renamed, and deleted.
 
-- **Interruption:** at any point before step 6 the bootstrap still names the old root, so the next start resumes or discards the partial copy (it is only ever deleted inside the destination, never at the source). After step 6 the new root is in use and the old one is intact.
-- **Failure at any step** leaves the old root in use and says what failed.
-- **Pointing at an existing root** (a root the user moved by hand, or one kept on D: across a Windows reinstall) is accepted through "Locate the data folder" when its marker is valid. No copy is needed. After a reinstall, a root on another drive therefore comes back without any recovery: vaults, bindings, and Git history are all intact.
+   Then record the change in the bootstrap (state `copying`, old and new paths, a new root ID); the bootstrap still points at the old root.
+1. **Copy and verify the entire data root.** Every registered subsystem runs **prepare**. Then every file and folder of every area is copied, without following links and keeping relative paths, and checked: the same file list, and the same size and SHA-256 for every file. The new root's marker is written and read back.
+2. **Validate:** each registered subsystem runs **validate** against the new root. A rebuildable area that fails may be dropped and marked for rebuild; a durable area that fails stops the migration.
+3. **Switch the bootstrap atomically** (temporary file, flush, rename) to the new root, with the state `switched`, still naming the old root.
+4. **Restart and verify the new root works.** Plumo restarts on the new root. Before any editing is possible, it opens every store and each subsystem validates again in normal operation. No user change can be written before this step succeeds, so a rollback never loses one.
+5. **Mark the migration complete and delete the retired root.**
+   - The bootstrap records `complete`, and the old root's marker is changed to `retired`.
+   - Plumo then deletes the retired root in the background.
+   - It deletes a folder only if its marker carries the old root ID and the state `retired`. A folder whose marker is gone or different is not deleted; the cleanup is dropped and logged, because the folder may hold something else.
+
+**Failures:**
+- **Before step 3:** the bootstrap still names the original root, which is untouched. Plumo keeps using it, says the move did not succeed (in plain terms, with the reason), and deletes the partial copy inside the destination only.
+- **At step 4:** the bootstrap is switched back atomically to the original root, which was never written to after the copy. The new copy is discarded, and the user is told the move was undone.
+- **Interrupted at any point** (crash, power loss): the bootstrap's state says where it stopped. The next start resumes, rolls back, or continues cleanup accordingly.
+
+**Cleanup that cannot finish** (files locked by antivirus or an indexer, a drive offline):
+- The bootstrap keeps a pending-cleanup entry.
+- Plumo retries at later starts and when idle, with growing intervals.
+- Partial deletion is harmless, because the folder is already retired.
+- There is at most one retired root at any time: a new root change first finishes the previous cleanup or abandons it under the rule above. Retired roots never accumulate.
+- The user is never asked to delete anything. Diagnostics may mention a cleanup still pending.
+
+**What the user sees:** that Plumo is moving its application data, its progress, and the result. Moving data, checking it, done, or the move was undone with a plain reason. No folder structure, subsystem names, Git, repositories, or other sync-backend terms. Detailed reasons go to logs.
+
+**Pointing at an existing root** (moved by hand, or kept on D: across a Windows reinstall) is accepted through "Locate the data folder" when its marker is valid, followed by the same subsystem validation. No copy is made. After a reinstall, a root on another drive comes back with vaults, settings, and sync data intact.
 
 ### 8. Upgrading existing installations
 
-Installations created before this ADR have their data in the Roaming folder. On first start of a version with this change:
-- if no bootstrap exists but the old Roaming folder holds Plumo data, Plumo offers to move it to the default root (`%LOCALAPPDATA%\Plumo`) with the same copy, verify, switch steps;
-- the Roaming folder is kept until the user removes it;
-- declining keeps using the old folder as a custom root; nothing is lost either way.
+Installations created before this ADR keep their data in the Roaming folder. On the first start of a version with this change, if no bootstrap exists but the Roaming folder holds Plumo data:
+- Plumo moves it to the default root (`%LOCALAPPDATA%\Plumo`) with the lifecycle of section 7, including the automatic removal of the Roaming copy after the new root is verified;
+- if the move fails, Plumo keeps running from the Roaming folder, which is untouched, and tries again at a later start.
 
 ## Effects on other decisions
 
 - **ADR-007:** the Windows row of "Storage roots" changes from `getApplicationSupportDirectory()` (Roaming) to the app data root, default `%LOCALAPPDATA%\Plumo`, configurable. The rule that app-managed state never lives in a vault stays, as does ADR-015's narrow `.plumo/` exception. Android's rows are unchanged, and so are vault locations on both platforms.
-- **ADR-015:** Git directories move from `<support>/sync/<bindingId>.git` to `<data root>/sync/<bindingId>.git`, in the durable group. Bindings name them relative to the root. A missing root stops sync for every vault with the recovery state above; it is never read as "no repository", which would start a re-initialization. Changing the root copies Git directories like any durable data, with sync paused.
-- **ADR-012 and ADR-013:** indexes and journals move with the root, unchanged in format. Journals are durable and are verified on copy.
-- **`lib/main.dart`:** `getApplicationSupportDirectory()` is replaced by a root resolver that runs first (Windows: bootstrap, marker, lock; Android: the support directory) and can stop startup in a recovery state before any store opens. All stores already receive their directories from the composition root, so no feature code changes.
+- **ADR-015:** the sync subsystem owns the `sync` area of the data root (durable). How its provider lays out data there is ADR-015's: with Git, bindings and Git directories under `<data root>/sync/`, named relative to the root. The sync subsystem implements prepare and validate through its provider abstraction. A missing root stops sync for every vault with the recovery state above; it is never read as "no sync data", which would start a re-initialization. Changing the root moves sync data like any durable area, with sync paused, and nothing Git-specific is part of the general data-root architecture.
+- **ADR-012 and ADR-013:** indexes and journals are areas of their subsystems and move with the root, unchanged in format. The index area is rebuildable; journals are durable and validated by their subsystem.
+- **`lib/main.dart`:** `getApplicationSupportDirectory()` is replaced by a root resolver that runs first (Windows: bootstrap, marker, lock; Android: the support directory) and can stop startup in a recovery state before any store opens. All stores already receive their directories from the composition root. Each subsystem gains its area registration (prepare and validate); feature code otherwise does not change.
 
 ## Consequences
 
 - Users can put Plumo's growing data on any drive, and keep it across Windows reinstalls.
 - Startup gains a resolution step and new error states that need UI and tests on Windows.
-- Settings gains "Data location" with a guided, restartable migration.
+- Settings gains "Data location" with a guided, restartable migration that cleans up after itself.
+- Every subsystem with persistent data must implement prepare and validate, and new subsystems register an area instead of picking folders of their own.
 - Packaging (M8) must check behaviour under MSIX if Plumo is ever packaged that way. MSIX redirects writes to `%LOCALAPPDATA%` into the package's own folder, so the default root's real location differs; custom roots on other drives still need testing there.
 
 ## Alternatives considered
 
 - **Keep `getApplicationSupportDirectory()` (Roaming).** Rejected: Roaming is unsuitable for large device-local data, and it puts the data on C: with no choice.
 - **Use `%LOCALAPPDATA%` with no choice.** Fixes Roaming, not the drive.
-- **A separate, configurable location only for Git directories.** Splits durable data across two roots that can go missing independently, and makes bindings refer across roots. Rejected for one root with groups.
+- **A separate, configurable location only for sync data.** Splits durable data across two roots that can go missing independently, and makes bindings refer across roots. Rejected for one root with groups.
 - **Store the root path in the Windows registry.** Works, but is invisible to users and to portable mode; a small JSON bootstrap in a known folder is simpler to inspect and back up.
 - **Infer portable mode when the executable folder is writable.** Rejected: an installation in a writable folder would silently store data there.
 
 ## Open questions for the owner
 
-- When to build it: before M6, so the first Git directories land in the right place (recommended), or as part of M6.
+- When to build it: before M6, so the first sync data lands in the right place (recommended), or as part of M6.
 - Whether portable mode is in scope for the first release, or later as recommended.
 - Whether a custom root on a network share is allowed (with a warning) or refused.
-- How long the retired root is kept before Plumo offers deletion.
