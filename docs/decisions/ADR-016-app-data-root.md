@@ -1,6 +1,6 @@
 # ADR-016: Configurable application data root on Windows, and portable mode
 
-- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day at the owner's request: the retired root is a temporary rollback copy that Plumo deletes itself after a verified migration (section 7), the data-root manager is independent of the sync type (sections 1 and 7), the bootstrap is separate from every data root (section 3), one instance owns a root during a move, and the new root starts read-only until it passes validation (section 7). Nothing is implemented yet; Plumo still uses `getApplicationSupportDirectory()`. Implementation comes before M6.
+- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day at the owner's request: the retired root is a temporary rollback copy that Plumo deletes itself after a verified migration (section 7), the data-root manager is independent of the sync type (sections 1 and 7), the bootstrap is separate from every data root (section 3), one instance owns a root during a move, and the new root starts read-only until it passes validation (section 7); then, for the data-root milestone, reinstall recovery without a bootstrap (section 5) and a precise prepare for snapshot consistency (sections 1 and 7). Nothing is implemented yet; Plumo still uses `getApplicationSupportDirectory()`. Implementation comes before M6.
 - Date: 2026-11-22
 - Amends (if accepted): ADR-007 (storage roots on Windows), ADR-015 (the sync subsystem's data lives in its area of the data root)
 - Related: ADR-012 (indexes), ADR-013 (link-update journals), `lib/main.dart` (the composition root)
@@ -37,7 +37,13 @@ A single **app data root** holds every piece of persistent, device-local Plumo d
 **Each subsystem owns one area** (a folder under the root) and registers it with the data-root manager through a small contract:
 - **name and folder:** for example `vaults` (registry), `settings`, `workspace`, `indexes`, `links` (journals and offers), `sync`, `logs`;
 - **group:** durable, rebuildable, or logs (below);
-- **prepare:** stop writing and bring files to a complete state on disk. For example, the index checkpoints and closes its SQLite databases; the sync subsystem pauses and closes its provider's storage;
+- **prepare:** make the area a consistent snapshot (owner, 2026-11-22):
+  - stop new writes;
+  - flush pending writes;
+  - checkpoint SQLite (`wal_checkpoint(TRUNCATE)`) and close;
+  - stop every background operation that could modify the area, and keep it stopped while the data is being copied.
+
+  For example, the sync subsystem pauses and closes its provider's storage;
 - **validate (given a root):** check its own data there and answer valid, rebuildable, or invalid with a reason. Only the subsystem knows what valid means for it.
 
 | Group | Examples | May be discarded? |
@@ -95,7 +101,10 @@ Plumo must never create an empty root in place of a missing one, because that lo
 | Root is locked by another instance | "Plumo is already running with this data folder." |
 
 - "Use a different data folder" can mean **start a new, empty root**. Only the user can choose that, explicitly, with a warning that the registry, settings, and sync history in the missing root will not be there. Vault folders are never touched; they can be added again, and their `.plumo/vault.json` identities let sync reconnect (ADR-015, section 4).
-- First launch is the only time a root is created without asking: no bootstrap exists, and the default location has no marker.
+- **A missing bootstrap does not prove a fresh installation** (owner, 2026-11-22). After a Windows reinstall, the bootstrap on C: is gone while a custom root on another drive survives.
+  - With no bootstrap, Plumo creates nothing. It looks for a marked root at the default location and for legacy Roaming data, then shows a setup screen: use an existing data folder (offered first, and preselected when one was found), move data from an earlier version, or set up a new data folder.
+  - An existing folder is accepted only with a valid marker (a known format, not `retired`, not locked) and after the read-only verification phase (section 7); only then is a new bootstrap written.
+  - A new, empty root is created only when the user chooses it.
 - Because `path_provider` creates folders silently, Plumo resolves the Windows root itself (known-folder lookup without creating anything), and creates directories only after the checks above.
 
 ### 6. Portable mode (evaluated; deferred to M8 by the owner, 2026-11-22)
@@ -129,7 +138,7 @@ A root change runs while nothing else has the data open. The user chooses "Chang
    - a probe file can be written, flushed, renamed, and deleted.
 
    Then record the change in the bootstrap (state `copying`, old and new paths, a new root ID); the bootstrap still points at the old root.
-1. **Copy and verify the entire data root.** Every registered subsystem runs **prepare**. Then every file and folder of every area is copied, without following links and keeping relative paths, and checked: the same file list, and the same size and SHA-256 for every file. The new root's marker is written and read back.
+1. **Copy and verify the entire data root.** The move runs in a dedicated startup mode with no background work scheduled. Every registered subsystem runs **prepare** (section 1). The source's file list, sizes, and hashes are recorded and compared again after the copy, and any change aborts the move. The source root stays exclusively owned (its lock held, across the restart) until the destination has passed the read-only verification phase. Then every file and folder of every area is copied, without following links and keeping relative paths, and checked: the same file list, and the same size and SHA-256 for every file. The new root's marker is written and read back.
 2. **Validate:** each registered subsystem runs **validate** against the new root. A rebuildable area that fails may be dropped and marked for rebuild; a durable area that fails stops the migration.
 3. **Switch the bootstrap atomically** (temporary file, flush, rename) to the new root, with the state `switched`, still naming the old root.
 4. **Restart into a read-only verification phase on the new root** (owner, 2026-11-22). Plumo opens every store and each subsystem validates again in normal operation, but **editing, autosave, sync, index writes, and every other write to the new root stay disabled** until all of them pass. The user sees that Plumo is checking the moved data. No user change can be written before this step succeeds, so switching back to the original never loses one.
@@ -152,7 +161,7 @@ A root change runs while nothing else has the data open. The user chooses "Chang
 
 **What the user sees:** that Plumo is moving its application data, its progress, and the result. Moving data, checking it, done, or the move was undone with a plain reason. No folder structure, subsystem names, Git, repositories, or other sync-backend terms. Detailed reasons go to logs.
 
-**Pointing at an existing root** (moved by hand, or kept on D: across a Windows reinstall) is accepted through "Locate the data folder" when its marker is valid, followed by the same subsystem validation. No copy is made. After a reinstall, a root on another drive comes back with vaults, settings, and sync data intact.
+**Pointing at an existing root** (moved by hand, or kept on D: across a Windows reinstall, when the bootstrap is gone; section 5) is accepted through "Use an existing data folder" or "Locate the data folder" when its marker is valid, followed by the read-only verification phase. No copy is made. After a reinstall, a root on another drive comes back with vaults, settings, and sync data intact.
 
 ### 8. Upgrading existing installations
 

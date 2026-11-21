@@ -663,9 +663,19 @@ Scope:
   - The resolver runs first in the composition root, before any store opens. It reads the bootstrap, checks the root's marker (`plumo-data.json`, root ID) and takes the root's lock.
   - It resolves known folders without creating anything, because `path_provider` creates folders silently.
 - **Default and custom root at initial setup.**
-  - On first launch (no bootstrap, no marked root), the user confirms the default `%LOCALAPPDATA%\Plumo\Data` or chooses a custom local folder.
+  - On first launch the setup screen below lets the user use an existing data folder, move data from an earlier version, or set up the default `%LOCALAPPDATA%\Plumo\Data` or a custom local folder.
   - The destination checks of ADR-016, section 7 apply: writable, enough space, not inside a vault, the executable's folder, or the bootstrap's folder; network shares refused; removable drives and FAT32 or exFAT warned about.
   - "Change data location" in Settings uses the migration below.
+- **First launch without a bootstrap: fresh installation, reinstall, or upgrade** (owner, 2026-11-22). After a Windows reinstall the bootstrap on C: is gone while a custom root on another drive survives, so a missing bootstrap does not prove a fresh installation. Plumo never initializes an empty store just because no bootstrap exists. It looks for what it can find, without creating anything:
+  - a marked root at the default location (`%LOCALAPPDATA%\Plumo\Data`);
+  - legacy data in the Roaming folder (`%APPDATA%\io.github.artemsuvorov\Plumo`).
+
+  It then shows one setup screen with these choices:
+  - **Use an existing Plumo data folder:** offered first, and preselected when a candidate was found. The user picks a folder; it is accepted only after its marker is valid (a known format version, not marked `retired`, which instead names its successor, not locked) and the read-only verification phase has passed. Only then is a new bootstrap written that points at it.
+  - **Move data from an earlier version** (when Roaming data was found): the verified migration below.
+  - **Set up a new data folder:** the default or a chosen local folder. Always an explicit choice, never the result of a missing file.
+
+  Nothing in the found or picked folders is changed before the user's choice and the checks.
 - **Subsystem areas.** Every store that today writes under app support gets its area and registers it with the data-root manager, with its group (durable, rebuildable, logs), **prepare**, and **validate**:
   - vault registry;
   - settings;
@@ -685,6 +695,14 @@ Scope:
   - a restart into a **read-only verification phase** (no editing, autosave, index writes, or any other write) until every subsystem passes;
   - then completion.
 - **Single-instance locking:** one Plumo process per root; during a move, the moving instance holds both roots' locks and the bootstrap's.
+- **prepare (snapshot consistency, owner 2026-11-22)** means, for each subsystem:
+  1. **stop new writes:** its write entry points are closed;
+  2. **flush pending writes:** queued saves, journal entries, and timers run to completion or are written out;
+  3. **checkpoint SQLite:** `wal_checkpoint(TRUNCATE)`, then close, so each database is one complete file;
+  4. **no background work:** indexing, reconciliation, scanners, retired-root cleanup, and any other background operation that could modify its area are stopped and not restarted.
+
+  A root change runs in a dedicated startup mode in which no background work is scheduled at all. Its subsystems are opened only to prepare them. As a final check, the source's file list, sizes, and SHA-256 hashes are recorded before the copy and compared after it; any difference aborts the copy and keeps the original in use.
+- **Exclusive ownership of the source until the destination has passed validation:** the source root's lock is held from prepare through the copy, the switch, and the read-only verification phase after the restart. The restarted process takes it again before anything else, and releases it only at completion. No other instance, and no background task of this one, can write the source in between, so it stays a valid rollback target.
 - **Recovery at every stage:**
   - a crash or power loss before the switch resumes or rolls back with the original untouched;
   - a failure in the verification phase switches back to the original;
@@ -707,7 +725,10 @@ Dependencies:
 Acceptance:
 - On Windows, a new installation creates the bootstrap and, after the user confirms, the default or a chosen root. An existing installation moves its Roaming data through the verified migration, and the Roaming copy is removed automatically only after the new root has passed the read-only verification.
 - Every byte of every durable file survives a root change (checksums), and every subsystem validates the new root before editing is enabled.
-- A crash or power loss injected at every migration stage (before, during, and after the copy; at the switch; in verification; during cleanup) leaves Plumo starting on a valid root with no data lost. Tested at named points, as for ADR-013.
+- **Process termination (guaranteed and tested):** the process killed or crashing at every named migration stage leaves Plumo starting on a valid root, with no data lost and either the original or the verified new root in use. Stages: during prepare, before, during, and after the copy, at the switch, in the read-only verification phase, and during cleanup. Tested at named points, as for ADR-013.
+- **Power loss and operating-system crashes (best effort, limits documented):** Plumo flushes every file and the bootstrap before each state change. Whether a flushed write or rename survives a power cut on Windows depends on the drive and its cache (ADR-013, section 10). What is guaranteed even then: the original root is never modified before completion and never deleted before verification; and a torn or missing bootstrap or marker leads to a recovery state (locate, or explicitly start a new root), never to a silent empty store. Simulated by truncating or removing the most recent write (bootstrap, temporary bootstrap, marker), not by real power cuts.
+- **Snapshot consistency:** a subsystem with a queued save, an open SQLite database in WAL mode, or a background task at the moment of a move is prepared as defined above, and the copy equals the prepared source (hash comparison before and after). A test that writes to the source during the copy shows the move aborting with the original in use.
+- **Reinstall recovery:** with no bootstrap but an existing data folder on another drive, Plumo offers to use it, validates it read-only, and writes a new bootstrap only then. Its vaults, settings, and other data are intact afterwards. With no bootstrap, a default-location root, or legacy Roaming data present, Plumo never creates an empty store without the user choosing "Set up a new data folder". A `retired` folder is refused, and its successor is named.
 - An unavailable drive, a folder without a marker or with another root's ID, a read-only or full root, an unreadable bootstrap, and a corrupted file each lead to the documented recovery or error state. None leads to a new empty root without the user's explicit choice.
 - A second Plumo instance cannot open a root in use, nor either root during a move.
 - Permission problems (a destination without write access, files that cannot be read in the source) stop the move with the original in use.
