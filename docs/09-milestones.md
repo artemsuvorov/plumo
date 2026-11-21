@@ -245,7 +245,7 @@ Estimate: 3–5 weeks. Splits with tab groups are the largest part; if the miles
 
 **Goal:** implement the basic knowledge-management value proposition. After M4, notes are a connected knowledge base rather than files in a browser.
 
-Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 7 are built on the `m4-links-search` branch and accepted; ADR-013 was accepted on 2026-11-21. Slice 8 was accepted by the owner on 2026-11-21. Slice 9 awaits the owner's review.
+Status: **plan approved by the owner (2026-11-19).** Slice 0 is done: ADR-011 and ADR-012 were accepted by the owner (2026-11-19); the spike results are in `docs/spikes/M4-index-and-search.md`. Slices 1 to 7 are built on the `m4-links-search` branch and accepted; ADR-013 was accepted on 2026-11-21. Slices 8 and 9 were accepted by the owner on 2026-11-21, so every slice of M4 is accepted. The branch is not merged into `master` yet.
 
 Progress:
 - **Slice 1, wiki-link model and following links in Reading** (2026-11-19).
@@ -359,7 +359,7 @@ Progress:
     - Performance on 5,001 notes, 250 linking to the renamed one (debug builds; `relocation_timings_test.dart`): Windows desktop rename 1.7 s, offer counted 3.6 s, preview 3.8 s, update 2.7 s, longest UI pause while scanning 90 ms against 84 ms for the same interaction without a scan; Android emulator 1.6 s, 2.8 s, 2.9 s, 12.0 s, 162 ms against 225 ms.
     - Validated: 895 unit and widget tests, every commit on its own; 73 integration tests on Windows desktop; 71 on the Android emulator (2 Windows-only skipped) in two clean runs in a row.
   - **Not validated:** a physical arm64 device; renames made by other programs (not offered; their links show as unresolved). Applying a large update is slow on Android (12 s for 250 notes on the emulator): notes are written one at a time on the UI isolate's async I/O, each with its own check, as ADR-013 requires.
-- **Slice 9, `[[` suggestions** (2026-11-21, awaiting review). Scope approved by the owner on 2026-11-21: suggestions only; front matter moved to the metadata milestone.
+- **Slice 9, `[[` suggestions** (2026-11-21, accepted by the owner). Scope approved by the owner on 2026-11-21: suggestions only; front matter moved to the metadata milestone.
   - **Where:** while the caret is in an unfinished or open link's target, as the link locator and the parser read the note if the link were closed there; never in code, escapes, embeds, Markdown links, or after `|` or `#`. Notes over 20,000 characters get none.
   - **What:** notes ranked by title as quick open ranks them, at most eight, with their folders. Title matching now compares as names are compared everywhere (`nameKey`), so composed and decomposed forms match, for quick open too.
   - **The link written** is decided against the vault's current files just before insertion, never the catalog alone (owner, 2026-11-21): the bare title when it leads to the note alone, else the shortest unique path, else the path from the root (`/Plan` for a root note whose title another note shares; link updates after a rename now use this too). A note gone or no longer nameable is explained and nothing is written; the edit is made only if the text and caret did not change meanwhile.
