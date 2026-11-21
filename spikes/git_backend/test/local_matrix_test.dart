@@ -10,25 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:git_backend/cli_git_backend.dart';
 import 'package:git_backend/git2dart_backend.dart';
 import 'package:git_backend/git_dart_backend.dart';
+import 'package:git_backend/known_problems.dart';
 import 'package:git_backend/local_backend.dart';
 import 'package:git_backend/matrix_runner.dart';
 import 'package:git_backend/scenarios.dart';
-
-/// git_dart 0.4.0's defects in the matrix, recorded in
-/// docs/spikes/M5-git-backend.md and isolated in git_dart_findings_test.dart.
-const Map<String, Map<String, List<String>>> _known =
-    <String, Map<String, List<String>>>{
-      'git_dart': <String, List<String>>{
-        // core.ignorecase is not read.
-        'case-only rename on a case-insensitive file system': <String>[
-          'status check 1: expected [], got [?? note.md]',
-        ],
-        // An empty index is taken to mean nothing is staged.
-        'status through add, commit, and later changes': <String>[
-          'Commit threw: Bad state: nothing is staged',
-        ],
-      },
-    };
 
 void main() {
   late Directory temp;
@@ -83,7 +68,7 @@ void main() {
           // direction (fixed, or failing differently) fails the test.
           expect(
             result.problems,
-            _known[candidate.key]?[scenario.name] ?? isEmpty,
+            knownProblems[candidate.key]?[scenario.name] ?? isEmpty,
           );
         });
       }
