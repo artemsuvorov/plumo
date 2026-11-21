@@ -176,4 +176,50 @@ Most checks are Git semantics, so command-line Git (system and global configurat
 
 ### Not validated in this slice
 
-These prototypes on Android (they use command-line Git, which Android lacks; the library checks that matter there run in slices 4 and 8); a vault on OneDrive or Dropbox while Git writes; Windows junctions and symbolic links inside a vault; a vault on a removable drive that comes and goes; GitHub specifics of branch-per-vault (default branch, branch protection, repository size limits), which are M7's.
+These prototypes on Android (they use command-line Git, which Android lacks; layout 2a itself was then run on the emulator, below); a vault on OneDrive or Dropbox while Git writes; Windows junctions and symbolic links inside a vault; a vault on a removable drive that comes and goes; GitHub specifics of branch-per-vault (default branch, branch protection, repository size limits), which are M7's.
+
+### Follow-up: the owner's points before accepting ADR-015
+
+The owner accepted layout 2a as the preferred direction (2026-11-22) and listed six points to close first. Prototypes: `spikes/git_backend/lib/layout2a.dart` (identity, binding, checks), `test/layout2a_test.dart` (24 tests, Windows host), `integration_test/layout2a_test.dart` (Android emulator). ADR-015 is revised with each point and stays Proposed.
+
+**Bare on disk, working tree attached in memory.** A Git directory that records no working tree acts on no folder by itself: command-line Git on it alone says `must be run in a work tree`. git2dart's `setWorkdir` attaches the vault in memory only: reopened, the repository is bare again and the configuration holds no `core.worktree`. git_dart's `Repository.at(gitDir, workTree: vault)` works on a bare directory. Neither writes into the vault. ADR-015 adopts this as the on-disk form.
+
+**1. External tools.**
+- Plumo-only: command-line Git in the vault reports `not a git repository`.
+- A `.git` pointer file to a bare-on-disk directory is not enough: tools say `must be run in a work tree`. They work only once the directory records the vault as its working tree (`core.bare=false`, `core.worktree`). Then status, log, and discovery from a subfolder all work, and the pointer is never committed (Git excludes `.git` entries).
+- A copy of a vault with its pointer: **tools in the copy act on the original vault.** An edit in the copy does not show, and `--show-toplevel` names the original.
+- A moved vault with its pointer: tools refuse.
+- The trade-off table is in ADR-015, section 2: the pointer gives history to ordinary tools and costs the bare-on-disk safety, protection against tools changing Plumo's repository, and safe folder copies. Proposed: off by default, opt-in per vault.
+
+**2. Relink vault.** `checkWorkTree` returns missing, no identity, another vault, or OK before any Git call. A moved vault is "missing", never "notes deleted". `relink` accepts only a folder with the same vault ID; after it, status from the old Git directory is clean (command-line Git and git2dart). Another vault and a plain folder are refused. An emptied vault that still has its identity passes the check, and the mass-deletion guard then asks before its deletion could be committed. The full flow is in ADR-015, section 3.
+
+**3. Git directory lifecycle.**
+- **Lost directory:** a freshly initialized repository shares no history with the remote (`merge-base` finds none) and a plain push is rejected. That signal tells a reset repository from a normal one.
+- **Recovery:** fetch the vault's branch into a new directory, then reset the index (not the files) to the remote tip. Every note kept its bytes, and unpushed and uncommitted edits showed as modifications.
+- **Limit of recovery:** without the lost base, a note deleted locally and a note added by another device both show as "in the remote, not in the folder". Recovery must ask, never decide.
+- **Corruption:** a corrupted object makes `fsck` and libgit2's status fail (`libgit2 error -1`); the notes are untouched and the directory can be set aside. On Windows, Git writes loose objects read-only.
+- **Restore of an older directory** (a file-level backup): its HEAD is still an ancestor of the remote, and the folder equals the remote tip, so the changes merge as identical.
+
+ADR-015, section 4, defines the rules: durable state, unpushed work protected, a reset directory never synced normally, the recovery steps, and corruption handling.
+
+**4. Branch per vault.**
+- Branch names come from vault IDs (`vaults/<id>`, valid by `check-ref-format`); a title-based name was not valid.
+- Fetching one vault's branch into a new directory brought none of another vault's objects (`cat-file -e` of the other vault's blob fails), and only that one branch.
+- Pushing one vault's history to another vault's branch was rejected without force.
+- The shared repository-level access boundary is documented in ADR-015, section 5: branches separate histories, not access.
+
+**5. Portable metadata.** ADR-015, section 6, separates local app state (registry, binding, Git directory, journals, indexes, credentials) from synchronized vault metadata (`.plumo/vault.json`, `.plumo/conflicts/`), and proposes a narrowly scoped ADR-007 exception for `.plumo/` only.
+
+Conflict-copy identity:
+- a copy and its record committed together travel in one commit;
+- a classifier recognizes a copy only by its record;
+- during an apply, it holds back a file that carries a conflict ID but whose record has not been written yet;
+- outside an apply, a user note that merely looks like a copy stays ordinary.
+
+**6. Android emulator** (API 37, x86_64, debug build), both libraries:
+- Git directory in app support, bare on disk; vault in app documents, attached in memory.
+- Create, commit (CRLF bytes and Cyrillic names kept), status, reopen as after a restart, an edit detected; nothing written into the vault.
+- A moved vault is caught by the identity check; another vault's folder is refused; relink to the moved folder gives the expected status.
+- **Asked anyway to attach the missing folder: git2dart refuses (`failed to resolve path`), git_dart reports every note deleted** (` D .plumo/vault.json`, ` D Welcome.md`, ` D Заметки/Идея.md`). The identity check before any Git call is what prevents a mass deletion with git_dart; with git2dart it is a second line of defense.
+
+Still not validated: a physical arm64 device and release builds (slice 8, mandatory); GUI Git tools with the pointer file; recovery and relink against real network remotes (slices 4 and 7).
