@@ -423,24 +423,125 @@ Estimate: 3–4 weeks (the original 2–3 did not count the backlinks panel and 
 
 ## M5 — Git backend technical spike
 
-**Goal:** prove the most uncertain synchronization implementation path.
+**Goal:** prove, or disprove, a Git backend that can carry Plumo's sync on Windows and Android without weakening its data-safety rules, and gather what the repository-layout and conflict-handling decisions need. M5 is a spike: it ends in decisions, not in a sync feature.
+
+Status: **plan proposed (2026-11-21), awaiting owner review.** Nothing is implemented. The owner approved the post-M4 assessment and set the constraints below (2026-11-21).
+
+Constraints (owner, 2026-11-21):
+1. **Isolated spike.** The work lives in `spikes/git_backend/`, a separate Flutter project like the earlier spikes (`spikes/` is excluded from analysis). Plumo's `pubspec.yaml` gains no Git dependency until a backend is accepted in an ADR. Where the spike needs Plumo code (storage, the link-update journal, relocation offers), it uses Plumo through a path dependency; the dependency points from the spike to Plumo, never back.
+2. **No backend is assumed.** `git2dart` is a candidate, not the default. Its `Repository.status` omitted untracked files in M1 (`docs/spikes/M1-git2dart-android-smoke.md`); that is a mark against it until fixed and covered by regression tests. Rejecting every candidate is a valid outcome and reopens ADR-003.
+3. **No repository layout is chosen in M5.** Three layouts are compared (below) and decided in an ADR after the spike.
+4. **Git never bypasses Plumo's storage for note contents.** Merged or downloaded note contents reach the vault only through Plumo's serialized storage with atomic writes, in an exclusive step, so the index, open documents, and journals see every change. Git owns objects, refs, and transport; it does not check note files out into the vault behind Plumo's back.
+5. **Conflict resolution is a user-facing requirement.** M5 checks that the backend can supply what the intended handling below needs; the UI itself is M6.
+6. **Mandatory validation:** release builds on Windows x64 and a **physical arm64 Android device**, and TLS certificate verification left on and proven to reject bad certificates on both.
+7. **Export and backup stay out of M5.** They remain a separate consideration (ADR-007 requires export/import or sync before release).
+
+### Backend candidates
+
+Screened on paper first (slice 1); at most two go on to prototypes. Facts are checked against current package pages and repositories at screening time, not taken from this list.
+
+- `git2dart`: libgit2 over FFI with prebuilt binaries; passed the M1 local smoke test on an x86_64 emulator; status bug open.
+- `git_dart`: pure Dart; simpler packaging; maturity, protocol coverage, merge support, and performance unknown.
+- A thin FFI binding of our own to libgit2 (or a maintained fork of an existing one): only the calls Plumo needs; more native build work, which `git2dart_binaries` currently does for us.
+- A Rust Git implementation (such as gitoxide) through a Dart–Rust bridge: check push and merge support before going further.
+- A bundled Git executable is not a candidate: it does not exist on Android.
+
+Criteria: Windows x64 and Android arm64 release builds; HTTPS with a credential callback and verified TLS; fetch, push, merge base, and reading blobs and trees without a checkout; correct status; behavior with non-ASCII paths, CRLF bytes, and case-only renames; interoperability with repositories made by command-line Git; thread and isolate model; binary size; license; maintenance health and how fast a bug like the status bug could be fixed.
+
+### Repository layouts to compare
+
+- **A. Repository per vault:** `.git` inside the vault folder.
+- **B. Repository outside the vault:** the vault is the working tree, the Git directory lives in app support (libgit2 and command-line Git both support a separate Git directory).
+- **C. Shared workspace:** one repository whose top-level folders are vaults.
+
+Compared on:
+- **Windows UX:** opening an existing folder, folders that are already Git repositories (for example from obsidian-git), what the user sees in Explorer, how many remotes a user sets up per device.
+- **Android constraints:** app-private storage, every vault already under `<documents>/Plumo/`, data lost on uninstall, metadata in app support (ADR-007).
+- **External tooling:** whether command-line Git, other editors, and other sync tools still work on the folder, and whether they can damage Plumo's state.
+- **Backup:** whether copying a vault folder carries its history; what is lost if app support is cleared.
+- **Enabling and disabling sync:** turning sync on for an existing vault, off again without deleting history, moving a vault into or out of a workspace, removing a vault.
+- Also: sharing one vault on its own, the blast radius of one failing sync, and the rule that app-managed metadata never lives inside a vault (is `.git` app metadata or portable user data?).
+
+The spike proves each layout is feasible with the chosen backend (B: separate Git directory; C: two vaults in one repository, a conflict in one not blocking the other) and records the comparison. The ADR decides.
+
+### Intended conflict handling (user-facing)
+
+These are the requirements the spike checks the backend against; M6 builds the UI. They extend `docs/16-conflict-resolution.md` and move into it when the owner accepts them. Throughout: **never silently discard either side**, never write conflict markers into a note by default, never decide by last writer or by which device started the sync.
+
+- **Automatic merges** (one-sided, disjoint, identical changes): applied without asking. The status says that changes from both devices were combined and can list the notes. The inputs stay recoverable until the merged result is durably stored and published.
+- **Unresolved conflict** (overlapping edits): the note stays readable and editable; the other version is preserved and reachable on every device, not only in one device's app support; the note is marked as needing attention with the reason. Choices: keep this device's version, keep the other, edit a merged result, or keep both as separate notes. The mechanism that keeps both versions durable while unresolved is an open decision (below).
+- **Delete vs. edit** (either direction): the edit wins existence. The note is kept with its edited content and the user is told it was deleted elsewhere; deleting again is one action. A deletion is never applied over an edit it did not see.
+- **Rename vs. edit:** when the rename is certain, both apply: the edited content at the new name. When it is not (the backend's rename detection is a guess when content also changed), it is treated as delete plus add, which keeps both files and reports it. Sync never rewrites links by itself.
+- **Rename vs. rename, add vs. add at one path:** a conflict needing attention; both contents kept.
+- **Several conflicts in one sync:** each note is independent; unrelated notes still sync; the conflicts are listed together, can be resolved one at a time, and the list survives a restart.
+- **Interrupted sync** (process killed, power loss, network drop, failed push): local notes stay intact; the next sync or app start finishes or safely retries the interrupted one from a durable sync record; nothing is shown as synced or resolved before it is durable; re-running never duplicates merged content; the user is told an interrupted sync was completed.
+- **Editing during sync:** never blocked. Open notes are saved before the sync takes its snapshot; later edits go into the next sync. When sync changes a file under an open note, a note without unsaved edits reloads; one with unsaved edits goes through the merge, never the plain keep-mine or load-from-disk choice, which would discard a side.
+
+### Correctness criteria for the spike
+
+Beyond the transport working at all:
+- **Status:** untracked, modified, deleted, renamed, and staged files are reported correctly, in nested folders, with Cyrillic names, and with case-only renames on Windows; regression tests pass on both platforms.
+- **Bytes:** note bytes round-trip exactly (CRLF, LF, mixed, byte-order mark); no line-ending conversion is configured or written into users' repositories.
+- **Working-tree ownership:** merged and downloaded contents are written through Plumo's serialized storage and visible to the index and to open `NoteDocument`s; the commit is built from exactly the bytes Plumo wrote.
+- **Interruption and recovery:** the process is killed at named points (after fetch, during merge, between note writes, after writing and before commit, after commit and before push, during push). On restart no note is lost or half-written, no side is lost, and the sync finishes or retries cleanly. A successful local merge followed by a failed push stays retryable.
+- **Pending link-update journals (ADR-013):** a sync does not start while a vault has an unfinished link-update journal and says why; a half-applied link update is never committed; once the journal is finished or undone, sync proceeds.
+- **Pending relocation offers:** after a sync changes files, pending offers are counted again from the current files; an offer whose notes were changed, moved, or deleted by the sync is never applied from a stale plan; an incoming remote rename does not by itself create a local offer (open decision below).
+- **Failures are distinct and visible:** offline, timeout, authentication refused, TLS failure, non-fast-forward, and disk errors are told apart.
+- **Credentials:** the spike's token comes from an environment variable or a git-ignored local file; it never appears in a URL, log, commit, fixture, or crash output.
+
+Slices, in order. Each ends with its findings recorded in `docs/spikes/M5-git-backend.md`:
+
+0. **Setup.** This plan reviewed by the owner. The spike project with its path dependency on Plumo. Local bare repositories for most tests; one private GitHub test repository for real HTTPS; a fine-grained test token kept outside the repository. A physical arm64 Android device available.
+1. **Backend screening.** The candidates above against the criteria, on paper and with a minimal build check; at most two chosen for prototypes, the rest rejected with reasons.
+2. **Local operations and status.** Init, open, add, commit, history, and the status matrix above on the prototypes. `git2dart`'s status bug is fixed (upstream, a fork, or a documented workaround) with regression tests, or `git2dart` is rejected.
+3. **Repository layouts.** Feasibility of A, B, and C with the prototypes; the comparison recorded against the criteria above.
+4. **Remote transport and TLS.** Clone, fetch, and push over HTTPS to the private test repository with a credential callback, on Windows and the arm64 device. TLS verification on, with negative tests (an expired, self-signed, and wrong-host certificate are rejected). Offline, timeout, and refused-authentication results.
+5. **Divergence and conflict inputs.** From the backend, produce base, local, and remote contents and rename and delete information for: non-fast-forward, disjoint edits, overlapping edits, delete vs. edit both ways, rename vs. edit, rename vs. rename, add vs. add, several conflicting notes beside clean changes. Draft the backend side of the `MergeEngine` input contract (`docs/16-conflict-resolution.md`); no product merge rules yet.
+6. **Working-tree ownership.** Apply merged and downloaded contents through Plumo's serialized storage and atomic writes in one exclusive step; build the commit from those bytes; no checkout of note files. Check the interplay with open `NoteDocument`s (save before snapshot, reload or merge after).
+7. **Interruption, recovery, and Plumo state.** A prototype durable sync record in app support; the kill-point matrix; idempotent re-runs; link-update journals and relocation offers as in the criteria above.
+8. **Threading, performance, release builds.** Git calls off the UI isolate (likely one long-lived isolate that owns the repository, since FFI calls block and native handles cannot cross isolates); first commit, status, clone, and fetch timed on the 2,000- and 5,000-note vaults on both platforms; Windows x64 and Android arm64 release builds on real hardware; per-ABI APK or App Bundle size; license notices.
+9. **Decisions.** ADR-014, the backend (or none, reopening ADR-003). ADR-015, the repository layout. The conflict-handling requirements above moved into `docs/16-conflict-resolution.md` with the owner's changes. The sync-record design for M6. M6's scope adjusted and the overall estimate revised, as planned after M5.
 
 Deliverables:
-- Evaluate `git2dart` and/or `git_dart`.
-- Local repository init/open, status, add/commit.
-- Resolve the git2dart status bug (untracked files missing from `Repository.status`; workaround `statusFile()`) and add its regression tests. Blocker for adopting git2dart; see `docs/spikes/M1-git2dart-android-smoke.md`.
-- Clone/fetch/push against private GitHub test repository.
-- HTTPS authentication callback integration test (may use temporary test credentials in a secure local environment, never commit them).
-- Non-fast-forward and merge-conflict experiments.
-- Windows and Android release-build proof.
-- Decision record choosing a backend or rejecting both.
+- `docs/spikes/M5-git-backend.md` with every slice's results, versions, timings, and what was not validated.
+- The spike project in `spikes/git_backend/`, with its tests; no change to Plumo's dependencies.
+- ADR-014 (backend) and ADR-015 (repository layout), proposed for the owner's review.
+- The conflict-handling requirements in `docs/16-conflict-resolution.md`.
 
 Acceptance:
-- A real note file can be committed, pushed, changed remotely, fetched, and integrated on both platforms.
+- On Windows x64 and a physical arm64 Android device, in release builds: a real note is committed, pushed, changed remotely, fetched, and integrated, with TLS verification on and bad certificates rejected.
+- Status is correct for the whole matrix above on both platforms; regression tests pass.
+- Merged and downloaded note contents are applied only through Plumo's serialized, atomic storage, and the commit matches the bytes written.
+- For each conflict case in slice 5 the backend supplies what the intended handling needs, or the gap is written down.
+- Every kill point leaves notes intact and the sync recoverable; link-update journals and relocation offers behave as in the criteria.
+- The three layouts are compared on the stated criteria; the backend and layout are proposed in ADRs, or every backend is rejected with reasons.
 - Limitations and remaining work are documented.
-- Status reports untracked, modified, deleted, renamed, and staged changes correctly on both platforms (regression tests pass).
 
-Estimate: 1–3 weeks depending on library friction.
+Risks and caveats:
+- **arm64 is untested so far.** Every slice of M3 and M4 lists a physical arm64 device as not validated, and M1 ran on an x86_64 emulator. Native libraries are what breaks there.
+- **TLS on Android.** A bundled OpenSSL may not find Android's system certificates. The fix must keep verification on; disabling it is never an acceptable workaround, even in the spike.
+- **Blocking FFI and isolates.** Long native calls freeze the UI if made on its isolate; native handles cannot be sent between isolates.
+- **Working-tree ownership may fight the library.** Some libraries assume a checkout; building commits from Plumo-written bytes may need lower-level calls. If no candidate allows it, that is a finding, not a reason to relax the constraint.
+- **Rename detection is heuristic.** Git infers renames from similarity; rename vs. edit must fall back to keeping both files.
+- **Line endings.** Windows notes may be CRLF and Android notes LF; the repository must not convert them, and merges must work on the bytes.
+- **Case-only renames on Windows** and NFC versus NFD names between devices.
+- **Repository size and APK size** with all ABIs (the M1 smoke APK was about 61 MB).
+- **Provider limits:** GitHub rate limits and token scopes during tests; the real authorization model is M7.
+- **Scope creep:** sync UI, account flow, export and backup, and the append rule are not M5.
+
+Open decisions (for the ADRs or the owner, after the spike):
+- Repository layout: A, B, or C (ADR-015).
+- Backend (ADR-014).
+- How an unresolved conflict's other version stays durable and reachable on every device: a conflict-copy note in the vault (visible, portable, but adds files), a record in sync state plus history, or holding the push of that note.
+- Whether `.git` inside a vault counts as app metadata under ADR-007.
+- Whether an incoming remote rename offers to update local links that still point to the old name.
+- Commit author identity and message format for app-made commits; the default branch name.
+- Whether the first download may ever use a Git checkout into an empty folder, or always goes through Plumo's storage.
+- Which `.gitignore` or `.gitattributes` content, if any, Plumo writes into a user's repository.
+
+Out of scope for M5: sync UI and status in the app, account connection and OAuth (M7), repository creation through the GitHub API, the concurrent-append rule, export and backup, automatic sync.
+
+Estimate: 2–4 weeks (was 1–3; the layout comparison, working-tree ownership, and recovery criteria were added).
 
 ## M6 — Sync workspace and manual sync UX
 

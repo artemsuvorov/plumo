@@ -23,15 +23,15 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 **Trade-off:** B simplifies account/repository setup and can synchronize several vaults together, but couples their history, access control, and lifecycle. Existing local vaults need a clear import/move/mapping strategy.
 
-**Next action:** prototype B with a sync root that contains `Personal/`, `Work/`, etc. Do not implement arbitrary subfolder mappings until the basic layout is proven.
+**Next action:** M5 compares three layouts — a repository per vault (`.git` inside the vault), a repository outside the vault (Git directory in app support), and a shared workspace containing several vaults — on Windows UX, Android constraints, external tooling, backup, and enabling and disabling sync; see "Repository layouts to compare" under M5 in `docs/09-milestones.md`. Decided in an ADR after the spike (owner, 2026-11-21). Do not implement arbitrary subfolder mappings until a layout is chosen.
 
 ## D-03 — Git implementation
 
-**Candidates:** `git2dart` (libgit2 via FFI) and `git_dart` (pure Dart).
+**Candidates:** `git2dart` (libgit2 via FFI) and `git_dart` (pure Dart), plus the alternatives screened in M5.
 
 **M1 result:** `git2dart` 0.5.6 passed a local init/add/commit/status/reopen smoke test in an Android release build on app-private storage; `Repository.status` omits untracked files. **This is an M5 blocker**: git2dart cannot be adopted until status reports new files (workaround: `statusFile()`) and the regression tests pass. See "Status bug (M5 blocker)" in `docs/spikes/M1-git2dart-android-smoke.md`.
 
-**Next action:** perform the M5 proof of concept on Windows x64 and Android arm64. Record package version, license, release build size, Git interoperability, credential callback support, TLS behavior, merge/conflict APIs, performance, and maintenance health.
+**Next action:** in M5, screen `git2dart` against the alternatives listed under M5 in `docs/09-milestones.md` (no candidate is assumed, owner 2026-11-21), then prototype at most two on Windows x64 and a physical Android arm64 device. Record package version, license, release build size, Git interoperability, credential callback support, TLS behavior, merge/conflict APIs, performance, and maintenance health.
 
 ## D-04 — GitHub auth model
 
