@@ -111,6 +111,14 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 **Provisional direction:** `Assets/` folder and relative Markdown links; do not add binary attachment complexity to the first text-only slice.
 
+**Sync scope (owner, 2026-11-22):** M6 synchronizes Markdown notes and `.plumo/` metadata only. Other files remain local, are never committed to Git, and are shown as not synced until attachment sync arrives in M10.
+
+**Proposed direction, not yet an accepted decision:** attachments stay ordinary files in the vault, synchronized through a content-addressed (SHA-256) attachment store behind a provider-independent interface, beside Git for Markdown and metadata. The owner approved this in principle with six requirements; the full evaluation, workload results, and requirements are in `docs/spikes/M5-git-backend.md` ("Attachments and synchronization architecture").
+
+**Candidates:** Git LFS (as a store Plumo talks to itself, not through git-lfs filters and hooks) and deletable object stores (WebDAV, S3-compatible).
+
+**Still open:** which store provider is the default; whether downloads can be lazy; the retention and garbage-collection policy.
+
 ## D-12 — Graph view
 
 **Status:** optional, post-MVP. Derived from links; no separate graph database needed initially.
