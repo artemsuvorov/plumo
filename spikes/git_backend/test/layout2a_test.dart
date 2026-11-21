@@ -311,6 +311,77 @@ void main() {
       expect(st, <String>[' D Projects/Plan.md', ' D Welcome.md']);
       expect(needsDeletionConfirmation(st, 2), isTrue);
       expect(needsDeletionConfirmation(<String>[' D Welcome.md'], 30), isFalse);
+      // More than half, whatever the size; exactly half does not ask.
+      expect(
+        needsDeletionConfirmation(<String>[' D a.md', ' D b.md'], 3),
+        isTrue,
+      );
+      expect(needsDeletionConfirmation(<String>[' D a.md'], 2), isFalse);
+    });
+  });
+
+  group('copying a synced vault versus moving it', () {
+    test('a copy carries the same ID: detected, neither synced silently', () {
+      final String v = newVault('Vault', idA);
+      final String gitDir = newGitDir(idA);
+      commitAll(gitDir, v, 'first');
+      final SyncBinding binding = SyncBinding(
+        bindingId: 'b1',
+        vaultId: idA,
+        gitDir: gitDir,
+        workTree: v,
+      );
+      final String copy = s.dir('Vault copy');
+      _copyDir(v, copy);
+      expect(duplicateIdentities(<String>[v, copy]), <String, List<String>>{
+        idA: <String>[v, copy],
+      });
+      // Both pass the identity check on their own, which is why detection
+      // must come first; neither shows deletions.
+      expect(checkWorkTree(binding, copy), isA<WorkTreeOk>());
+      expect(statusAt(gitDir, copy), isEmpty);
+      expect(statusAt(gitDir, v), isEmpty);
+    });
+
+    test('making the copy independent: new ID, no binding, notes unchanged, '
+        'the original keeps its sync', () {
+      final String v = newVault('Vault', idA);
+      final String gitDir = newGitDir(idA);
+      commitAll(gitDir, v, 'first');
+      final SyncBinding binding = SyncBinding(
+        bindingId: 'b1',
+        vaultId: idA,
+        gitDir: gitDir,
+        workTree: v,
+      );
+      final String copy = s.dir('Vault copy');
+      _copyDir(v, copy);
+      final String before = read(copy, 'Welcome.md');
+      final VaultIdentity fresh = makeIndependentCopy(copy, idB);
+      expect(duplicateIdentities(<String>[v, copy]), isEmpty);
+      expect(read(copy, 'Welcome.md'), before);
+      expect(fresh.branch, 'vaults/$idB');
+      // The copy can no longer be mistaken for the synced vault.
+      expect(checkWorkTree(binding, copy), isA<WorkTreeOfOtherVault>());
+      expect(checkWorkTree(binding, v), isA<WorkTreeOk>());
+      expect(statusAt(gitDir, v), isEmpty);
+    });
+
+    test('moving keeps the ID: one folder, relinked', () {
+      final String v = newVault('Vault', idA);
+      final String gitDir = newGitDir(idA);
+      commitAll(gitDir, v, 'first');
+      final SyncBinding binding = SyncBinding(
+        bindingId: 'b1',
+        vaultId: idA,
+        gitDir: gitDir,
+        workTree: v,
+      );
+      final String moved = p.join(s.root.path, 'Moved');
+      Directory(v).renameSync(moved);
+      expect(duplicateIdentities(<String>[v, moved]), isEmpty);
+      expect(VaultIdentity.read(moved)!.vaultId, idA);
+      expect(statusAt(gitDir, relink(binding, moved).workTree), isEmpty);
     });
   });
 
@@ -492,7 +563,7 @@ void main() {
         ]).trim();
         final String backup = '$gitDir-backup';
         // A file-level backup of app support: the directory as it was.
-      _copyDir(gitDir, backup);
+        _copyDir(gitDir, backup);
         write(v, 'Welcome.md', '# Welcome\ntwo\n');
         commitAll(gitDir, v, 'two');
         push(gitDir, idA);

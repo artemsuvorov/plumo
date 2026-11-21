@@ -130,17 +130,39 @@ SyncBinding relink(SyncBinding binding, String folder) {
 }
 
 /// Whether a set of changes about to be committed needs the user's
-/// explicit confirmation because it deletes much of the vault, whatever
-/// the cause. [trackedNotes] is how many notes HEAD has.
+/// explicit confirmation, with a preview and the count of affected notes:
+/// it deletes more than half of the [trackedNotes] HEAD has, whatever the
+/// vault's size and whatever the cause (owner, 2026-11-22).
 bool needsDeletionConfirmation(List<String> statusLines, int trackedNotes) {
   final int deleted = statusLines
       .where((String l) => l.startsWith('D') || l.startsWith(' D'))
       .length;
-  if (trackedNotes == 0 || deleted == 0) {
-    return false;
+  return trackedNotes > 0 && deleted * 2 > trackedNotes;
+}
+
+/// Folders on this device that carry the same vault ID. Moving keeps the
+/// ID (one folder, relinked); a copy carries it too, so two folders with
+/// one ID are a copy that has not been told apart yet. Plumo syncs neither
+/// silently: the user relinks one or makes the other an independent vault.
+Map<String, List<String>> duplicateIdentities(Iterable<String> folders) {
+  final Map<String, List<String>> byId = <String, List<String>>{};
+  for (final String folder in folders) {
+    final VaultIdentity? id = VaultIdentity.read(folder);
+    if (id != null) {
+      (byId[id.vaultId] ??= <String>[]).add(folder);
+    }
   }
-  return deleted == trackedNotes ||
-      (deleted >= 10 && deleted * 2 > trackedNotes);
+  byId.removeWhere((String _, List<String> f) => f.length < 2);
+  return byId;
+}
+
+/// "Make an independent copy": the copy gets a new vault ID and no sync
+/// binding; it starts syncing, if the user wants, as a new vault with its
+/// own branch. No note is changed.
+VaultIdentity makeIndependentCopy(String copyFolder, String newVaultId) {
+  final VaultIdentity fresh = VaultIdentity(newVaultId);
+  fresh.write(copyFolder);
+  return fresh;
 }
 
 /// Conflict copies (prototype rule for the conflict-copy ADR): a copy is
