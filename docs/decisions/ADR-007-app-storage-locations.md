@@ -1,6 +1,6 @@
 # ADR-007: App storage locations, Android app-private vaults, and backup policy
 
-- Status: Accepted. Amended by ADR-015 (2026-11-22): a narrow exception for synchronized `.plumo/` metadata in synced vaults.
+- Status: Accepted. Amended by ADR-015 (2026-11-22): a narrow exception for synchronized `.plumo/` metadata in synced vaults. Amended by ADR-016 (2026-11-22): on Windows, app-managed state moves to a configurable app data root (default `%LOCALAPPDATA%\Plumo\Data`) found through a fixed bootstrap; not yet implemented. Android is unchanged.
 - Date: 2026-11-15
 - Resolves: D-01 in `docs/12-open-decisions.md`
 
@@ -17,7 +17,7 @@ The app also owns state that is not note content (vault registry, indexes, cache
 | Purpose | API (`path_provider`) | Windows | Android |
 |---|---|---|---|
 | User content: vaults and Markdown files | `getApplicationDocumentsDirectory()` | the user's Documents folder | app-private `app_flutter/` |
-| App-managed state: vault registry, indexes, caches, future sync/conflict metadata | `getApplicationSupportDirectory()` | `%APPDATA%\io.github.artemsuvorov\Plumo` | app-private `files/` |
+| App-managed state: vault registry, indexes, caches, future sync/conflict metadata | `getApplicationSupportDirectory()` today; on Windows the app data root of ADR-016 once implemented | today `%APPDATA%\io.github.artemsuvorov\Plumo`; with ADR-016 `%LOCALAPPDATA%\Plumo\Data` by default, or a folder the user chose | app-private `files/` (unchanged) |
 
 - New vaults are created as `<documents>/Plumo/<vault folder>/`. The folder name comes from the vault name given at creation and is validated as one safe path segment. It does not change if the vault's display name changes later. ID, folder name, display name, and collision rules are defined in "Vault identity and naming" in `docs/05-domain-and-filesystem.md`.
 - On Windows the user may also register an existing folder anywhere through a directory picker.

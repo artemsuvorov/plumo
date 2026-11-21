@@ -1,6 +1,6 @@
 # ADR-016: Configurable application data root on Windows, and portable mode
 
-- Status: Proposed (2026-11-22), for the owner's review. Nothing is implemented; Plumo still uses `getApplicationSupportDirectory()`. Revised 2026-11-22 at the owner's request: the retired root is a temporary rollback copy that Plumo deletes itself after a verified migration (section 7), and the data-root manager is independent of the sync type (sections 1 and 7).
+- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day at the owner's request: the retired root is a temporary rollback copy that Plumo deletes itself after a verified migration (section 7), the data-root manager is independent of the sync type (sections 1 and 7), the bootstrap is separate from every data root (section 3), one instance owns a root during a move, and the new root starts read-only until it passes validation (section 7). Nothing is implemented yet; Plumo still uses `getApplicationSupportDirectory()`. Implementation comes before M6.
 - Date: 2026-11-22
 - Amends (if accepted): ADR-007 (storage roots on Windows), ADR-015 (the sync subsystem's data lives in its area of the data root)
 - Related: ADR-012 (indexes), ADR-013 (link-update journals), `lib/main.dart` (the composition root)
@@ -26,7 +26,7 @@ The owner does not want Plumo to put persistent data unconditionally under the u
 
 Roaming AppData is meant for small settings that follow a user between domain computers. Large, frequently written SQLite databases and Git object stores do not belong there, and they are device-local by design (ADR-015: bindings and Git directories are per device). On machines with roaming profiles they would be copied at every sign-in and sign-out.
 
-## Decision (proposed)
+## Decision
 
 ### 1. One application data root, subsystem-owned areas beneath it
 
@@ -52,20 +52,27 @@ A single **app data root** holds every piece of persistent, device-local Plumo d
 
 ### 2. Where the root is
 
-- **Windows, standard installation:** `%LOCALAPPDATA%\Plumo` by default (not Roaming). The user can choose another folder, for example `D:\PlumoData`.
-- **Windows, portable mode** (section 6): `data\` beside the executable, only when explicitly enabled.
+- **Windows, standard installation:** `%LOCALAPPDATA%\Plumo\Data` by default (not Roaming). The user can choose another folder anywhere else, for example `D:\PlumoData`, on a local drive (network shares are refused in the first release, section 7).
+- **Windows, portable mode** (section 6, deferred to M8): `data\` beside the executable, only when explicitly enabled.
 - **Android: unchanged.** The root is `getApplicationSupportDirectory()` (app-private `files/`), as ADR-007 says, and is not user-configurable. Android's own storage settings handle moving an app to adoptable storage. No Android path changes, and no vault moves.
 
 ### 3. Bootstrap: the minimum in a predictable place
 
-- Standard installation: `%LOCALAPPDATA%\Plumo\bootstrap.json`, always on the user's local profile, holding only:
+- Standard installation: `%LOCALAPPDATA%\Plumo\bootstrap.json`, in a fixed location on the user's local profile, holding only:
   - a format version;
   - the root mode (`default` or `custom`);
   - the custom root's path;
   - the root's ID (below);
   - the state of a root change in progress, if any.
 - Nothing else goes there: no vault list, no settings, no credentials.
-- With the default root, the bootstrap sits inside the root itself.
+- **The bootstrap is independent of every data root** (owner, 2026-11-22). The fixed layout is:
+
+  ```text
+  %LOCALAPPDATA%\Plumo\bootstrap.json    the bootstrap, fixed
+  %LOCALAPPDATA%\Plumo\Data\            the default data root
+  ```
+
+  The bootstrap is never inside a data root, never copied by a root change, and never touched by retired-root cleanup. A custom root may be anywhere else, but never `%LOCALAPPDATA%\Plumo` itself or a folder that contains the bootstrap. The bootstrap is written atomically (temporary file, flush, rename) and is the only file Plumo keeps outside the data root on Windows.
 - Portable mode needs no bootstrap outside the executable's folder (section 6).
 
 ### 4. Every root identifies itself
@@ -73,7 +80,7 @@ A single **app data root** holds every piece of persistent, device-local Plumo d
 - Each root holds `plumo-data.json`: a format version, a random root ID created with the root, and its creation time.
 - At startup Plumo resolves the root from the bootstrap and checks that the marker exists and its root ID matches the bootstrap's. Only then does any subsystem open its area.
 - Stored data refers to the root's contents by relative path only. Subsystems refer to their own files relative to the root (the sync subsystem's bindings, for example). Vault locations stay absolute, because vaults are independent of the root. A root can then be moved as a whole without rewriting files.
-- **One Plumo process per root.** A lock file in the root, held while the app runs, stops a second instance (an installed and a portable copy, or two windows) from writing the same data. A second instance reports the root as busy.
+- **One Plumo process per root.** A lock file in the root, held while the app runs, stops a second instance (an installed and a portable copy, or two windows) from writing the same data. A second instance reports the root as busy. A root change also holds the bootstrap's lock (section 7).
 
 ### 5. Missing, unavailable, or unexpected root: a recovery state, never a silent start
 
@@ -91,7 +98,7 @@ Plumo must never create an empty root in place of a missing one, because that lo
 - First launch is the only time a root is created without asking: no bootstrap exists, and the default location has no marker.
 - Because `path_provider` creates folders silently, Plumo resolves the Windows root itself (known-folder lookup without creating anything), and creates directories only after the checks above.
 
-### 6. Portable mode (evaluated; proposed as an explicit, later mode)
+### 6. Portable mode (evaluated; deferred to M8 by the owner, 2026-11-22)
 
 - **Enabled only explicitly:** a marker file beside the executable (for example `plumo-portable.json`) switches it on. Plumo never infers portable mode from the install directory being writable.
 - **The root is `data\` beside the executable.** If the marker is present but the folder is not writable (for example a portable copy placed under Program Files, or on read-only media), Plumo shows an error state. It never falls back silently to `%LOCALAPPDATA%`.
@@ -104,7 +111,7 @@ Plumo must never create an empty root in place of a missing one, because that lo
   - FAT32 and exFAT give weaker durability and no permissions;
   - FAT32 limits files to 4 GB (large sync data could reach that);
   - antivirus scanning of an executable folder.
-- **Recommendation:** design the root resolver for it now (it is only another way to find the root), and implement and test it after the configurable root, around M8 packaging. Not needed for the first sync release.
+- **Decision (owner, 2026-11-22): deferred to M8.** The root resolver is designed so portable mode is only another way to find the root; it is implemented and tested with M8 packaging.
 
 ### 7. Changing the root: copy, verify, switch, restart, clean up
 
@@ -112,18 +119,21 @@ The old root is a **temporary rollback copy, not a backup** (owner, 2026-11-22).
 
 A root change runs while nothing else has the data open. The user chooses "Change data location" in Settings; Plumo restarts into a migration step before the composition root opens any store.
 
+**Only one Plumo instance may own a data root during a move.** The moving instance holds the lock of the current root and of the destination, and an exclusive lock on the bootstrap, for the whole move up to the end of verification. Another instance that starts meanwhile finds the root busy and waits or exits; it never reads or writes either root, and never writes the bootstrap.
+
 0. **Check the destination:**
-   - it is empty or new, writable, and not inside a vault, the current root, or the executable's folder;
+   - it is empty or new, writable, and not inside a vault, the current root, the executable's folder, or the folder that holds the bootstrap;
+   - it is on a local drive: **network shares are refused in the first release** (owner, 2026-11-22);
    - it has enough free space for the root's size plus a margin;
-   - warn about removable drives, network shares, and FAT32 or exFAT;
+   - warn about removable drives and FAT32 or exFAT;
    - a probe file can be written, flushed, renamed, and deleted.
 
    Then record the change in the bootstrap (state `copying`, old and new paths, a new root ID); the bootstrap still points at the old root.
 1. **Copy and verify the entire data root.** Every registered subsystem runs **prepare**. Then every file and folder of every area is copied, without following links and keeping relative paths, and checked: the same file list, and the same size and SHA-256 for every file. The new root's marker is written and read back.
 2. **Validate:** each registered subsystem runs **validate** against the new root. A rebuildable area that fails may be dropped and marked for rebuild; a durable area that fails stops the migration.
 3. **Switch the bootstrap atomically** (temporary file, flush, rename) to the new root, with the state `switched`, still naming the old root.
-4. **Restart and verify the new root works.** Plumo restarts on the new root. Before any editing is possible, it opens every store and each subsystem validates again in normal operation. No user change can be written before this step succeeds, so a rollback never loses one.
-5. **Mark the migration complete and delete the retired root.**
+4. **Restart into a read-only verification phase on the new root** (owner, 2026-11-22). Plumo opens every store and each subsystem validates again in normal operation, but **editing, autosave, sync, index writes, and every other write to the new root stay disabled** until all of them pass. The user sees that Plumo is checking the moved data. No user change can be written before this step succeeds, so switching back to the original never loses one.
+5. **Mark the migration complete, enable normal operation, and delete the retired root.**
    - The bootstrap records `complete`, and the old root's marker is changed to `retired`.
    - Plumo then deletes the retired root in the background.
    - It deletes a folder only if its marker carries the old root ID and the state `retired`. A folder whose marker is gone or different is not deleted; the cleanup is dropped and logged, because the folder may hold something else.
@@ -147,12 +157,12 @@ A root change runs while nothing else has the data open. The user chooses "Chang
 ### 8. Upgrading existing installations
 
 Installations created before this ADR keep their data in the Roaming folder. On the first start of a version with this change, if no bootstrap exists but the Roaming folder holds Plumo data:
-- Plumo moves it to the default root (`%LOCALAPPDATA%\Plumo`) with the lifecycle of section 7, including the automatic removal of the Roaming copy after the new root is verified;
+- Plumo moves it to the default root (`%LOCALAPPDATA%\Plumo\Data`) with the lifecycle of section 7, including the automatic removal of the Roaming copy after the new root is verified;
 - if the move fails, Plumo keeps running from the Roaming folder, which is untouched, and tries again at a later start.
 
 ## Effects on other decisions
 
-- **ADR-007:** the Windows row of "Storage roots" changes from `getApplicationSupportDirectory()` (Roaming) to the app data root, default `%LOCALAPPDATA%\Plumo`, configurable. The rule that app-managed state never lives in a vault stays, as does ADR-015's narrow `.plumo/` exception. Android's rows are unchanged, and so are vault locations on both platforms.
+- **ADR-007:** the Windows row of "Storage roots" changes from `getApplicationSupportDirectory()` (Roaming) to the app data root, default `%LOCALAPPDATA%\Plumo\Data`, configurable, found through the fixed bootstrap `%LOCALAPPDATA%\Plumo\bootstrap.json`. The rule that app-managed state never lives in a vault stays, as does ADR-015's narrow `.plumo/` exception. Android's rows are unchanged, and so are vault locations on both platforms.
 - **ADR-015:** the sync subsystem owns the `sync` area of the data root (durable). How its provider lays out data there is ADR-015's: with Git, bindings and Git directories under `<data root>/sync/`, named relative to the root. The sync subsystem implements prepare and validate through its provider abstraction. A missing root stops sync for every vault with the recovery state above; it is never read as "no sync data", which would start a re-initialization. Changing the root moves sync data like any durable area, with sync paused, and nothing Git-specific is part of the general data-root architecture.
 - **ADR-012 and ADR-013:** indexes and journals are areas of their subsystems and move with the root, unchanged in format. The index area is rebuildable; journals are durable and validated by their subsystem.
 - **`lib/main.dart`:** `getApplicationSupportDirectory()` is replaced by a root resolver that runs first (Windows: bootstrap, marker, lock; Android: the support directory) and can stop startup in a recovery state before any store opens. All stores already receive their directories from the composition root. Each subsystem gains its area registration (prepare and validate); feature code otherwise does not change.
@@ -173,8 +183,11 @@ Installations created before this ADR keep their data in the Roaming folder. On 
 - **Store the root path in the Windows registry.** Works, but is invisible to users and to portable mode; a small JSON bootstrap in a known folder is simpler to inspect and back up.
 - **Infer portable mode when the executable folder is writable.** Rejected: an installation in a writable folder would silently store data there.
 
-## Open questions for the owner
+## Decisions on the open questions (owner, 2026-11-22)
 
-- When to build it: before M6, so the first sync data lands in the right place (recommended), or as part of M6.
-- Whether portable mode is in scope for the first release, or later as recommended.
-- Whether a custom root on a network share is allowed (with a warning) or refused.
+- **Implementation:** before M6, so the first sync data lands in the data root.
+- **Portable mode:** deferred to M8 (section 6).
+- **Network shares:** refused as a data root in the first release (section 7).
+- **Retired data:** cleaned up automatically after a successful restart and verification (section 7).
+- **Bootstrap:** fixed at `%LOCALAPPDATA%\Plumo\bootstrap.json`, separate from every data root; the default root is `%LOCALAPPDATA%\Plumo\Data` (section 3).
+- **Android:** its storage design is unchanged (section 2).
