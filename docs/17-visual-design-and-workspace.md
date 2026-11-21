@@ -199,6 +199,7 @@ Shortcut map (Windows), settled in slice 6. Every binding is a command in the wo
 | `Ctrl+Shift+B` | Show or hide backlinks |
 | `Ctrl+,` | Open settings |
 | `Esc` | Leave Settings, an inline field, or a menu |
+| `[[` in a note, then `Up`/`Down`, `Enter` or `Tab`, `Esc` | Suggest notes to link; choose one; write the link; close the list |
 | Arrow keys | Move a focused divider |
 
 In the editor: `Tab` / `Shift+Tab` indent and outdent; `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` as usual. A key does nothing when its command cannot run (no tab open, no vault).
