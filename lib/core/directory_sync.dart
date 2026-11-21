@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 /// Makes the entries of [directory] durable: a file just renamed into it
 /// survives a power loss, not only a crash. Throws [FileSystemException]
@@ -14,8 +15,14 @@ typedef DirectorySync = Future<void> Function(Directory directory);
 /// - Windows: none. Windows documents no user-mode way to make a rename
 ///   durable short of flushing the whole volume, so the guarantee there
 ///   is scoped to crashes and termination, not power loss.
+///
+/// The sync is a blocking system call, so it runs on a short-lived
+/// isolate; it is still awaited, and its failure still reaches the caller.
 DirectorySync? platformDirectorySync() =>
-    Platform.isAndroid ? syncDirectoryPosix : null;
+    Platform.isAndroid ? _syncDirectoryOffUi : null;
+
+Future<void> _syncDirectoryOffUi(Directory directory) =>
+    Isolate.run(() => syncDirectoryPosix(directory), debugName: 'fsync');
 
 typedef _OpenC = Int32 Function(Pointer<Uint8> path, Int32 flags);
 typedef _OpenD = int Function(Pointer<Uint8> path, int flags);

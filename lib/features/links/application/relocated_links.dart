@@ -91,12 +91,20 @@ NewTargetOf relocatedTargets(
   List<VaultPath>? notesNow,
   VaultPath Function(VaultPath note)? later,
 }) {
-  final NoteLinkResolver before = NoteLinkResolver(relocation.notesBefore);
-  final NoteLinkResolver after = NoteLinkResolver(
-    notesNow ?? relocation.notesAfter,
-  );
-  final Map<VaultPath, VaultPath> moved = relocation.moved;
+  // Built on first use, not here: in the app that is on the scanner's
+  // isolate, so the UI isolate does not key every name of a large vault.
+  final List<VaultPath> afterNotes = notesNow ?? relocation.notesAfter;
+  NoteLinkResolver? beforeResolver;
+  NoteLinkResolver? afterResolver;
+  Map<VaultPath, VaultPath>? movedNotes;
   return (VaultPath note, LocatedWikiLink link) {
+    final NoteLinkResolver before = beforeResolver ??= NoteLinkResolver(
+      relocation.notesBefore,
+    );
+    final NoteLinkResolver after = afterResolver ??= NoteLinkResolver(
+      afterNotes,
+    );
+    final Map<VaultPath, VaultPath> moved = movedNotes ??= relocation.moved;
     final String target = link.parts.target;
     final LinkResolution was = before.resolve(
       target,
