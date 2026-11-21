@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:plumo/features/markdown/presentation/markdown_view.dart';
 import 'package:plumo/features/notes/presentation/note_editor_page.dart';
 
@@ -52,7 +53,16 @@ void main() {
 
   Future<void> chooseMode(WidgetTester tester, EditorMode mode) async {
     await tapWhenShown(tester, find.byTooltip('View mode'));
-    await tester.tap(find.text(mode.label).last);
+    // The item's label sits under an IgnorePointer; the item itself takes
+    // the tap.
+    await tester.tap(
+      find.ancestor(
+        of: find.text(mode.label).last,
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is CheckedPopupMenuItem,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
