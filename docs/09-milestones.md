@@ -392,7 +392,7 @@ Slices, in order. Each is a runnable increment with incremental commits:
 6. **In-note find.** Ctrl+F find bar per pane with next and previous and a match count, in Source, Live Preview, and Reading; on Android from the note menu. No replace.
 7. **Recoverable link-update journal.** The machinery of requirement 6, with its own ADR: plan and preview of a multi-note update, a journal with the original contents written before any note changes, apply with per-note verification, and finish, undo, or keep for an interrupted update on the next open. Tested with failures injected after every step.
 8. **Link updates on rename and move.** A non-modal notice offers to update the links a rename or move would break; the update goes through the preview and the journal of slice 7 and reports every note that could not be updated.
-9. **Optional.** `[[` suggestions in the editor; front matter shown as a muted properties block.
+9. **`[[` suggestions in the editor** (scope approved by the owner, 2026-11-21). While the caret is in an unfinished link's target, notes are suggested by title; choosing one inserts the shortest target that leads to it alone, revalidated against the vault's current files just before insertion, never from the index alone. A popup at the caret on Windows, a strip above the keyboard on Android; one undoable edit; text being composed by an input method is never lost or doubled. Front matter moved to the metadata milestone.
 
 Deliverables:
 - `[[Wiki Links]]` parser/resolution.
@@ -406,7 +406,7 @@ Acceptance:
 - Link resolution works with duplicate filenames and missing targets according to documented policy.
 - Backlinks/search update after create/edit/rename/move/delete and survive index rebuild.
 
-Out of scope for M4: tags and front-matter interpretation (D-07), aliases, embeds, unlinked mentions, graph view, replace in find, regular-expression search, renaming headings with link updates, and a file watcher (reconciliation on open and resume is the correctness path).
+Out of scope for M4: tags, front-matter interpretation and presentation (D-07; the metadata milestone), aliases, embeds, unlinked mentions, graph view, replace in find, regular-expression search, renaming headings with link updates, and a file watcher (reconciliation on open and resume is the correctness path).
 
 Estimate: 3–4 weeks (the original 2–3 did not count the backlinks panel and link updates).
 
@@ -494,6 +494,25 @@ Acceptance:
 - Known limitations are written down.
 
 Estimate: 2–4 weeks initially, with ongoing polish afterward.
+
+## Metadata milestone — front matter and tags (D-07)
+
+**Goal:** decide and implement how notes carry metadata, without making any metadata required. Split out of M4 by the owner (2026-11-21). Its place relative to M5–M8 is to be decided; tags are P1 (FR-13), so it comes before the first release.
+
+Deliverables:
+- **D-07 decided first, in an ADR:** front matter (delimiters `---` and `...`, YAML subset, a byte-order mark and CRLF, malformed blocks), inline tags, or both; title and tag precedence; date format; unknown fields preserved byte for byte.
+- **Interpretation:** a front-matter block is no longer read as Markdown. Today it shows as a rule and a heading, and that heading counts for heading anchors and search. Decide whether links inside it count as links (today they do, ADR-011, section 2), and what that means for backlinks and link updates.
+- **Presentation** in Reading, Source, and Live Preview, such as a muted properties block.
+- **Index:** a derivation-version change and rebuild for the new reading of headings, links, and search text.
+- **Sync and conflicts:** how front-matter edits merge (`docs/16-conflict-resolution.md`).
+- **Tags** (FR-13): parsing, an index of tags, and a way to find notes by tag.
+
+Acceptance:
+- Notes without metadata are unaffected and stay valid.
+- Front matter round-trips unchanged unless the user edits it; malformed front matter is shown, never lost.
+- Heading anchors, backlinks, search, and link updates follow the decided rules; tests cover the change from today's reading.
+
+Known limitation until then: a front-matter block shows as a rule plus a heading, and that heading counts for heading links and search.
 
 ## Optional later milestones
 

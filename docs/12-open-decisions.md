@@ -67,6 +67,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 **Provisional direction:** allow plain Markdown without metadata; support front matter if useful; preserve unknown fields. Decide title/tag precedence and date format.
 
+**Timing:** decided at the start of the metadata milestone (`docs/09-milestones.md`), which the owner split out of M4 on 2026-11-21. Until then front matter is ordinary Markdown (ADR-011, section 2).
+
 ## D-08 — Note identity and link rename semantics
 
 **Status: decided by the owner (2026-11-19); ADR-011 accepted (2026-11-19).** A note's identity is its normalized vault-relative path; the title is a display and lookup attribute; no IDs are written into files. Rename and move offer to update the links they would break and never rewrite silently. The original question is kept below for context.

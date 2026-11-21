@@ -118,9 +118,11 @@ What the app understands is decided by one parser (ADR-008): CommonMark with the
 | Images | Their description is shown; the image is not loaded (M10) | Link text colored |
 | Hard line breaks | Rendered | Plain text |
 | Raw HTML | Literal text | Plain text |
-| Footnotes, LaTeX, diagrams, front matter, `[[wiki links]]` | Literal text | Plain text |
+| Footnotes, LaTeX, diagrams | Literal text | Plain text |
+| `[[wiki links]]` | Shown by where they lead and followed (ADR-011, M4) | Styled; followed with Ctrl+click on Windows |
+| Front matter | No special handling: ordinary Markdown, so a `---` block at the top usually shows as a rule and a heading | Plain text |
 
-Front matter and wiki links get proper handling in M4.
+Wiki links got their handling in M4 (ADR-011). Front matter is not interpreted in M4: a `---` block at the top is ordinary Markdown, its text counts for search and headings, and a link in it counts as a link (ADR-011, section 2). Interpreting it, and how it is shown, belong to the metadata milestone with D-07 (`docs/09-milestones.md`).
 
 ### Encoding and line endings
 
