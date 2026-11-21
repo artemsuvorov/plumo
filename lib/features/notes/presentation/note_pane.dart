@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/rendering.dart' show RenderEditable;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,6 +30,10 @@ import '../domain/editor_mode.dart';
 import '../domain/entry_name.dart';
 import '../domain/text_find.dart';
 import 'default_editor_mode.dart';
+import '../../links/application/link_completion.dart';
+import '../../links/application/link_suggestions.dart';
+import '../../search/domain/title_search.dart';
+import 'link_suggestion_views.dart';
 import 'find_bar.dart';
 
 export '../domain/editor_mode.dart';
@@ -261,6 +266,25 @@ class NotePaneState extends State<NotePane> {
 
   bool _discardOnClose = false;
 
+  // [[ suggestions (M4 slice 9). Shown while the caret is in a link
+  // target; the list comes from the vault's catalog, which may be behind,
+  // and the link written is checked against the files when chosen.
+  LinkCompletion? _linkCompletion;
+  List<TitleMatch> _suggestions = const <TitleMatch>[];
+  int _suggestion = 0;
+  List<VaultPath>? _suggestionNotes;
+  bool _loadingSuggestionNotes = false;
+
+  /// The target start the user dismissed with Esc; nothing is suggested
+  /// there again until the caret leaves that link.
+  int? _suggestionsDismissedAt;
+
+  /// Where the desktop list goes, in the editor's coordinates.
+  Offset? _suggestionAt;
+  final GlobalKey _editorStack = GlobalKey();
+
+  bool get _suggesting => _linkCompletion != null && _suggestions.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -279,6 +303,9 @@ class NotePaneState extends State<NotePane> {
       () => _controller.scrolledTo(_scrollFraction(_editorScroll)),
     );
     _controller.addListener(_textMayHaveChanged);
+    _controller.addListener(_updateLinkSuggestions);
+    _editorFocus.addListener(_updateLinkSuggestions);
+    _editorScroll.addListener(_placeSuggestions);
     unawaited(_open());
   }
 
@@ -670,6 +697,184 @@ class NotePaneState extends State<NotePane> {
     });
   }
 
+  // --- [[ suggestions -------------------------------------------------------
+
+  /// Follows the caret: suggests notes while it is in a link's target.
+  void _updateLinkSuggestions() {
+    final TextSelection selection = _controller.selection;
+    final LinkCompletion? completion =
+        _mode.isEditing &&
+            _editorFocus.hasFocus &&
+            selection.isValid &&
+            selection.isCollapsed
+        ? linkCompletionAt(_controller.text, selection.baseOffset)
+        : null;
+    if (completion == null || completion.start == _suggestionsDismissedAt) {
+      if (completion == null) {
+        _suggestionsDismissedAt = null;
+      }
+      _hideSuggestions();
+      return;
+    }
+    final List<VaultPath>? notes = _suggestionNotes;
+    if (notes == null) {
+      _loadSuggestionNotes();
+      return;
+    }
+    final List<TitleMatch> found = linkSuggestions(notes, completion.query);
+    setState(() {
+      _linkCompletion = completion;
+      _suggestions = found;
+      _suggestion = _suggestion.clamp(0, found.isEmpty ? 0 : found.length - 1);
+    });
+    _placeSuggestions();
+  }
+
+  void _loadSuggestionNotes() {
+    if (_loadingSuggestionNotes) {
+      return;
+    }
+    _loadingSuggestionNotes = true;
+    unawaited(() async {
+      try {
+        final List<VaultPath> notes = await widget.notes.catalog.notes();
+        if (mounted) {
+          _suggestionNotes = notes;
+          _updateLinkSuggestions();
+        }
+      } on StorageFailure {
+        // No suggestions then; typing goes on as ever.
+      } finally {
+        _loadingSuggestionNotes = false;
+      }
+    }());
+  }
+
+  void _hideSuggestions() {
+    if (_linkCompletion == null && _suggestions.isEmpty) {
+      return;
+    }
+    setState(() {
+      _linkCompletion = null;
+      _suggestions = const <TitleMatch>[];
+      _suggestion = 0;
+      _suggestionAt = null;
+    });
+    // Listed again next time, so a note made meanwhile is there.
+    _suggestionNotes = null;
+  }
+
+  /// Places the desktop list under the caret, or above it when there is
+  /// no room below.
+  void _placeSuggestions() {
+    if (!_suggesting || PlumoDensity.of(context).isTouch) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final EditableTextState? field = _editorFocus.context
+          ?.findAncestorStateOfType<EditableTextState>();
+      final RenderBox? stack =
+          _editorStack.currentContext?.findRenderObject() as RenderBox?;
+      final LinkCompletion? completion = _linkCompletion;
+      if (!mounted || field == null || stack == null || completion == null) {
+        return;
+      }
+      final RenderEditable editable = field.renderEditable;
+      final Rect caret = editable.getLocalRectForCaret(
+        TextPosition(offset: _controller.selection.baseOffset),
+      );
+      final Offset below = stack.globalToLocal(
+        editable.localToGlobal(caret.bottomLeft),
+      );
+      final Offset above = stack.globalToLocal(
+        editable.localToGlobal(caret.topLeft),
+      );
+      final double height = _suggestions.length * 48 + Space.s;
+      final double top = below.dy + height > stack.size.height
+          ? (above.dy - height).clamp(0.0, stack.size.height)
+          : below.dy;
+      final double left = below.dx.clamp(
+        0.0,
+        (stack.size.width - LinkSuggestionList.width).clamp(
+          0.0,
+          double.infinity,
+        ),
+      );
+      final Offset at = Offset(left, top);
+      if (at != _suggestionAt) {
+        setState(() => _suggestionAt = at);
+      }
+    });
+  }
+
+  void _moveSuggestion(int by) {
+    if (_suggestions.isEmpty) {
+      return;
+    }
+    setState(() => _suggestion = (_suggestion + by) % _suggestions.length);
+  }
+
+  void _dismissSuggestions() {
+    _suggestionsDismissedAt = _linkCompletion?.start;
+    _hideSuggestions();
+  }
+
+  /// Writes the link to suggestion [index]: its target is checked against
+  /// the vault's files first, never taken from the catalog alone, and the
+  /// edit is made only if nothing changed meanwhile, as one undoable step.
+  Future<void> _chooseSuggestion(int index) async {
+    final NoteDocument? document = _document;
+    if (document == null || index >= _suggestions.length) {
+      return;
+    }
+    final TitleMatch chosen = _suggestions[index];
+    final TextEditingValue before = _controller.value;
+    final String? target = await widget.notes.linkTargetFor(
+      chosen.note,
+      from: document.path,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (target == null) {
+      _explain(
+        '"${chosen.title}" cannot be linked: it was moved or deleted, or '
+        'another note has the same name.',
+      );
+      _suggestionNotes = null;
+      _updateLinkSuggestions();
+      return;
+    }
+    final TextEditingValue now = _controller.value;
+    if (now.text != before.text || now.selection != before.selection) {
+      // Typed on, or moved, while the target was checked: suggest again for
+      // what is there now instead of writing into it.
+      return;
+    }
+    final LinkCompletion? completion = linkCompletionAt(
+      now.text,
+      now.selection.baseOffset,
+    );
+    if (completion == null) {
+      return;
+    }
+    final ({String text, int caret}) done = applyLinkCompletion(
+      now.text,
+      completion,
+      target,
+    );
+    // A fresh value with no composing range: text an input method was
+    // composing is part of what the target replaces, and the input method
+    // starts again after it.
+    _applyEdit(
+      document,
+      TextEditingValue(
+        text: done.text,
+        selection: TextSelection.collapsed(offset: done.caret),
+      ),
+    );
+  }
+
   void _explain(String message) {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
@@ -859,9 +1064,26 @@ class NotePaneState extends State<NotePane> {
     final MarkdownStyle look = MarkdownStyle.fromTheme(Theme.of(context));
     // The field spans the pane so that it scrolls from anywhere in it; its
     // padding keeps the text to the same centered column as Reading.
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) =>
-          _field(document, look, look.sideInset(constraints.maxWidth)),
+    final Offset? at = _suggestionAt;
+    return Stack(
+      key: _editorStack,
+      children: <Widget>[
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) =>
+              _field(document, look, look.sideInset(constraints.maxWidth)),
+        ),
+        // [[ suggestions at the caret, on desktop.
+        if (_suggesting && at != null && !PlumoDensity.of(context).isTouch)
+          Positioned(
+            left: at.dx,
+            top: at.dy,
+            child: LinkSuggestionList(
+              suggestions: _suggestions,
+              selected: _suggestion,
+              onChoose: (int i) => unawaited(_chooseSuggestion(i)),
+            ),
+          ),
+      ],
     );
   }
 
@@ -877,10 +1099,24 @@ class NotePaneState extends State<NotePane> {
     // left the field, and a Space typed next pressed whatever control had
     // taken focus (the title, a mode button) instead of typing a space,
     // which showed most in indented code blocks.
+    //
+    // While [[ suggestions show, the arrows choose among them, Enter or Tab
+    // writes the link, and Esc closes them.
+    final bool suggesting = _suggesting && !PlumoDensity.of(context).isTouch;
     return Shortcuts(
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.tab): _IndentIntent(),
-        SingleActivator(LogicalKeyboardKey.tab, shift: true): _OutdentIntent(),
+      shortcuts: <ShortcutActivator, Intent>{
+        if (suggesting) ...const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.arrowDown): _SuggestionIntent(1),
+          SingleActivator(LogicalKeyboardKey.arrowUp): _SuggestionIntent(-1),
+          SingleActivator(LogicalKeyboardKey.enter): _SuggestionIntent(0),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): _SuggestionIntent(0),
+          SingleActivator(LogicalKeyboardKey.tab): _SuggestionIntent(0),
+          SingleActivator(LogicalKeyboardKey.escape): _SuggestionIntent(null),
+        } else ...const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.tab): _IndentIntent(),
+          SingleActivator(LogicalKeyboardKey.tab, shift: true):
+              _OutdentIntent(),
+        },
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
@@ -889,6 +1125,19 @@ class NotePaneState extends State<NotePane> {
           ),
           _OutdentIntent: CallbackAction<_OutdentIntent>(
             onInvoke: (_) => _applyEdit(document, outdent(_controller.value)),
+          ),
+          _SuggestionIntent: CallbackAction<_SuggestionIntent>(
+            onInvoke: (_SuggestionIntent intent) {
+              switch (intent.move) {
+                case null:
+                  _dismissSuggestions();
+                case 0:
+                  unawaited(_chooseSuggestion(_suggestion));
+                case final int by:
+                  _moveSuggestion(by);
+              }
+              return null;
+            },
           ),
         },
         child: _textField(document, look, inset),
@@ -1135,7 +1384,12 @@ class NotePaneState extends State<NotePane> {
                         ),
                       ),
                       // On touch, formatting buttons above the keyboard.
-                      if (touch && _mode.isEditing)
+                      if (touch && _mode.isEditing && _suggesting)
+                        LinkSuggestionStrip(
+                          suggestions: _suggestions,
+                          onChoose: (int i) => unawaited(_chooseSuggestion(i)),
+                        )
+                      else if (touch && _mode.isEditing)
                         MarkdownToolbar(
                           controller: _controller,
                           undo: _undo,
@@ -1546,6 +1800,14 @@ class _Notice extends StatelessWidget {
       _ => const SizedBox.shrink(),
     };
   }
+}
+
+/// A key while [[ suggestions show: move by [move], 0 to choose, or null
+/// to close them.
+class _SuggestionIntent extends Intent {
+  const _SuggestionIntent(this.move);
+
+  final int? move;
 }
 
 class _IndentIntent extends Intent {
