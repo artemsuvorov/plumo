@@ -49,6 +49,14 @@ final class VaultIndexes {
     }
   }
 
+  /// Completes once every open index has caught up with its vault, for
+  /// measurements that should not include indexing.
+  Future<void> idleAll() async {
+    for (final Future<VaultIndex> index in _open.values.toList()) {
+      await (await index).idle();
+    }
+  }
+
   /// Closes every open index, as when the app stops.
   Future<void> closeAll() async {
     final List<Future<VaultIndex>> open = _open.values.toList();
