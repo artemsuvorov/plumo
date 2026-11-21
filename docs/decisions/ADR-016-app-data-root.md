@@ -1,6 +1,6 @@
 # ADR-016: Configurable application data root on Windows, and portable mode
 
-- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day at the owner's request: the retired root is a temporary rollback copy that Plumo deletes itself after a verified migration (section 7), the data-root manager is independent of the sync type (sections 1 and 7), the bootstrap is separate from every data root (section 3), one instance owns a root during a move, and the new root starts read-only until it passes validation (section 7); then, for the data-root milestone, reinstall recovery without a bootstrap (section 5) and a precise prepare for snapshot consistency (sections 1 and 7). Nothing is implemented yet; Plumo still uses `getApplicationSupportDirectory()`. Implementation comes before M6.
+- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22; revised the same day at the owner's request: the retired root is a temporary rollback copy that Plumo deletes itself after a verified migration (section 7), the data-root manager is independent of the sync type (sections 1 and 7), the bootstrap is separate from every data root (section 3), one instance owns a root during a move, and the new root starts read-only until it passes validation (section 7); then, for the data-root milestone, reinstall recovery without a bootstrap (section 5) and a precise prepare for snapshot consistency (sections 1 and 7); and finally a startup and migration protocol in place of locks across a restart (section 4) and an explicit Browse for existing data folder (section 5). Nothing is implemented yet; Plumo still uses `getApplicationSupportDirectory()`. Implementation comes before M6.
 - Date: 2026-11-22
 - Amends (if accepted): ADR-007 (storage roots on Windows), ADR-015 (the sync subsystem's data lives in its area of the data root)
 - Related: ADR-012 (indexes), ADR-013 (link-update journals), `lib/main.dart` (the composition root)
@@ -78,7 +78,7 @@ A single **app data root** holds every piece of persistent, device-local Plumo d
   %LOCALAPPDATA%\Plumo\Data\            the default data root
   ```
 
-  The bootstrap is never inside a data root, never copied by a root change, and never touched by retired-root cleanup. A custom root may be anywhere else, but never `%LOCALAPPDATA%\Plumo` itself or a folder that contains the bootstrap. The bootstrap is written atomically (temporary file, flush, rename) and is the only file Plumo keeps outside the data root on Windows.
+  The bootstrap is never inside a data root, never copied by a root change, and never touched by retired-root cleanup. A custom root may be anywhere else, but never `%LOCALAPPDATA%\Plumo` itself or a folder that contains the bootstrap. The bootstrap is written atomically (temporary file, flush, rename) and, with the instance lock beside it (section 4), is all Plumo keeps outside the data root on Windows.
 - Portable mode needs no bootstrap outside the executable's folder (section 6).
 
 ### 4. Every root identifies itself
@@ -86,7 +86,16 @@ A single **app data root** holds every piece of persistent, device-local Plumo d
 - Each root holds `plumo-data.json`: a format version, a random root ID created with the root, and its creation time.
 - At startup Plumo resolves the root from the bootstrap and checks that the marker exists and its root ID matches the bootstrap's. Only then does any subsystem open its area.
 - Stored data refers to the root's contents by relative path only. Subsystems refer to their own files relative to the root (the sync subsystem's bindings, for example). Vault locations stay absolute, because vaults are independent of the root. A root can then be moved as a whole without rewriting files.
-- **One Plumo process per root.** A lock file in the root, held while the app runs, stops a second instance (an installed and a portable copy, or two windows) from writing the same data. A second instance reports the root as busy. A root change also holds the bootstrap's lock (section 7).
+- **One Plumo process per root.** Two locks, both taken at every start: the instance lock beside the bootstrap, and a lock file in the root, held while the app runs. Together they stop a second instance (another window, another Windows account pointing at the same root, or later a portable copy) from writing the same data. A second instance reports the root as busy.
+
+**Startup and migration protocol** (owner, 2026-11-22). An operating-system lock is released when its process exits, so no lock can span a restart. Exclusive ownership comes from locks taken at every start plus migration state persisted on disk:
+1. **Every Plumo instance first takes the instance lock** (`%LOCALAPPDATA%\Plumo\instance.lock`, beside the bootstrap, an exclusive operating-system lock) before it reads the bootstrap or opens any application data. If it cannot, it reports that Plumo is already running and opens nothing.
+2. It reads the bootstrap. If a root change is recorded as not complete, the instance enters **migration recovery** and opens no store normally. Recovery resumes, rolls back, or continues cleanup as the recorded state says, before anything else.
+3. It takes the **root lock** (`plumo.lock` in the root) of the root it will use; in migration recovery, of both the source and the destination.
+4. It checks the root's marker and its **migration lease** (`migration.json` in the root): a persistent record, written into both roots when a move starts and removed when it completes or is rolled back. It names the move and its state, and it is excluded from the copy and the hashes, like the lock file. A root with a lease of an incomplete move is never opened normally, whoever finds it: another Windows account, a later portable copy, or an instance whose bootstrap was lost. That instance enters migration recovery if its bootstrap names the move, and otherwise reports the folder as busy with an unfinished move.
+5. Only then are stores opened.
+
+**Before the restart** of a move, the bootstrap's state and both leases are written and flushed. The process then exits and its locks are released. The next instance follows steps 1 to 5: it takes the locks again, finds the move incomplete, and continues it in the read-only verification phase. A competing instance that starts in the gap either gets the instance lock first, finds the same state, and continues the same recovery, or reports busy. None opens the source or the destination normally until the move is complete. The source therefore stays unmodified and a valid rollback target without any lock spanning the restart.
 
 ### 5. Missing, unavailable, or unexpected root: a recovery state, never a silent start
 
@@ -94,16 +103,25 @@ Plumo must never create an empty root in place of a missing one, because that lo
 
 | Situation at startup | What Plumo shows |
 |---|---|
-| Configured root's drive or folder is missing (unplugged drive, network share down, renamed folder) | "Plumo's data folder is not available" with the path. Options: **Try again**; **Locate the data folder** (pick a folder; accepted only if its marker carries the expected root ID); **Use a different data folder** (explicit, see below). Nothing is created. |
+| Configured root's drive or folder is missing (unplugged drive, network share down, renamed folder) | "Plumo's data folder is not available" with the path. Options: **Try again**; **Browse for existing data folder** (validated as below; a folder with a different root ID needs the user's confirmation); **Use a different data folder** (explicit, see below). Nothing is created. |
 | Folder exists but has no marker, or another root's ID | "This is not Plumo's data folder." The same options. |
 | Root is read-only or full | An error state with the reason. No writes are attempted that could leave partial files. |
-| Bootstrap unreadable | Do not overwrite it. Offer to locate the data folder or start a new one. |
+| Bootstrap unreadable | Do not overwrite it. Offer **Browse for existing data folder** or an explicit new data folder. |
+| A root holds the lease of an unfinished move | Migration recovery if the bootstrap names the move; otherwise "This data folder is in the middle of a move" and nothing is opened. |
 | Root is locked by another instance | "Plumo is already running with this data folder." |
 
 - "Use a different data folder" can mean **start a new, empty root**. Only the user can choose that, explicitly, with a warning that the registry, settings, and sync history in the missing root will not be there. Vault folders are never touched; they can be added again, and their `.plumo/vault.json` identities let sync reconnect (ADR-015, section 4).
 - **A missing bootstrap does not prove a fresh installation** (owner, 2026-11-22). After a Windows reinstall, the bootstrap on C: is gone while a custom root on another drive survives.
-  - With no bootstrap, Plumo creates nothing. It looks for a marked root at the default location and for legacy Roaming data, then shows a setup screen: use an existing data folder (offered first, and preselected when one was found), move data from an earlier version, or set up a new data folder.
-  - An existing folder is accepted only with a valid marker (a known format, not `retired`, not locked) and after the read-only verification phase (section 7); only then is a new bootstrap written.
+  - With no bootstrap, Plumo creates nothing. It looks for a marked root at the default location and for legacy Roaming data, then shows a setup screen: use an existing data folder (offered first, preselected when one was found, and always with **Browse for existing data folder**), move data from an earlier version, or set up a new data folder.
+  - An existing folder is accepted only after the checks below, including the read-only verification phase (section 7); only then is a new bootstrap written.
+- **Browse for existing data folder** (owner, 2026-11-22): automatic discovery cannot find an arbitrary location, such as a custom root on D: after a Windows reinstall. So the setup screen and every recovery screen offer an explicit **Browse for existing data folder** (a folder picker). A picked folder is adopted only after checking:
+  - **its marker:** present and readable;
+  - **its format version:** supported (one from a newer Plumo is refused with "update Plumo first");
+  - **its state:** not `retired` (its successor is named), no lease of an unfinished move (migration recovery is offered instead), not locked by another instance;
+  - **its location:** a local folder (network shares refused);
+  - **its contents:** every registered subsystem validates its area in the read-only verification phase.
+
+  Only then is a bootstrap written that points at it. If the bootstrap still names another root ID, the user confirms that this is a different data folder. Nothing in the folder is changed by the checks.
   - A new, empty root is created only when the user chooses it.
 - Because `path_provider` creates folders silently, Plumo resolves the Windows root itself (known-folder lookup without creating anything), and creates directories only after the checks above.
 
@@ -128,7 +146,7 @@ The old root is a **temporary rollback copy, not a backup** (owner, 2026-11-22).
 
 A root change runs while nothing else has the data open. The user chooses "Change data location" in Settings; Plumo restarts into a migration step before the composition root opens any store.
 
-**Only one Plumo instance may own a data root during a move.** The moving instance holds the lock of the current root and of the destination, and an exclusive lock on the bootstrap, for the whole move up to the end of verification. Another instance that starts meanwhile finds the root busy and waits or exits; it never reads or writes either root, and never writes the bootstrap.
+**Only one Plumo instance may own a data root during a move.** The moving instance holds the instance lock and the root locks of the source and the destination. When the move starts, it writes the migration lease into both roots and the move's state into the bootstrap. Across the restart, ownership is kept by the startup protocol of section 4, not by a lock: the next instance reacquires the locks and continues the move. Any other instance finds the move incomplete and enters migration recovery or reports busy. It never opens either root normally, and only the instance in migration recovery writes the bootstrap.
 
 0. **Check the destination:**
    - it is empty or new, writable, and not inside a vault, the current root, the executable's folder, or the folder that holds the bootstrap;
@@ -138,7 +156,7 @@ A root change runs while nothing else has the data open. The user chooses "Chang
    - a probe file can be written, flushed, renamed, and deleted.
 
    Then record the change in the bootstrap (state `copying`, old and new paths, a new root ID); the bootstrap still points at the old root.
-1. **Copy and verify the entire data root.** The move runs in a dedicated startup mode with no background work scheduled. Every registered subsystem runs **prepare** (section 1). The source's file list, sizes, and hashes are recorded and compared again after the copy, and any change aborts the move. The source root stays exclusively owned (its lock held, across the restart) until the destination has passed the read-only verification phase. Then every file and folder of every area is copied, without following links and keeping relative paths, and checked: the same file list, and the same size and SHA-256 for every file. The new root's marker is written and read back.
+1. **Copy and verify the entire data root.** The move runs in a dedicated startup mode with no background work scheduled. Every registered subsystem runs **prepare** (section 1). The source's file list, sizes, and hashes are recorded and compared again after the copy, and any change aborts the move. The source root stays exclusively owned until the destination has passed the read-only verification phase: by its lock while this process runs, and by the startup protocol and the migration lease across the restart (section 4). Then every file and folder of every area is copied, without following links and keeping relative paths, and checked: the same file list, and the same size and SHA-256 for every file. The new root's marker is written and read back.
 2. **Validate:** each registered subsystem runs **validate** against the new root. A rebuildable area that fails may be dropped and marked for rebuild; a durable area that fails stops the migration.
 3. **Switch the bootstrap atomically** (temporary file, flush, rename) to the new root, with the state `switched`, still naming the old root.
 4. **Restart into a read-only verification phase on the new root** (owner, 2026-11-22). Plumo opens every store and each subsystem validates again in normal operation, but **editing, autosave, sync, index writes, and every other write to the new root stay disabled** until all of them pass. The user sees that Plumo is checking the moved data. No user change can be written before this step succeeds, so switching back to the original never loses one.
@@ -161,7 +179,7 @@ A root change runs while nothing else has the data open. The user chooses "Chang
 
 **What the user sees:** that Plumo is moving its application data, its progress, and the result. Moving data, checking it, done, or the move was undone with a plain reason. No folder structure, subsystem names, Git, repositories, or other sync-backend terms. Detailed reasons go to logs.
 
-**Pointing at an existing root** (moved by hand, or kept on D: across a Windows reinstall, when the bootstrap is gone; section 5) is accepted through "Use an existing data folder" or "Locate the data folder" when its marker is valid, followed by the read-only verification phase. No copy is made. After a reinstall, a root on another drive comes back with vaults, settings, and sync data intact.
+**Pointing at an existing root** (moved by hand, or kept on D: across a Windows reinstall, when the bootstrap is gone; section 5) is accepted through **Browse for existing data folder** after the checks of section 5, including the read-only verification phase. No copy is made. After a reinstall, a root on another drive comes back with vaults, settings, and sync data intact.
 
 ### 8. Upgrading existing installations
 
