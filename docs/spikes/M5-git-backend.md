@@ -232,3 +232,117 @@ Still not validated: a physical arm64 device and release builds (slice 8, mandat
 - confirmation before deleting more than half of the tracked notes;
 - branch per vault kept as an option, with the default decided in M7;
 - existing repositories refused in the first release.
+
+## Attachments and synchronization architecture
+
+Added to M5 by the owner on 2026-11-22, before Git is selected as Plumo's long-term sync architecture: Markdown notes and binary attachments have different requirements, and Git being a good fit for notes does not make it the best fit for images, PDFs, and other large files. Slice 4 continues as a Git remote-operations prototype; **no backend is selected until this evaluation is accepted.**
+
+Requirements set by the owner:
+- Attachments remain **ordinary local files in the vault**. The user neither knows nor cares whether Git, LFS, or another transport moves them.
+- The storage abstraction stays **independent of the sync provider**.
+- **No LFS or other backend dependency is added to Plumo** during the evaluation. (The spike gained `crypto` as a dev dependency for SHA-256; Plumo's `pubspec.yaml` is unchanged.)
+
+Code: `spikes/git_backend/test/attachments_test.dart`, 14 tests, Windows 11 host, about 3 minutes. Versions: command-line Git 2.47.1 and git-lfs 3.6.0 (both as the reference; neither exists on Android), git2dart 0.5.6 with libgit2 1.9.7. Remotes are local bare repositories reached through `file://` URLs, so Git uses its pack protocol and git-lfs its standalone file transfer, as against a server. Attachments are random bytes, as incompressible as JPEG, PNG, or PDF content; 6 MiB stands for a large phone photo. Transfer sizes are Git's own progress figures for large transfers, and the size of the thin pack the sender's `pack-objects` builds for small ones (Git prints no figure for those).
+
+### What git2dart actually does with Git LFS
+
+Established from the git2dart 0.5.6, git2dart_binaries 1.14.1, and git_dart 0.4.0 sources and by tests, not assumed:
+
+- **No LFS support anywhere in the stack.** Neither git2dart nor git2dart_binaries mentions LFS. libgit2 registers only its built-in `crlf` and `ident` filters: `git_filter_lookup("lfs")` returns null (test).
+- **Configured filter drivers are not run.** `git lfs install --local` writes `filter.lfs.clean`, `smudge`, `process`, and `required` into the repository's configuration. libgit2 runs no external filter commands, so git2dart's `Index.add` stored the **whole 6 MiB file** as the blob where Git with git-lfs stored a 132-byte pointer. A repository staged this way is inconsistent for every git-lfs user of it.
+- **Status depends on the stat cache.** In a clean LFS repository made by Git, git2dart's status (with the slice-2 flags) is clean while the index's timestamps match the file. Once the file is written again with **identical bytes**, it reports ` M Assets/photo.jpg`: libgit2 hashes the raw file and compares it with the pointer blob. Git with git-lfs still reports it clean. Any rewrite, a restore, or a copy from another device would make every attachment look modified.
+- **Clone and checkout write pointer text** (`version https://git-lfs.github.com/spec/v1`, `oid sha256:…`, `size …`) into the working tree instead of the image.
+- **Push sends Git objects only.** git-lfs uploads objects from its `pre-push` hook; libgit2 runs no hooks, and Plumo turns hooks off for every backend (slice 2). With hooks off, command-line Git pushed the pointers and **the LFS store stayed empty**; a clone with git-lfs then failed (exit 128) while downloading the missing object. One such push breaks the repository for every other device.
+- **A custom filter is not available as an API.** libgit2's `git_filter_register` is present in git2dart_binaries' raw generated bindings, but git2dart wraps none of it. A Dart filter would need native callbacks invoked on whichever thread runs libgit2, and an LFS transfer client would still be missing. Plumo does not need a filter anyway: it builds commits from bytes it holds and never checks note files out (constraint 4).
+- **Shallow fetch:** libgit2 1.9's fetch options have a `depth` field, but git2dart's `fetch` and `clone` never set it, so a shallow first sync needs raw calls too.
+- **git_dart** can carry an in-process clean/smudge pair (`FilterDriver`), but it supports no `filter-process` protocol and has no LFS transfer client either.
+
+**Conclusion:** with either library, "Git LFS" means Plumo implements the LFS client itself: pointer creation, the batch API, the transfer, verification, a local object cache, and the status of attachment paths. The prototype below shows that this works without filters, hooks, or a checkout, and that the result is an ordinary LFS repository for git-lfs.
+
+### Workloads and results
+
+| | Workload | Result |
+|---|---|---|
+| W1 | Ten 6 MiB images, one commit | Pushed 60.0 MiB; the remote holds 60.0 MiB; a fresh clone receives 60.0 MiB. |
+| W2 | One 6 MiB image replaced ten times, each version pushed; a second device pulls after each | Every incremental fetch 6.0 MiB. The remote holds all 11 versions (66.0 MiB, unchanged by `gc`); a fresh clone receives 66.0 MiB for one 6 MiB image. |
+| W3 | Ten 4 KiB edits in place of an uncompressed 6 MiB file (TIFF, layered design file) | Thin-pack deltas: each push and fetch 4.6 KiB. The remote's loose objects grew by 60.0 MiB until `gc` packed them to 6.1 MiB; a fresh clone receives 6.1 MiB. Re-saved JPEG, PNG, or PDF files change almost every byte and behave like W2. |
+| W4 | The same 6 MiB scan saved on two devices, at the same path and once more under another name | Stored once (remote 6.0 MiB after `gc`, merge without conflict). **Not transferred once:** device B fetched 6.0 MiB it already had, because negotiation is by commits, not by content. For B's push, command-line Git's default sparse walk would send 6.0 MiB again for the new path (0.5 KiB with the full walk); git2dart wrote 1.6 KiB. |
+| W5 | One image replaced differently on two devices | `CONFLICT (content)`. The index keeps base, this device's, and the other device's versions (stages 1, 2, 3); the working tree keeps this device's. Git can only detect; keeping both is the app's job. |
+| W6 | The ten W1 images deleted and pushed | Nothing freed: the remote still holds 60.0 MiB after `gc --prune=now`, and a fresh clone of a vault with no attachments receives 60.0 MiB. Only rewriting history on every device and the remote frees it. |
+| L1 | W2 through Git LFS | Remote Git objects 4.6 KiB; the LFS store holds all 11 versions (66.0 MiB); a fresh clone receives 4.4 KiB of Git objects and 6.0 MiB of LFS objects (current version only). |
+| L2 | LFS push with hooks off | LFS store empty; clone with git-lfs fails; clone skipping the smudge has pointer text in place of the image. |
+| P1 | Plumo-built LFS pointers with git2dart | The vault keeps the real photo. Plumo stores the object under its SHA-256 in the remote's LFS store (standing in for an upload through the batch API), builds the pointer blob and trees in memory, commits, and pushes with git2dart. Remote Git objects 1.7 KiB. Command-line Git with git-lfs clones it and gets the real photo; a second git2dart device reads the pointer from the fetched tree, fetches and verifies the object, and writes the ordinary file. |
+| P2 | A content-addressed store (SHA-256, atomic writes, verified reads) | The scan at three paths on two devices is uploaded once. 11 cover versions plus the scan: 72.0 MiB; collecting everything not referenced by the last three synced states frees 48.0 MiB, and every kept reference still reads back. |
+
+### The five architectures compared
+
+1. **Git for the whole vault**, attachments as ordinary blobs.
+2. **Git + Git LFS** as git-lfs does it: filters and hooks.
+3. **Git for Markdown and metadata, attachments in a separate content-addressed layer**: the vault keeps ordinary files; the Git tree records a reference for each attachment path (either an LFS-format pointer at the attachment's own path, as in P1, or a manifest under `.plumo/`); objects move through an attachment store behind a provider-independent port. The LFS batch API of the Git host is one possible store, implemented by Plumo, not by git-lfs.
+4. **File-based synchronization** (WebDAV, or a Syncthing-style peer protocol) for the whole vault.
+5. **A dedicated, provider-independent sync backend** (a Plumo sync service, hosted or self-hosted).
+
+| Criterion | 1: Git only | 2: Git + git-lfs | 3: Git + content-addressed layer | 4: File-based | 5: Dedicated backend |
+|---|---|---|---|---|---|
+| Repository growth, history | Every version of every attachment forever (W2, W6) | Git stays small; the LFS store keeps every version (L1) | Git stays small; the store keeps what the retention rule keeps (P2) | No history unless the app keeps one; the server holds the current files | As designed |
+| Large first sync | All history (66 MiB for one 6 MiB image); git2dart cannot fetch shallow | Current versions only | Current versions only, or fewer with lazy download | Current files | Current files |
+| Incremental transfer | Each new version in full; deltas only for in-place edits of uncompressed files (W3) | Each new version in full | Each new version in full, once per content | Each changed file in full, per file | As designed (chunking possible) |
+| Binary versioning and conflicts | Detected, three versions kept in the index (W5); history keeps them | Detected through the pointers | Detected by comparing the reference with the base reference; the app keeps both | Last-writer or conflict files; a base exists only if the app keeps one | As designed |
+| Deduplication | Storage yes; transfer no for independent additions (W4) | Storage and transfer by SHA-256 | Storage and transfer by SHA-256 (P2) | None across paths | As designed |
+| Offline and lazy download | Everything is local; no lazy download | Lazy possible (pointer without object) | Full by default; lazy possible as tracked state in app support | Full, or provider-specific | As designed |
+| Deletion, recovery, GC | Recovery from history; space never reclaimed short of rewriting history everywhere | Recovery from history; on GitHub, LFS objects are deleted only by deleting the repository | Recovery while retained; space reclaimed by a collection rule Plumo controls | Provider trash or versioning, if any | As designed |
+| Hosting, quotas, portability | Any Git host; GitHub warns above 50 MiB per file, rejects above 100 MiB, recommends repositories under 1 GB (5 GB strongly) | LFS on GitHub, GitLab, Bitbucket, Gitea/Forgejo; GitHub Free: 10 GiB storage and 10 GiB transfer a month, then paid or blocked | Store chosen per account: LFS on the same host (same credentials), WebDAV, S3-compatible storage; swappable behind the port | Many WebDAV providers and self-hosting; a peer protocol needs no server but needs devices online together | Plumo or the user runs and pays for a service |
+| Windows and Android complexity | Lowest: the Git backend already in the spike | High: git-lfs is a program that cannot run on Android; Plumo would reimplement it anyway (see above) | Moderate: a pointer or manifest format, an HTTP client for one store, a local object cache, status of attachment paths, GC | Moderate for WebDAV, without history or atomic multi-file commits; very high for a peer protocol (Android background limits) | Highest: server, accounts, security, operations |
+| Fit with app-owned storage and writes | Good for bytes, but git2dart has no streaming blob API, and blobs are read whole | Poor: built on filters, hooks, and checkout, which Plumo does not use | Good: Plumo hashes, verifies, and writes through its storage; the Git tree never holds attachment bytes | Good, but conflict policy and the merge base move into the app | Good, as designed |
+
+### Findings for Plumo, whichever architecture
+
+- **What enters Git history stays there** (W6). Whether attachments go into Git must be decided before the first release syncs one: removing them later rewrites history on the remote and on every device.
+- **Git is not content-addressed on the wire** (W4): two devices adding the same photo both transfer it. A content-addressed layer asks "do you have this hash?" before sending.
+- **Binary conflicts are never merged.** Detection works in every architecture with a base; the resolution is keep this, keep the other, or keep both, with the other version as a conflict copy under the M5 rules (`docs/16-conflict-resolution.md`, tier 5).
+- **A missing attachment is never a deletion.** With lazy download, "not downloaded yet" is state in app support, never a placeholder file in the vault, and sync must not read an absent file as deleted.
+- **Garbage collection must respect offline devices.** An object may be referenced by a state another device has not pushed yet; collection keeps everything referenced by retained history and by anything unreferenced for less than a grace period.
+- **Plumo's write path holds whole files in memory** (`VaultStorage.writeBytes` takes a `List<int>`, and git2dart reads blobs whole). Large attachments on Android need a streamed, hash-verified write through Plumo's storage (temporary file, then atomic rename).
+
+### Recommendation
+
+- **Markdown and synchronized metadata: Git** stays the candidate, with slice 4 onward continuing as planned.
+- **Attachments: option 3.** Ordinary files in the vault; content-addressed objects (SHA-256) behind a provider-independent attachment-store port (has, put, get, list, delete); the Git tree records the reference. Within the Git adapter, prefer **LFS-format pointers at the attachment's own path** over a private manifest: it is an open format, and ordinary git-lfs clones get the real files (P1). The host's LFS store is one candidate store, with the credentials Git already has.
+- **Reject option 2 as git-lfs does it**: its filters and hooks do not exist in Plumo's Git stack and cannot be relied on (the git2dart findings above, and L2). Option 3 with LFS pointers keeps everything option 2 offers, under Plumo's control.
+- **Reject option 1 for attachments** beyond a first release that does not sync them: history growth, full-history first syncs, no reclaimable space, and GitHub's per-file and repository limits.
+- **Option 4 is not a replacement for Git for notes** (no history, no merge base, no atomic multi-file commit), but WebDAV is a good candidate **store** for option 3, where objects are immutable and keyed by hash.
+- **Reject option 5 for now**: running a service contradicts the personal-use, no-companion-service goals. The port keeps it possible later.
+- Still open after the owner's review (below): whether lazy download is in the first attachment release (proposed: no; full download, offline-first).
+
+### Owner's review (2026-11-22)
+
+**Approved in principle:** Git for Markdown and synchronized metadata, with a separate content-addressed attachment layer. Nothing is implemented, no attachment dependency is added to Plumo, and this evaluation stays on its own branch, unmerged. Requirements the attachment design must meet before it is settled:
+
+1. **The canonical model is independent of Git LFS.** The attachment model and the store interface name objects by content hash and size only. LFS pointer encoding, `.gitattributes`, and the LFS batch API belong in the Git adapter (and an LFS store adapter), never in the model, the port, or the UI.
+2. **Vault files are always the real bytes, never pointer text.** The Git adapter computes attachment status itself (the file's hash against the reference in the tree or index), stages attachment references itself, and never lets libgit2 check out, reset, or restore an attachment path. Required tests, for the attachment milestone:
+   - status: an unchanged attachment is clean, including after it is rewritten with identical bytes, restored, or copied from another device (git2dart's own status reports these as modified; see above);
+   - staging: what enters the index for an attachment path is the reference, never the file's bytes, and never a pointer computed from a partly written file;
+   - checkout and fetch: no attachment path receives pointer text, on either platform;
+   - materialization: a downloaded object reaches the vault only after its hash and size are verified, through Plumo's storage, atomically.
+3. **Objects before commits.** Every object a commit references is uploaded and verified on the store (present, with the expected size and hash) before that commit is pushed. A remote Git tree never references a missing object; an upload failure stops the push and leaves the commit local and retryable. L2 shows what happens otherwise.
+4. **Garbage-collection safety.** An object is preserved while it is referenced by:
+   - any commit in retained history (deleting or replacing a current attachment never makes its old object disposable by itself);
+   - an unresolved conflict, or a conflict copy, on any device;
+   - a device that has not synchronized since the object was last referenced: devices that may still push a reference are not knowable, so collection needs a per-device record of the last synchronized state, or a conservative grace period, or both;
+   - an upload in progress (objects are written before the commits that reference them, requirement 3).
+   Collection is a separate, explicit operation; sync never deletes objects. Its rule is part of the attachment design, with a test for each case above.
+5. **Streaming and atomic materialization before large attachments.** Hashing, upload, download, and verification stream through bounded buffers; downloads go to a temporary file in the same folder, are verified, then renamed into place. Whole-file loading (`VaultStorage.writeBytes` with a `List<int>`, git2dart's whole-blob reads) is not acceptable long term, especially on Android. Until streaming exists, large attachments are not supported.
+6. **GitHub LFS is a candidate, not the default.** On GitHub, deleted LFS objects free no quota short of deleting the repository, so retention and long-term storage cost decide it. A **deletable object store** (WebDAV or S3-compatible) is evaluated alongside it, on the same criteria, before a default is chosen.
+
+**M6 scope:** synchronization covers Markdown notes and `.plumo/` metadata only. Other files stay local and are shown clearly as not synced; none enters Git history. Attachment synchronization is a later milestone.
+
+### Not validated
+
+The 14 workload tests ran on the Windows host only, against local `file://` remotes. Not validated:
+- **Android:** no run at all (no command-line Git or git-lfs there; git2dart's behavior is the same libgit2 code, but not observed on a device).
+- **A real LFS server:** GitHub's batch API, authentication, transfer quotas, storage billing, and rate limits; no hosted LFS was used.
+- **Files above 100 MiB:** every workload used 6 MiB files.
+- **Streaming and memory behavior:** none of the code streams; peak memory was not measured on either platform.
+- **A deletable object store:** no WebDAV or S3-compatible store was exercised.
+- **Garbage collection with several devices offline**, and any of the GC cases in requirement 4.
+- Windows paths and long file names for attachments; the time and battery cost of hashing large attachments on Android.

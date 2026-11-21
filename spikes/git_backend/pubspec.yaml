@@ -47,6 +47,9 @@ dependencies:
   path_provider: 2.1.6
 
 dev_dependencies:
+  # SHA-256 object IDs for the attachment evaluation (LFS pointers and the
+  # content-addressed store prototype).
+  crypto: ^3.0.6
   flutter_test:
     sdk: flutter
 
