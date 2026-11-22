@@ -472,6 +472,8 @@ Both libraries' rename detection agreed with command-line Git on these cases:
 
 **A design point for the conflict-copy ADR.** For two devices to produce one logical copy, the choice of which version stays in the note and which goes into the copy must be canonical. "This device's version stays" would make each device write a different copy, and the two copies would then conflict with each other. The prototype keeps the version with the lower content ID. Users may not accept that one device sees its own edit move into the copy. The alternatives (for example, both versions as copies with the note left at the base, or a device-independent rule the user can understand) are for the ADR to weigh.
 
+**Owner's decision on accepting slice 5 (2026-11-22):** the lower-content-hash rule is approved as a **deterministic placement mechanism, not as semantic conflict resolution**. The conflict stays visibly unresolved until the user chooses what to keep. Both versions remain recoverable, delete-vs-edit included. The conflict-copy ADR must keep this distinction explicit (recorded under "Conflict copies" in the M5 plan).
+
 ### Findings for M6
 
 - Both candidates can supply everything the input contract needs: merge base, rename-aware tree diffs, and blob bytes. The classification and the conflict ID live above the backend, so a non-Git backend would only have to implement `HistoryReader`, or provide a base by other means (ADR-006).
