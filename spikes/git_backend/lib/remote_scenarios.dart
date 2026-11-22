@@ -239,7 +239,17 @@ Future<List<Check>> runPrivateChecks({
   } finally {
     // Remove the disposable branch; other branches are never touched.
     final RemoteOutcome removed = await cleanup.deleteRemoteBranch(one, branch);
-    record('disposable branch deleted', removed is Succeeded, removed);
+    // GitHub refuses to delete a repository's default branch, and makes the
+    // first branch pushed into an empty repository the default. That one
+    // branch stays; it is reported, not counted as a failure.
+    final bool isDefault =
+        removed is Failed &&
+        '$removed'.toLowerCase().contains('default branch');
+    record(
+      'disposable branch deleted',
+      removed is Succeeded || isDefault,
+      isDefault ? 'kept: GitHub will not delete the default branch' : removed,
+    );
   }
   return checks;
 }

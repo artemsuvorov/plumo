@@ -233,7 +233,7 @@ Still not validated: a physical arm64 device and release builds (slice 8, mandat
 - branch per vault kept as an option, with the default decided in M7;
 - existing repositories refused in the first release.
 
-## Slice 4: remote operations (in progress)
+## Slice 4: remote operations
 
 Started 2026-11-22. Code:
 - `spikes/git_backend/lib/remote_backends.dart`: an adapter per candidate;
@@ -242,7 +242,7 @@ Started 2026-11-22. Code:
 - `lib/remote_scenarios.dart`: the private-repository checks;
 - tests: `test/remote_public_test.dart`, `test/remote_private_test.dart`, `test/secrets_test.dart`, and `integration_test/remote_test.dart`.
 
-**Status:** the checks that need no account pass on Windows, on the Android emulator (debug, x86_64), and in an **ARM64-only release build under the emulator's ARM64 translation** (below). The private-repository checks are written and skip until the owner's test repository and token are configured. The owner replaced the physical arm64 device with ARM64 translation for M5 (2026-11-22).
+**Status (2026-11-22):** every check passes for both candidates on Windows and in the **ARM64-only release build under the emulator's ARM64 translation**, against the owner's private test repository (results below). Not run: revoked and expired tokens, because none were configured. The owner replaced the physical arm64 device with ARM64 translation for M5 (2026-11-22).
 
 ### Credential handling, both candidates
 
@@ -279,10 +279,50 @@ Started 2026-11-22. Code:
 - git_dart takes its HTTP client from a global factory, so a second instance with other settings changes the first one's; the adapter installs its client at every operation.
 - git_dart's push runs the `pre-push` hook unless `noVerify` is set; the adapter sets it, as well as `HookRunner.none`.
 
-### Waiting on the owner
+### Authenticated checks against the private repository
 
-- **A private GitHub test repository and a fine-grained token** limited to it (Contents: read and write), in `.secrets.local` or the environment (see `spikes/git_backend/README.md`). Optionally, a revoked token and an expired one.
-- No longer: a physical arm64 device (now a pre-release check, M8).
+The private GitHub test repository is reached with a fine-grained token limited to it. The token is read from the git-ignored `.secrets.local` and never printed. Each run uses a disposable branch `m5-spike/<backend>-<random>` and deletes it at the end.
+
+| Check | git2dart Windows | git_dart Windows | git2dart ARM64 (release, translated) | git_dart ARM64 (release, translated) |
+|---|---|---|---|---|
+| Clone over HTTPS, token from the credential callback | pass | pass | pass | pass |
+| No URL carried a credential; none stored in the repository | pass | pass | pass | pass |
+| Push a new branch; second clone sees it; fast-forward push | pass | pass | pass | pass |
+| Non-fast-forward push refused, remote still at the previous commit | pass | pass | pass | pass |
+| Made-up token: controlled authentication error, token not in the message | pass | pass | pass | pass |
+| Revoked token, expired token | not run | not run | not run | not run |
+| Fetch cut after about 200 KB: controlled failure, refs unchanged, next fetch completes | pass | pass | pass | pass |
+| Push cut after about 200 KB: controlled failure, remote unchanged, next push completes | pass | pass | pass | pass |
+| Disposable branch deleted | pass | pass | pass | pass |
+| `git fsck` of both clones afterwards (Windows only) | clean | clean | — | — |
+
+The token appeared in no test output and no logcat. The probe deleted the pushed secrets file as soon as it had read it, and the emulator's app data and logcat were cleared afterwards.
+
+**Messages the libraries give** (classified by the adapter; all are controlled failures):
+- Non-fast-forward:
+  - git2dart: `GIT_ERROR_REFERENCE: cannot push because a reference that you are trying to update on the remote contains commits that are not present locally`;
+  - git_dart: `rejected: not a fast-forward`.
+- Made-up token:
+  - git2dart: `GIT_ERROR_INVALID: Incorrect credentials.`;
+  - git_dart: `the credentials for <url> were refused`.
+- Cut fetch:
+  - git2dart on Windows: `GIT_ERROR_OS: failed to read data: The server returned an invalid or unrecognized response` (classified *other*);
+  - git2dart on Android: `GIT_ERROR_SSL: SSL error: received early EOF` (classified *tls*);
+  - git_dart on both: `HttpException: Connection closed while receiving data`.
+- Cut push:
+  - git2dart on Windows: `failed to write chunk header: The connection with the server was terminated abnormally`;
+  - git2dart on Android: `SSL error: syscall failure: Connection reset by peer`;
+  - git_dart: `SocketException: Write failed`.
+- **Classifying a dropped connection is unreliable.** The same interruption is reported as a network, TLS, or unrecognized failure depending on the library and the platform. Plumo must not tell the user "the certificate is invalid" for a dropped connection: a TLS failure should be reported as such only when it happens during the handshake, or the message should say "the connection failed" with the detail logged.
+
+**Found on the way:**
+- **A token without Contents permission is refused with HTTP 403 on clone**, a controlled authentication error in both libraries. The owner's first token had only Metadata read. GitHub's API told the two apart: `/user` worked, `/repos/<repo>/contents` returned 403 with `X-Accepted-GitHub-Permissions: contents=read`. M7's account flow should check the token's repository access and say what is missing, rather than show a bare 403.
+- **The test repository was empty.** Clone, branch, and first push into an empty repository work in both libraries; the adapters start the branch on an unborn HEAD.
+- **GitHub makes the first branch pushed into an empty repository its default branch,** and then refuses to delete it. The first, failed git2dart run therefore left `m5-spike/git2dart-…` on the remote as its default branch. Clones then check that branch out: libgit2 creates it locally, and git_dart did too.
+- **git2dart lost libgit2's error message there:** `Branch.create` on a name the clone had already created threw `GIT_ERROR_NONE` with no text. The adapter now reuses an existing local branch at the same commit. For Plumo: never assume a fresh clone has no local branches, and wrap git2dart errors so an empty message still says what failed.
+- **For Plumo's first sync into an empty remote (M6, M7):** the first branch pushed becomes the remote's default branch. With branch per vault (ADR-015) that would be some vault's branch, so the provisioning flow should set the default branch deliberately (for example to a small `main` that holds no vault).
+
+**Left on the remote:** the branch `m5-spike/git2dart-…` from the failed run, as the repository's default branch. The owner can set another default branch and delete it, or recreate the test repository.
 
 ### ARM64 release build under translation
 

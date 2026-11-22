@@ -250,9 +250,9 @@ class Git2dartRemote implements RemoteBackend {
         committer: who,
         message: 'spike: $path',
         tree: g2.Tree.lookup(repo: repo, oid: index.writeTree()),
-        parents: <g2.Commit>[
-          g2.Commit.lookup(repo: repo, oid: repo.head.target),
-        ],
+        parents: repo.isBranchUnborn
+            ? <g2.Commit>[]
+            : <g2.Commit>[g2.Commit.lookup(repo: repo, oid: repo.head.target)],
       );
     } finally {
       repo.free();
@@ -275,9 +275,32 @@ class Git2dartRemote implements RemoteBackend {
   void createBranch(String dir, String name, {String from = 'HEAD'}) {
     final g2.Repository repo = g2.Repository.open(dir);
     try {
+      if (from == 'HEAD' && repo.isBranchUnborn) {
+        // A clone of an empty repository: the branch starts with the
+        // first commit, so HEAD only has to name it.
+        repo.setHead('refs/heads/$name');
+        return;
+      }
       final g2.Commit target =
           g2.RevParse.single(repo: repo, spec: from) as g2.Commit;
-      g2.Branch.create(repo: repo, name: name, target: target).free();
+      // A clone can already have created this branch: when the remote's
+      // HEAD names it (GitHub makes the first branch pushed into an empty
+      // repository the default), libgit2 checks it out. Reuse it then.
+      bool exists = true;
+      try {
+        g2.Branch.lookup(repo: repo, name: name).free();
+      } on Object {
+        exists = false;
+      }
+      if (!exists) {
+        g2.Branch.create(repo: repo, name: name, target: target).free();
+      } else if (g2.Reference.lookup(
+            repo: repo,
+            name: 'refs/heads/$name',
+          ).target !=
+          target.oid) {
+        throw StateError('local $name exists at another commit');
+      }
       repo.setHead('refs/heads/$name');
     } finally {
       repo.free();
@@ -421,6 +444,11 @@ class GitDartRemote implements RemoteBackend {
   void createBranch(String dir, String name, {String from = 'HEAD'}) {
     final gd.Repository repo = _open(dir);
     try {
+      if (from == 'HEAD' && repo.headId == null) {
+        // A clone of an empty repository: HEAD only has to name the branch.
+        repo.refs.writeSymbolic('HEAD', 'refs/heads/$name');
+        return;
+      }
       repo.createBranch(name, at: repo.resolve(from));
       repo.checkout(name, runHooks: false);
     } finally {
