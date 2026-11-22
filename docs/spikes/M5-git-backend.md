@@ -555,3 +555,89 @@ Neither calls a checkout.
 - layout 2a's bare Git directory (this test vault keeps `.git` inside; slice 3 showed both candidates can attach a working tree in memory);
 - edits by other programs during the apply;
 - very large applies (slice 8).
+
+## Slice 7: interruption and recovery (crash points done; journals and offers still open)
+
+Crash recovery done 2026-11-22, with local repositories only. Code:
+- `spikes/git_backend/lib/sync_recovery.dart`: provider-independent;
+- `lib/sync_repositories.dart`: one adapter per candidate for ADR-015's layout;
+- tests: `test/sync_recovery_test.dart` (30 tests).
+
+### The sync record
+
+The pattern is ADR-013's (recoverable link updates), applied to a sync step:
+- **Written before anything changes,** atomically with Plumo's `writeFileAtomically`. It holds the sync's revisions, the branch, the planned paths, and every touched path's **original and incoming bytes**, stored as files beside the record and named by hash. Both versions are kept outside Git, so they survive whatever happens to the repository. In Plumo the record belongs in the sync subsystem's area of the app data root (ADR-016).
+- **Transitions, each a failure point in the tests:**
+
+| State | Meaning |
+|---|---|
+| `prepared` | record written; no file changed yet |
+| `applying:n` | inside Plumo's exclusive storage step, after the n-th write or delete |
+| `applied` | all files written |
+| `commit created` | merge commit created and anchored at `refs/plumo/sync/<id>`, record not yet updated |
+| `committed` | record updated with the commit; branch not moved |
+| `advanced` | branch moved, by compare-and-swap from the sync's start |
+| `done` | record and anchor removed |
+
+- **Provider-independent:** the runner reaches the repository only through `SyncRepository`. Its operations are: where a ref points, stage paths, reset index paths to a commit, create an anchored commit, move a ref by compare-and-swap, delete a ref.
+  - git2dart: `Commit.create` with the anchor as its `updateRef`, and libgit2's atomic `git_reference_create_matching`;
+  - git_dart: `commitTree(updateHead: false)`, then `refs.write` for the anchor and `refs.compareAndSwap` for the branch.
+- A move is recorded as a deletion of the old path and a write of the new one, so every touched path has a plain before and after.
+
+### Recovery
+
+1. **No record:** nothing to do.
+2. **Committed, and the branch is at the commit:** the crash came after the branch moved. Remove the anchor and the record.
+3. **The branch is neither at the start nor at the commit:** someone else moved it. Report it as inconsistent and change nothing.
+4. Otherwise, classify every touched path from disk: original, incoming, or **neither**, meaning changed by another program.
+   - **All original or incoming:** finish. Apply what is missing, skipping paths already incoming, then commit (dropping any stale anchor first), compare-and-swap the branch, and remove the record.
+   - **Any changed by another program:**
+     - undo sync's own writes, and only those;
+     - leave that file untouched;
+     - reset the index for every touched path to the start commit;
+     - drop the anchor;
+     - keep the record as **`blocked`**, with both versions, as a protected conflict for M6.
+     A new sync refuses to start while any record exists.
+
+### Results on ADR-015's layout
+
+The test layout matches ADR-015: the Git directory is bare on disk in "app support", with the vault attached as the working tree in memory. Device B, an ordinary clone, edits a note, deletes one, renames one into a new folder, and adds one with a BOM and CRLF; device A has a local commit.
+
+For **both candidates**:
+- **Uninterrupted step:** completes.
+- **A crash at each of the eleven points** (prepared, applying:0 to applying:4, applied, commit created, committed, advanced, done), followed by recovery on fresh objects ("after a restart"):
+  - the end state is the same as an uninterrupted sync: a merge commit with both parents whose tree equals `git merge-tree --write-tree`;
+  - the working tree is clean for command-line Git;
+  - no record and no anchor are left, and there is no `.git` in the vault.
+  Recovery run a second time finds nothing.
+- **A second crash during recovery** (at an apply step) followed by a third start: converges to the same end state.
+- **External edit after a crash during the apply** (an unapplied note edited by another program): `SyncBlocked(['Ren.md'])`, the same again on a second recovery, and:
+  - the edit is intact;
+  - what sync had applied is back to the original: `Plan.md` and `Gone.md` restored, `New.md` and `Moved/Ren.md` removed;
+  - the branch is at the start, and only ` M Ren.md` shows;
+  - the record is blocked, with the original and incoming versions kept;
+  - a new sync is refused.
+- **External edit of an already-applied note after the commit was created** (crash at `committed`): blocked; the edit intact; the branch at the start; only ` M Plan.md` showing, unstaged; the anchor gone.
+- **Mutation check:** recovery without the rollback fails both external-edit tests.
+
+### Found on the way
+
+- **libgit2 will not re-create a commit at an anchor that points elsewhere:** `git_commit_create` with `update_ref` fails with "current tip is not the first parent". A crash between creating the commit and recording it left such an anchor. The runner now drops a stale anchor before committing again. git_dart had no such check.
+- **A rollback must reset the index from the start commit, never restage from disk.** Restaging the touched paths from disk staged the other program's edit (`M  Ren.md`). Resetting from the start commit leaves it unstaged.
+  - git2dart: `resetDefault` with the paths;
+  - git_dart: `unstage`.
+- **An anchored commit, not an unreferenced one:** referencing the commit from `refs/plumo/sync/<id>` before the branch moves keeps it reachable, so garbage collection cannot remove it between transitions.
+
+### Not validated in this slice
+
+- **Pending link-update journals and relocation offers** (M5 plan, correctness criteria):
+  - a sync must not start while a vault has an unfinished link-update journal;
+  - a half-applied link update must never be committed;
+  - pending offers must be counted again after a sync.
+
+  Not covered yet.
+- **Real kills:** process kills and power loss (crashes are simulated at named points, as in ADR-013's tests).
+- **A torn record:** the record's own atomic write being interrupted.
+- **Android:** these tests drive the fixture with command-line Git.
+- **Other programs during the apply:** another program editing while the apply step runs; the barrier excludes Plumo's own writes only.
+- **Merge results:** recovery of an apply that includes merged or conflict-copy content (M6).
