@@ -120,9 +120,9 @@ What the app understands is decided by one parser (ADR-008): CommonMark with the
 | Raw HTML | Literal text | Plain text |
 | Footnotes, LaTeX, diagrams | Literal text | Plain text |
 | `[[wiki links]]` | Shown by where they lead and followed (ADR-011, M4) | Styled; followed with Ctrl+click on Windows |
-| Front matter | No special handling: ordinary Markdown, so a `---` block at the top usually shows as a rule and a heading | Plain text |
+| Front matter | Not Markdown (ADR-019): a closed block on line 1 is not rendered as a rule and a heading. The properties block that shows it arrives later in the metadata milestone; until then Reading leaves it out | Plain text |
 
-Wiki links got their handling in M4 (ADR-011). Front matter is not interpreted in M4: a `---` block at the top is ordinary Markdown, its text counts for search and headings, and a link in it counts as a link (ADR-011, section 2). Interpreting it, and how it is shown, belong to the metadata milestone with D-07 (`docs/09-milestones.md`).
+Wiki links got their handling in M4 (ADR-011). Front matter follows ADR-019 (proposed): a `---` block on line 1 closed by `---` or `...` is not Markdown. It is no heading source, a wiki link in it is not a link and is never rewritten, and its text stays searchable. An unclosed block is ordinary Markdown, as before.
 
 ### Encoding and line endings
 

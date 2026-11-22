@@ -165,10 +165,26 @@ void main() {
       ]);
     });
 
-    test('front matter is ordinary Markdown in M4', () {
-      expect(located('---\nrelated: "[[a]]"\n---\n\nBody\n'), <String>[
-        '[[a]]',
+    test('front matter holds no links (ADR-019, section 6)', () {
+      // Until ADR-019 this block was ordinary Markdown and [[a]] a link.
+      expect(located('---\nrelated: "[[a]]"\n---\n\nBody [[b]]\n'), <String>[
+        '[[b]]',
       ]);
+      expect(located('---\r\nrelated: [[a]]\r\n...\r\n[[b]]\n'), <String>[
+        '[[b]]',
+      ]);
+      expect(located('---\n[[a]]\n---'), isEmpty);
+    });
+
+    test('an unclosed block is ordinary Markdown', () {
+      expect(located('---\nrelated: "[[a]]"\n\nBody [[b]]\n'), <String>[
+        '[[a]]',
+        '[[b]]',
+      ]);
+    });
+
+    test('a --- block that is not on line 1 is ordinary Markdown', () {
+      expect(located('\n---\nrelated: "[[a]]"\n---\n'), <String>['[[a]]']);
     });
 
     test('ranges are exact with CRLF, a BOM-free start, and non-ASCII', () {

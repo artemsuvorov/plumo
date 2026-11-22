@@ -61,7 +61,7 @@ Parsing rules:
   - anything inside a fenced code block, an indented code block, or an inline code span (including a code span that continues onto the next line of the same paragraph);
   - anything inside the text or destination of a Markdown link or image, or inside an autolink;
   - raw HTML (rendered as literal text, ADR-008), whose contents stay literal.
-- Front matter is not interpreted in M4 (D-07). A `---` block at the top of a note is ordinary Markdown for this purpose, so a link written inside it counts as a link.
+- Anything inside a front-matter block (ADR-019, sections 2 and 6, which amend this rule). Until ADR-019, front matter was not interpreted and a link written inside it counted as a link. An unclosed block is still ordinary Markdown.
 
 ### 3. Source positions
 

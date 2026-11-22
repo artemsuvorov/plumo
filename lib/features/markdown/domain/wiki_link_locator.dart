@@ -14,6 +14,7 @@
 /// whose two readings differ is never rewritten.
 library;
 
+import 'front_matter.dart';
 import 'markdown_document.dart';
 import 'tag_name.dart';
 import 'wiki_link.dart';
@@ -181,8 +182,10 @@ final class _BlockScanner {
 
   List<_Run> runs() {
     final List<(int, int)> lines = <(int, int)>[];
-    int start = 0;
-    for (final Match br in _lineBreak.allMatches(text)) {
+    // A front-matter block is not Markdown (ADR-019, section 6). Lines
+    // start after it, and every offset stays one of the whole text.
+    int start = splitFrontMatter(text).bodyStart;
+    for (final Match br in _lineBreak.allMatches(text, start)) {
       lines.add((start, br.start));
       start = br.end;
     }

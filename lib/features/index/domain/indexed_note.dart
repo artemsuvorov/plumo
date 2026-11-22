@@ -5,10 +5,12 @@ import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
 
 /// The version of everything that decides what the index holds for a note:
-/// the Markdown parser, the link locator, heading rules, and [nameKey].
-/// Bump it when any of them changes; an index of another version is
-/// rebuilt (ADR-012).
-const int indexDerivationVersion = 3;
+/// the Markdown parser, the link locator, heading rules, front-matter
+/// recognition, and [nameKey]. Bump it when any of them changes; an index
+/// of another version is rebuilt (ADR-012).
+///
+/// 4: a front-matter block is no heading or link source (ADR-019).
+const int indexDerivationVersion = 4;
 
 /// Whether [path] is a note the index holds: a Markdown file that the tree
 /// shows, with no hidden (dot-named) folder or file on its way.

@@ -1,5 +1,6 @@
 import 'package:markdown/markdown.dart' as md;
 
+import '../domain/front_matter.dart';
 import '../domain/markdown_document.dart';
 import '../domain/wiki_link.dart';
 
@@ -11,6 +12,11 @@ import '../domain/wiki_link.dart';
 /// parser can be replaced without touching the model's users. It is the
 /// authority on a note's structure. It never throws on malformed Markdown
 /// and never changes [source].
+///
+/// A front-matter block is not Markdown (ADR-019, section 6): only the
+/// body after it is parsed. The model has no source offsets, so nothing
+/// needs shifting; the locator skips the same block and keeps its
+/// offsets in the whole text.
 MarkdownDocument parseMarkdown(String source) {
   final md.Document document = md.Document(
     extensionSet: md.ExtensionSet.gitHubFlavored,
@@ -28,7 +34,8 @@ MarkdownDocument parseMarkdown(String source) {
       ),
     ],
   );
-  return MarkdownDocument(_blocks(document.parse(source)));
+  final int bodyStart = splitFrontMatter(source).bodyStart;
+  return MarkdownDocument(_blocks(document.parse(source.substring(bodyStart))));
 }
 
 const Set<String> _blockTags = <String>{
