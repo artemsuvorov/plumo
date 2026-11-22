@@ -63,6 +63,7 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-010` — A split view of our own, with keyboard-resizable dividers, instead of `multi_split_view`.
 - `ADR-011` — Wiki links: path identity, syntax, resolution, heading anchors, and offered link updates.
 - `ADR-012` — Per-vault index and search on SQLite FTS5 through `package:sqlite3`, rebuildable and never blocking note writes.
+- `ADR-014` — Git backend (Proposed): git2dart (libgit2) behind Plumo's own ports, pinned, in one worker isolate per repository; git_dart not adopted.
 - `ADR-015` — Sync layout: one repository per vault, its Git directory in app support and bare on disk; synchronized `.plumo/` metadata in the vault (a narrow ADR-007 exception).
 - `ADR-016` — A configurable application data root on Windows (default `%LOCALAPPDATA%\Plumo\Data`, fixed bootstrap beside it), a verified, self-cleaning migration, recovery states; portable mode in M8.
 - `ADR-017` — M7 GitHub auth: a public GitHub App with device flow and no client secret, Repository creation instead of Administration, expiring user tokens in secure storage, repository listing and private creation, credentials only through a transport callback.

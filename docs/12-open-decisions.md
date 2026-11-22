@@ -29,6 +29,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-03 — Git implementation
 
+**Status: proposed for the owner's review (2026-11-22) in `docs/decisions/ADR-014-git-backend.md`:** git2dart 0.5.6 with git2dart_binaries 1.14.1 (libgit2 1.9.7), pinned, behind Plumo's own ports, with the status bug worked around by direct libgit2 calls; git_dart 0.4.0 not adopted. The evidence is in slices 1–8 of `docs/spikes/M5-git-backend.md`. The original notes are kept below for context.
+
 **Candidates:** `git2dart` (libgit2 via FFI) and `git_dart` (pure Dart), plus the alternatives screened in M5.
 
 **M1 result:** `git2dart` 0.5.6 passed a local init/add/commit/status/reopen smoke test in an Android release build on app-private storage; `Repository.status` omits untracked files. **This is an M5 blocker**: git2dart cannot be adopted until status reports new files (workaround: `statusFile()`) and the regression tests pass. See "Status bug (M5 blocker)" in `docs/spikes/M1-git2dart-android-smoke.md`.
