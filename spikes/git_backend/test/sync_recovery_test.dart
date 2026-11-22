@@ -22,10 +22,13 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:git_backend/history_readers.dart';
 import 'package:git_backend/merge_inputs.dart';
+import 'package:git_backend/plumo_sync_hooks.dart';
 import 'package:git_backend/sync_apply.dart';
 import 'package:git_backend/sync_recovery.dart';
 import 'package:git_backend/sync_repositories.dart';
 import 'package:path/path.dart' as p;
+import 'package:plumo/features/links/data/file_link_offer_store.dart';
+import 'package:plumo/features/links/data/file_link_update_journals.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
 
@@ -148,11 +151,23 @@ ApplyPlan planFor(String candidate, Fixture f) {
   FailurePoint fail = _none,
 }) {
   final SyncRepository repo = repoFor(candidate, f);
+  final SerializedVaultStorage storage = SerializedVaultStorage(
+    LocalVaultStorage(f.vault),
+  );
+  final String support = p.dirname(p.dirname(f.recordDir));
   return (
     runner: SyncRunner(
-      storage: SerializedVaultStorage(LocalVaultStorage(f.vault)),
+      storage: storage,
       repo: repo,
       records: SyncRecordStore(Directory(f.recordDir)),
+      hooks: PlumoSyncHooks(
+        storage: storage,
+        journals: FileLinkUpdateJournals(
+          Directory(p.join(support, 'link_updates')),
+        ),
+        offers: FileLinkOfferStore(Directory(p.join(support, 'link_offers'))),
+        vault: 'v1',
+      ),
       fail: fail,
     ),
     repo: repo,
@@ -207,6 +222,7 @@ const List<String> points = <String>[
   'commit created',
   'committed',
   'advanced',
+  'recounted',
   'done',
 ];
 
