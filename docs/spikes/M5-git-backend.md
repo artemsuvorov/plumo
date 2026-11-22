@@ -682,8 +682,205 @@ The hooks use Plumo's own `FileLinkUpdateJournals`, `FileLinkOfferStore`, and `N
 
 - **Real link-update journals:** the tests write minimal journals with Plumo's own store, not ones left by an interrupted `LinkUpdater` run.
 - **The offer report in the UI** (M6).
-- **Real kills:** process kills and power loss (crashes are simulated at named points, as in ADR-013's tests).
+- **Real kills:** crashes are simulated at named points, as in ADR-013's tests. Real process kills followed in slice 8; power loss is not tested (see slice 8).
 - **A torn record:** the record's own atomic write being interrupted.
 - **Android:** these tests drive the fixture with command-line Git.
 - **Other programs during the apply:** another program editing while the apply step runs; the barrier excludes Plumo's own writes only.
 - **Merge results:** recovery of an apply that includes merged or conflict-copy content (M6).
+
+## Slice 8: isolates, performance, release builds, real kills
+
+Done 2026-11-22. Code:
+- `spikes/git_backend/lib/git_worker.dart`: the Git worker isolate, both candidates;
+- `lib/benchmark.dart`: the shared workload;
+- `lib/kill_child.dart`: the child process for real kills;
+- `lib/main_probe.dart`: the release probe, now also for Windows;
+- tests:
+  - `test/git_worker_test.dart`: 14 tests, 7 per candidate;
+  - `test/benchmark_test.dart`: opt-in, `PLUMO_M5_BENCH=1`;
+  - `test/real_kill_test.dart`: 10 tests, 5 per candidate, which need the Windows release build of the probe.
+
+The spike's own code changed; Plumo's code and dependencies did not.
+
+### The Git worker isolate
+
+**Design.**
+- **One long-lived isolate per repository** owns the library's repository objects. git2dart's native handles cannot be sent between isolates, and reopening per call would repeat the index and config reads.
+- **Commands are plain data** (open, status, stage, commit, fetch, push, build the merge input, and so on). Results come back as plain data too.
+- **Serialized on the owning side.** The owner keeps the queue and sends the next command only after the previous one answered, so commands never overlap. The worker never has to queue or reorder anything.
+- **Cancellation:**
+  - a queued command can be cancelled before it is sent;
+  - a running one can be cancelled only where the library checks. While a synchronous call blocks the worker, no message can reach it, so cancellation goes through a flag in native memory (`Int32`) that the owner sets and the worker reads;
+  - **git_dart's** status accepts a `Cancellation` and checks it while it walks tracked files (the hashing half), not while it lists untracked ones;
+  - **git2dart's** libgit2 calls cannot be interrupted once started. libgit2 has progress callbacks for fetch and push that can abort, which the spike did not wire.
+- **Shutdown** finishes the running command, cancels the queued ones (`GitCancelled`), closes the repository, and ends the isolate.
+- **Isolate failure:** if the isolate dies, from an error inside it or a kill from outside, the running and queued commands fail with `GitWorkerDied`, and a new worker opens the repository again. Dart cannot interrupt a native call, so a kill takes effect only when the blocking call returns.
+
+**Results, both candidates (debug, Windows):**
+- **UI isolate stays responsive:** with the worker blocked for 1.5 s, the longest pause of a 5 ms timer on the UI isolate was 6–7 ms. The same blocking call on the UI isolate paused it for about 1,505 ms.
+- **Order:** three commands sent at once ran and answered in order, one at a time.
+- **Cancel a queued command:** it fails with `GitCancelled`; the worker carries on and answers the next command.
+- **Cancel a running status** (2,000 tracked notes, all modified):
+  - git_dart stops with `GitCancelled`;
+  - git2dart runs to the end and returns all 2,000 entries.
+
+  Both then give the full count on the next status.
+- **Shutdown:** the running command finishes, the queued one fails with `GitCancelled`, and later commands fail with `GitWorkerDied`.
+- **Isolate failure:**
+  - a worker that dies in a command fails it and the one queued behind it;
+  - a worker killed from outside while blocked fails its command;
+  - a new worker reopens the same repository, and status is clean;
+  - `git fsck` finds no error.
+
+**Found on the way:** a fixed delay before cancelling a running status was flaky under load, because the walk sometimes finished first. The test now cancels right after sending, so the flag is read at the first check.
+
+### Benchmarks
+
+**Workload.** The same for both candidates, through the worker, on M4's deterministic corpus (`generateCorpus`), at 2,000 and 5,000 notes. It uses ADR-015's layout: the Git directory is bare, with the vault attached in memory. There is no command-line Git, so it runs on Windows and Android alike.
+- **Two devices and a bare remote, all local** (file transport). The network is not part of these numbers.
+- **Device A:** stages the whole vault, makes the first commit, checks status (clean), and pushes.
+- **Device B:** has the same notes on disk, fetches the history, changes 50 notes, commits, and pushes.
+- **Device A again:** changes 50 other notes, checks status, stages and commits them, fetches B's 50, and builds the merge input for slice 5's contract. Both candidates report 50 local-only and 50 remote-only changes.
+- **Memory:** resident memory (RSS) of the whole process, read in the worker after each step, plus the process's peak.
+
+**Windows x64, release build, milliseconds.** The probe runs all four benchmarks in one process.
+
+| Step | 2k git2dart | 2k git_dart | 5k git2dart | 5k git_dart |
+|---|---:|---:|---:|---:|
+| stage all | 6,740 | 22,906 | 16,734 | 73,132 |
+| first commit | 354 | 49 | 640 | 67 |
+| status, clean | 16 | 168 | 22 | 400 |
+| push all | 1,673 | 3,401 | 3,934 | 9,595 |
+| fetch all | 538 | 3,667 | 1,311 | 9,156 |
+| status, 50 modified | 22 | 184 | 27 | 441 |
+| stage 50 | 163 | 653 | 170 | 926 |
+| commit 50 | 423 | 56 | 666 | 68 |
+| fetch 50 | 46 | 182 | 64 | 305 |
+| merge input | 15 | 24 | 20 | 28 |
+
+**Windows x64, debug (`flutter test`), each candidate and size in its own process.** The timings are close to the release build for git2dart. git_dart, JIT-compiled here, is up to about 1.5 times slower. Only the memory differs in a way that matters:
+
+| Peak RSS, MB | git2dart | git_dart |
+|---|---:|---:|
+| 2,000 notes | 178 | 287 |
+| 5,000 notes | 210 | 342 |
+
+In the release run, RSS after the steps was about 135–142 MB (git2dart) and 138–167 MB (git_dart) at 2,000 notes. At 5,000 notes it was about 156–167 MB and 168–267 MB. The peaks are not per candidate there, because the process is shared.
+
+**ARM64 Android release build under translation (x86_64 emulator, API 37), milliseconds.**
+
+| Step | 2k git2dart | 2k git_dart | 5k git2dart | 5k git_dart |
+|---|---:|---:|---:|---:|
+| stage all | 1,846 | 18,044 | 4,351 | 109,897 |
+| first commit | 228 | 86 | 348 | 178 |
+| status, clean | 65 | 290 | 48 | 666 |
+| push all | 2,413 | 3,497 | 5,575 | 9,209 |
+| fetch all | 1,340 | 18,944 | 3,388 | 48,596 |
+| status, 50 modified | 30 | 279 | 48 | 677 |
+| stage 50 | 49 | 766 | 57 | 2,335 |
+| commit 50 | 137 | 64 | 340 | 177 |
+| fetch 50 | 86 | 195 | 123 | 376 |
+| merge input | 40 | 76 | 48 | 114 |
+
+The process's RSS was about 385–545 MB, all four runs shared, with a peak of 544 MB. Most of it is the Flutter engine and the translator, not Git. **Translated timings are not ARM64 hardware timings,** and translation slows git_dart's Dart code more than git2dart's native libgit2. They show that the work completes and how it ranks, not how fast a phone is.
+
+**Differences between the candidates (recorded, not optimized).**
+- **Status, the step a sync runs most:** git2dart 16–65 ms; git_dart 168–677 ms, roughly 10 times slower, and growing with vault size.
+- **Whole-vault staging and the first fetch** (one-time steps, when connecting a vault or a new device): git_dart takes 3–25 times longer. Its 5,000-note fetch took 48 s under translation, and its staging took 110 s. These steps need progress UI and must be resumable or restartable, whichever candidate is chosen.
+- **Creating commits:** git_dart is faster, 50–180 ms against 140–700 ms. Not profiled.
+- **Merge input** (slice 5's contract): under 120 ms for both, everywhere.
+- **Memory:** git_dart's peak was about 110–130 MB higher in the separate debug runs.
+- **Windows staging is slow for git2dart too:** 6.7 s on Windows against 1.8 s on the emulator. Creating many small files is probably dominated by Windows file-system and antivirus cost. Not investigated.
+
+### Lifecycle and platform differences
+
+| | git2dart | git_dart |
+|---|---|---|
+| Repository objects | native handles; must stay in the isolate that opened them | Dart objects; could move between isolates, but kept in the worker too |
+| Cancelling a running call | not possible (libgit2 is synchronous; progress callbacks not wired) | where it checks: status, while walking tracked files |
+| A blocked worker | blocks until libgit2 returns; a kill waits for that too | the same for its synchronous file I/O |
+| Native libraries | libgit2, OpenSSL (Android), libssh2; bundled per ABI; must load in the worker isolate | none |
+| TLS | libgit2: on Windows the OS's TLS (the error text is WinHTTP's); on Android the bundled OpenSSL | Dart's BoringSSL with the platform's CA store |
+| Certificate error text | Windows: `GIT_ERROR_HTTP: unknown certificate check failure`; Android: `GIT_ERROR_SSL: the SSL certificate is invalid` / `hostname does not match certificate` | `HandshakeException … CERTIFICATE_VERIFY_FAILED: <reason>` on both |
+
+### Release validation
+
+**Windows x64 release build** (`flutter build windows --release -t lib/main_probe.dart`), run with `PLUMO_M5_PROBE_LOG`, so the app writes its log to a file and exits with the result. `RESULT: PASS`:
+- the Dart VM is `windows_x64`, and libgit2 1.9.7 answers an FFI call;
+- the local matrix: 26 scenarios, the known git_dart defects as recorded;
+- TLS on the main isolate, both candidates:
+  - an anonymous public HTTPS clone works;
+  - `expired`, `self-signed`, `wrong.host` and `untrusted-root.badssl.com` are refused as TLS failures;
+- **from the worker isolate,** both candidates: native libraries load there, a public HTTPS clone works, and `expired.badssl.com` is refused as a TLS failure;
+- the benchmarks above, with the merge input checked.
+
+**ARM64-only Android release build under translation.** The APK is built with `PLUMO_ABI=arm64-v8a flutter build apk --release --target-platform android-arm64 -t lib/main_probe.dart`. It contains only `lib/arm64-v8a/` and installs on the x86_64 emulator with `primaryCpuAbi=arm64-v8a`. `RESULT: PASS`, with the same checks:
+- the Dart VM is `android_arm64`, and `libndk_translation` is mapped into the process;
+- libgit2 answers on the main isolate and in both workers;
+- TLS is verified on both isolates for both candidates;
+- the benchmarks at both sizes complete with the expected merge input.
+
+**Found on the way: the failure classifier.**
+- **The symptom:** badssl.com sometimes refuses or resets connections from the emulator. In three emulator runs there were four such drops, on different hosts and candidates.
+- **A dropped connection is a network failure, not a certificate result.** The probe now retries a network failure up to three times, and still passes only on a TLS refusal. On Windows one attempt timed out and its retry was refused as TLS.
+- **A real bug:** a reset whose message ended in `port = 4031x` was classified as an authentication failure, because the classifier looked for "403" anywhere in the text. HTTP status codes now match as whole words, and "connection refused", "connection reset" and "failed to connect" count as network failures. Regression cases are in `test/secrets_test.dart`.
+- **For M6/M7:** classification by message text is fragile. Plumo's sync adapter should classify from the library's error class where one exists (libgit2's `GIT_ERROR_SSL`, `GIT_ERROR_NET`, `GIT_ERROR_OS`; Dart's `HandshakeException`, `SocketException`) and from HTTP status codes, and use the text only as a fallback.
+
+### Real process termination
+
+**Method.** The child is the Windows release build of the probe, given a JSON config through `PLUMO_M5_KILL_CONFIG`.
+- **The child:** runs slice 7's sync step, or its recovery, on ADR-015's layout with Plumo's real hooks. On reaching the named point it writes a marker file, then blocks.
+- **The kill:** the test kills the child with `Process.kill`, which is `TerminateProcess` on Windows. Nothing unwinds, no `finally` block runs, and nothing is flushed beyond what the code had already flushed.
+- **A second child** may then recover and be killed in turn.
+- **Recovery:** finally, the test recovers in its own process, as the next start would, and checks the end state against command-line Git.
+
+**Cases, both candidates.**
+
+| Killed during the sync at | Then recovery killed at |
+|---|---|
+| `applying:2` | — |
+| `commit created` | — |
+| `committed` | `advanced` |
+| `applying:1` | `applying:0` (recovery skips the path already written, so its first write is `applying:0` again) |
+| `advanced` | `recounted` |
+
+**Results: all 10 pass.** After the final recovery:
+- the branch is a merge commit whose parents are the local and remote heads, and whose tree equals `git merge-tree --write-tree`;
+- the working tree is clean;
+- `git fsck` reports no error;
+- no `refs/plumo/` anchor is left;
+- a second recovery finds nothing.
+
+This matches the simulated crash tests of slice 7 for the same points.
+
+### Power-loss limitations
+
+A killed process loses only what it had not yet handed to the operating system. Power loss can also lose what the operating system had accepted but not yet written. These tests do not cover that case, and the design guarantees only part of it.
+- **What the design relies on:**
+  - the sync record, the journals, and the offer report are written with Plumo's `writeFileAtomically`: write a temporary file, flush it, then rename it over the target;
+  - libgit2 writes objects and references through lock files and renames;
+  - recovery compares bytes on disk against the record's two versions, so a note that holds neither is treated as changed by another program and kept, not overwritten.
+- **What is not guaranteed:**
+  - **Rename durability.** A rename is durable only once its directory is flushed. On Android (Linux) that needs an `fsync` of the directory. Dart has no API for it, and Plumo does not do it today. On NTFS, the rename is journaled metadata, but the journal is written lazily.
+  - **Flushes reaching the disk.** On Windows, a flush reaches the disk only if the drive honors it. Drives with volatile write caches, and some USB and virtual disks, may not. Emulator storage is a file on the host and adds its own caching.
+  - **Ordering across files.** After power loss, the record, the note files, and Git's objects and references can each be at a different point. A reference can survive while an object it names was lost. Recovery would then find a branch at a commit it cannot read.
+  - **git_dart's writes.** Not reviewed for flushes or for lock-and-rename on every path.
+- **Not tested:**
+  - power loss of any kind;
+  - a kill inside an atomic write (between the flush and the rename);
+  - a kill inside libgit2's or git_dart's own writes;
+  - a kill on Android, where the system can also kill the app in the background.
+- **Consequences for M6:**
+  - recovery must treat an unreadable record, object, or reference as an inconsistent state to report, not as a crash point to roll forward from;
+  - Plumo's `writeFileAtomically` should be reviewed for directory flushes before release;
+  - the slice 7 rule still holds: keep both versions outside Git until the branch has moved, so that losing the repository's newest state loses no note content.
+
+### Not validated in this slice
+
+- **Physical ARM64 hardware:** timings and memory come from translation on an emulator.
+- **Network timings:** the benchmarks use local file transport. Fetch and push to GitHub were validated for correctness in slice 4, not timed.
+- **Android background limits:** a sync running while the app is backgrounded or killed by the system (M6).
+- **Cancelling a running libgit2 call:** fetch or push through its progress callbacks.
+- **Very large vaults:** more than 5,000 notes, notes over 1 MB, or attachments.
+- **Real kills on Android.**
+- **Power loss** (above).
