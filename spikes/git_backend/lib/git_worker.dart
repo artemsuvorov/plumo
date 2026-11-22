@@ -85,6 +85,40 @@ final class DieNow extends GitCommand {
   const DieNow();
 }
 
+/// Creates a Git directory that is bare on disk (ADR-015) and opens it
+/// with [workTree] attached.
+final class InitAndOpen extends GitCommand {
+  const InitAndOpen(this.gitDir, this.workTree, this.branch);
+  final String gitDir;
+  final String workTree;
+  final String branch;
+}
+
+final class AddRemote extends GitCommand {
+  const AddRemote(this.name, this.url);
+  final String name;
+  final String url;
+}
+
+/// Pushes local [branch] to the same branch of `origin`.
+final class PushBranch extends GitCommand {
+  const PushBranch(this.branch);
+  final String branch;
+}
+
+/// Points local [branch] at [remoteRef] and the index at its tree, leaving
+/// the working tree alone (the fixture's second device).
+final class AdoptRemoteBranch extends GitCommand {
+  const AdoptRemoteBranch(this.remoteRef, this.branch);
+  final String remoteRef;
+  final String branch;
+}
+
+/// The process's resident memory now, in bytes.
+final class ResidentMemory extends GitCommand {
+  const ResidentMemory();
+}
+
 final class CloseRepo extends GitCommand {
   const CloseRepo();
 }
@@ -422,6 +456,75 @@ final class _WorkerState {
         return null;
       case DieNow():
         return null;
+      case InitAndOpen(
+        :final String gitDir,
+        :final String workTree,
+        :final String branch,
+      ):
+        _gitDir = gitDir;
+        if (kind == GitBackendKind.git2dart) {
+          g2.Repository.init(
+            path: gitDir,
+            bare: true,
+            initialHead: branch,
+          ).free();
+          _g2 = g2.Repository.open(gitDir)..setWorkdir(path: workTree);
+        } else {
+          gd.Repository.init(gitDir, bare: true, defaultBranch: branch).close();
+          _gd = gd.Repository.at(gitDir, workTree: workTree)
+            ..hooks = gd.HookRunner.none;
+        }
+        return null;
+      case AddRemote(:final String name, :final String url):
+        if (kind == GitBackendKind.git2dart) {
+          g2.Remote.create(repo: _g2!, name: name, url: url);
+        } else {
+          _gd!.remotes.add(name, url);
+          _gd!.reloadConfig();
+        }
+        return null;
+      case PushBranch(:final String branch):
+        if (kind == GitBackendKind.git2dart) {
+          g2.Remote.lookup(
+            repo: _g2!,
+            name: 'origin',
+          ).push(refspecs: <String>['refs/heads/$branch:refs/heads/$branch']);
+        } else {
+          final gd.Repository r = _gd!;
+          final gd.PushResult res = await gd.push(
+            r,
+            r.remotes.named('origin')!,
+            branches: <String>[branch],
+            noVerify: true,
+          );
+          if (!res.ok) {
+            throw StateError('push refused: ${res.rejected}');
+          }
+        }
+        return null;
+      case AdoptRemoteBranch(:final String remoteRef, :final String branch):
+        if (kind == GitBackendKind.git2dart) {
+          final g2.Repository r = _g2!;
+          final g2.Commit c =
+              g2.RevParse.single(repo: r, spec: remoteRef) as g2.Commit;
+          g2.Reference.create(
+            repo: r,
+            name: 'refs/heads/$branch',
+            target: c.oid,
+            force: true,
+          ).free();
+          final g2.Index index = r.index;
+          index.readTree(c.tree);
+          index.write();
+        } else {
+          final gd.Repository r = _gd!;
+          final gd.ObjectId id = r.resolve(remoteRef)!;
+          r.refs.write('refs/heads/$branch', id);
+          gd.reset(r, id);
+        }
+        return null;
+      case ResidentMemory():
+        return ProcessInfo.currentRss;
       case CloseRepo():
         _g2?.free();
         _gd?.close();
