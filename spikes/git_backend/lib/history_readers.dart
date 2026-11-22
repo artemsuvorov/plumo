@@ -110,6 +110,10 @@ class GitDartHistory implements HistoryReader {
     : _repo = gd.Repository.at(p.join(dir, '.git'), workTree: dir)
         ..hooks = gd.HookRunner.none;
 
+  /// Opens a Git directory directly, such as ADR-015's bare one.
+  GitDartHistory.at(String gitDir)
+    : _repo = gd.Repository.at(gitDir)..hooks = gd.HookRunner.none;
+
   final gd.Repository _repo;
 
   @override
