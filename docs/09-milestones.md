@@ -621,18 +621,22 @@ Status: **scope revised at the end of M5 (2026-11-22); not started.**
 - **Unrelated changes sync** while one note is in conflict.
 - **Interruption leaves local notes intact:** offline, failure, a refused push, or a process kill at every sync-record point and at every write of conflict creation and resolution. A re-run converges; it duplicates nothing and loses nothing.
 - **No sync starts beside an unfinished journal or record,** and offers are reported, never applied from a stale plan.
-- **Validated on both targets:** Windows x64 release, and the ARM64 release build under the emulator's translation, including the full integration step that M5 validated only on Windows.
+- **Validated on both targets with local bare remotes:** Windows x64 release, and the ARM64 release build under the emulator's translation, including the full integration step that M5 validated only on Windows. Hosted tests are optional (below).
 
-**Remote and credentials in M6 (open decision for the owner before M6 starts):** M7 delivers the GitHub account flow (ADR-017). M6 needs a remote to sync with. The options:
-- local and file remotes only for development and tests, with the first real-remote sync in M7;
-- or an existing HTTPS remote with a credential the user enters, kept in secure storage behind the same credential callback M7 will use, and removed from the UI once M7 lands.
-
-Either way, credentials never reach URLs, logs, the vault, or the data root (ADR-017).
+**Remote and credential boundary for M6** (owner, 2026-11-22):
+- **No user-facing credentials or remote configuration in M6.** There is no personal-access-token UI, no token persistence, and no manual remote URL in Plumo, not even temporarily. Connecting an account and a remote is M7's (ADR-017: GitHub device flow and repository provisioning).
+- **Tests use local bare remotes:** two-device integration, merge, conflict, and recovery tests all run against them, on Windows and on Android (a bare remote in app-private storage). Only test fixtures and integration harnesses create bindings to them. The sync UI, the conflicts list, and the resolution views are exercised through those fixtures and widget tests.
+- **Authentication stays behind the credential-provider interface:** the Git transport receives only a `CredentialCallback(remoteUrl) -> (user, secret)`, behind the sync provider's `credentialsFor(remote)` (ADR-014, section 1; ADR-017, section 8). Local bare remotes need none. M6 ships no provider that holds a secret; M7 adds `GitHubCredentialProvider`.
+- **Hosted integration tests are optional and strictly test-only.**
+  - A temporary developer token is supplied from outside: an environment variable, or a git-ignored secrets file, as in the M5 spike.
+  - It is read only by test code, through a test credential provider. It is never in `lib/`, never persisted by Plumo, and never in URLs, logs, fixtures, or commits.
+  - Disposable test data and TLS verification on, always.
+- **Hosted tests do not block M6.** M5 already validated authenticated GitHub transport over HTTPS on both targets (slice 4). M6's acceptance rests on local bare remotes.
+- **Consequence:** at the end of M6, a user cannot yet connect a remote from the app. The first user-visible remote sync arrives with M7.
 
 **Open decisions for M6:**
 - whether an incoming remote rename offers to update local links;
-- commit author identity and message format;
-- the remote and credential question above.
+- commit author identity and message format.
 
 **Suggested slices:**
 1. the dependency and ports, the worker, and the carried-over tests;
