@@ -6,6 +6,8 @@
 /// decide where links cannot be: code blocks (fenced and indented), HTML
 /// blocks, inline code spans (also across lines), escapes, embeds, inline
 /// HTML and autolinks, and the text and destination of Markdown links.
+/// The same rules place inline tags (ADR-019, section 5), which the parser
+/// does not know.
 ///
 /// It is deliberately small, so it can be wrong on exotic nesting. That is
 /// safe: [locateWikiLinksChecked] compares it with the parser, and a note
@@ -13,6 +15,7 @@
 library;
 
 import 'markdown_document.dart';
+import 'tag_name.dart';
 import 'wiki_link.dart';
 
 /// A wiki link with its position in the note's text.
@@ -31,13 +34,50 @@ final class LocatedWikiLink {
   String toString() => '$parts@$start-$end';
 }
 
+/// An inline tag with its position in the note's text.
+final class LocatedTag {
+  const LocatedTag(this.start, this.end, this.tag);
+
+  /// The range from `#` to the end of the name, in UTF-16 code units of
+  /// the text as the editor holds it. The name starts at `start + 1`.
+  final int start;
+  final int end;
+
+  final Tag tag;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocatedTag &&
+      other.start == start &&
+      other.end == end &&
+      other.tag == tag;
+
+  @override
+  int get hashCode => Object.hash(start, end, tag);
+
+  @override
+  String toString() => '#${tag.name}@$start-$end';
+}
+
 /// The wiki links of [text], in source order.
 List<LocatedWikiLink> locateWikiLinks(String text) {
   final List<LocatedWikiLink> found = <LocatedWikiLink>[];
   for (final _Run run in _BlockScanner(text).runs()) {
-    _scanInline(run, found);
+    _scanInline(run, found, <LocatedTag>[]);
   }
   return found;
+}
+
+/// The inline tags of [text], in source order: `#` at the start of a line
+/// or after whitespace, followed by a tag name, outside code, HTML,
+/// autolinks, wiki links, embeds, and the text and destination of
+/// Markdown links (ADR-019, section 5).
+List<LocatedTag> locateTags(String text) {
+  final List<LocatedTag> tags = <LocatedTag>[];
+  for (final _Run run in _BlockScanner(text).runs()) {
+    _scanInline(run, <LocatedWikiLink>[], tags);
+  }
+  return tags;
 }
 
 /// The links of [text] as the locator finds them, and whether they agree
@@ -424,15 +464,38 @@ final RegExp _inlineHtml = RegExp(
 );
 const String _asciiPunctuation = r'''!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~''';
 
-void _scanInline(_Run run, List<LocatedWikiLink> found) {
+/// The longest run of tag characters; matched by code point.
+final RegExp _tagRun = RegExp(r'[\p{L}\p{M}\p{Nd}_\-/]+', unicode: true);
+final RegExp _whitespace = RegExp(r'\s');
+
+void _scanInline(_Run run, List<LocatedWikiLink> found, List<LocatedTag> tags) {
   final String s = run.source;
   // Candidates inside an open `[` may turn out to be Markdown link text.
   final List<int> openers = <int>[];
   final int firstOfRun = found.length;
+  final int firstTagOfRun = tags.length;
   int i = 0;
   while (i < s.length) {
     final int unit = s.codeUnitAt(i);
     switch (unit) {
+      case 0x23: // #
+        if (i == 0 || _whitespace.hasMatch(s[i - 1])) {
+          final Match? m = _tagRun.matchAsPrefix(s, i + 1);
+          if (m != null) {
+            String name = m.group(0)!;
+            while (name.endsWith('/')) {
+              name = name.substring(0, name.length - 1);
+            }
+            if (isTagName(name)) {
+              // A run joins its lines with line breaks, and a name never
+              // contains one, so one offset places it.
+              final int start = _source(run, i);
+              tags.add(LocatedTag(start, start + 1 + name.length, Tag(name)));
+            }
+            i = m.end;
+            continue;
+          }
+        }
       case 0x5C: // backslash
         if (i + 1 < s.length && _asciiPunctuation.contains(s[i + 1])) {
           i += 2;
@@ -497,6 +560,10 @@ void _scanInline(_Run run, List<LocatedWikiLink> found) {
               while (found.length > firstOfRun &&
                   found.last.start > openerSource) {
                 found.removeLast();
+              }
+              while (tags.length > firstTagOfRun &&
+                  tags.last.start > openerSource) {
+                tags.removeLast();
               }
               i = close + 1;
               continue;
