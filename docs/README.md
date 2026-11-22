@@ -65,3 +65,4 @@ The source code and observed runtime behavior become the operational truth as de
 - `ADR-012` — Per-vault index and search on SQLite FTS5 through `package:sqlite3`, rebuildable and never blocking note writes.
 - `ADR-015` — Sync layout: one repository per vault, its Git directory in app support and bare on disk; synchronized `.plumo/` metadata in the vault (a narrow ADR-007 exception).
 - `ADR-016` — A configurable application data root on Windows (default `%LOCALAPPDATA%\Plumo\Data`, fixed bootstrap beside it), a verified, self-cleaning migration, recovery states; portable mode in M8.
+- `ADR-017` — Proposed M7 design: GitHub App device flow, expiring user tokens in secure storage, repository listing and private creation, credentials only through a transport callback.
