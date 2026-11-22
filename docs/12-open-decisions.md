@@ -29,7 +29,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-03 — Git implementation
 
-**Status: proposed for the owner's review (2026-11-22) in `docs/decisions/ADR-014-git-backend.md`:** git2dart 0.5.6 with git2dart_binaries 1.14.1 (libgit2 1.9.7), pinned, behind Plumo's own ports, with the status bug worked around by direct libgit2 calls; git_dart 0.4.0 not adopted. The evidence is in slices 1–8 of `docs/spikes/M5-git-backend.md`. The original notes are kept below for context.
+**Status: approved by the owner (2026-11-22); `docs/decisions/ADR-014-git-backend.md` stays Proposed until the owner reviews its final revision.** git2dart 0.5.6 with git2dart_binaries 1.14.1 (libgit2 1.9.7), pinned, behind Plumo's own ports, with the status bug worked around by direct libgit2 calls; git_dart 0.4.0 not adopted. The evidence is in slices 1–8 of `docs/spikes/M5-git-backend.md`. The original notes are kept below for context.
 
 **Candidates:** `git2dart` (libgit2 via FFI) and `git_dart` (pure Dart), plus the alternatives screened in M5.
 

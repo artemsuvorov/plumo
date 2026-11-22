@@ -1,6 +1,6 @@
 # ADR-014: Git backend
 
-- Status: **Proposed** (2026-11-22), for the owner's review.
+- Status: **Proposed** (2026-11-22). The owner approved the decision and answered its open questions on 2026-11-22 (below); the ADR stays Proposed until the owner has reviewed this revision.
 - Date: 2026-11-22
 - Resolves (when accepted): D-03 in `docs/12-open-decisions.md`.
 - Keeps: ADR-003 (Git first). A backend was found, so it is not reopened.
@@ -80,7 +80,12 @@ The adapter calls these through git2dart_binaries' generated bindings, because g
 - **status**, with explicit flags: untracked files, untracked folders recursed, ignored files, staged renames detected;
 - **`git_reference_create_matching`**, the atomic compare-and-swap of a branch.
 
-Both use `Repository.pointer`, which git2dart marks as internal. They live in one file of the adapter with their own tests. An upstream fix for status (an issue or pull request) is the owner's call; once it is released, the workaround goes.
+Both use `Repository.pointer`, which git2dart marks as internal. **Accepted by the owner (2026-11-22)** on these conditions:
+- they live in one file of the adapter;
+- they have their own regression tests;
+- the dependencies stay pinned (section 2).
+
+**Upstream:** the owner asked for the status bug to be filed upstream. It is likely the cause of [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause after the maintainer asked for a reproducing test. The new issue gives the cause, that test, and the fix. When a release fixes it, the status workaround goes. The compare-and-swap call stays until git2dart offers one.
 
 ### 4. One worker isolate per repository
 
@@ -108,10 +113,10 @@ It also:
 
 ### 7. TLS
 
-- Certificate verification is always on. No setting, build flag, or test mode turns it off, and the certificate callback never accepts a certificate the platform refused.
+- **Certificate verification is never disabled** (owner, 2026-11-22). No setting, build flag, debug mode, or test turns it off, and the certificate callback never accepts a certificate the platform refused.
 - **Windows:** libgit2 uses the operating system's TLS and certificate store.
 - **Android, first release:** the CA bundle shipped with git2dart_binaries. It is refreshed only with a package update, which is part of the upgrade gate (section 2).
-- **Known limitation, Android:** user-installed and enterprise roots are not trusted. Pointing libgit2 at Android's system certificate folder is possible in principle (`GIT_OPT_SET_SSL_CERT_LOCATIONS`) but was not validated. It is an open item, not part of this decision.
+- **Known limitation, Android, accepted for the first release (owner, 2026-11-22):** user-installed and enterprise roots are not trusted. Pointing libgit2 at Android's system certificate folder is possible in principle (`GIT_OPT_SET_SSL_CERT_LOCATIONS`) but was not validated. It is a later item, and verification stays on in any change.
 
 ### 8. Packaging
 
@@ -179,8 +184,10 @@ It also:
   - cancelling fetch or push through progress callbacks;
   - vaults over 5,000 notes or with large attachments.
 
-## Open questions for the owner
+## Owner's decisions (2026-11-22)
 
-1. Accept git2dart, with the status workaround on an internal member, as the first backend?
-2. File the status bug upstream (an issue, or a pull request setting the flags)?
-3. Accept Android's fixed CA bundle, without user or enterprise roots, for the first release?
+- **git2dart is selected** as the first Git backend.
+- **The isolated libgit2 workarounds are accepted** (section 3), with pinned dependencies and tests (section 2).
+- **The status bug is to be filed upstream** (section 3). Filing waits for the owner's approval of the issue text.
+- **The bundled Android CA bundle's limitation is accepted** for the initial release (section 7).
+- **TLS verification is never disabled** (section 7).
