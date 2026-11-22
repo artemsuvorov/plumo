@@ -887,31 +887,28 @@ A killed process loses only what it had not yet handed to the operating system. 
 
 ## Slice 9: decisions
 
-Started 2026-11-22. Both ADRs are proposed for the owner's review; nothing is implemented, and Plumo's dependencies are unchanged.
+Started 2026-11-22. Both ADRs stay Proposed until the owner reviews their final revisions. Nothing is implemented, and Plumo's dependencies are unchanged.
 
-- **`docs/decisions/ADR-014-git-backend.md`:**
-  - recommends git2dart 0.5.6 with git2dart_binaries 1.14.1 (libgit2 1.9.7), behind Plumo's own ports;
-  - pinned exactly, with a regression gate for upgrades;
-  - two named direct libgit2 calls (status, compare-and-swap of a ref);
-  - one worker isolate per repository;
-  - TLS verification always on, with Android's fixed CA bundle as a known limitation;
-  - an own libgit2 binding as the fallback;
-  - git_dart is not adopted for the first release; its adapters stay here.
-- **`docs/decisions/ADR-018-conflict-copies.md`** finalizes:
-  - when a conflict gets a copy, per case;
-  - deterministic placement, explicitly not resolution;
-  - the conflict ID: SHA-256 of a sorted descriptor over the stable vault ID, the base, and both sides, with content hashed as SHA-256 of bytes instead of the prototype's Git blob IDs;
-  - the copy name;
-  - the immutable synchronized record;
-  - copy and record becoming visible together;
-  - link and index exclusions;
-  - resolution choices;
-  - recovery and retention through sync history;
-  - crash safety;
-  - copy, move, and fork cases.
+**`docs/decisions/ADR-014-git-backend.md`: decision approved by the owner (2026-11-22).**
+- git2dart 0.5.6 with git2dart_binaries 1.14.1 (libgit2 1.9.7) is selected, behind Plumo's own ports.
+- The two isolated direct libgit2 calls (status, compare-and-swap of a ref) are accepted, with exact pins and regression tests.
+- The bundled Android CA limitation is accepted for the first release, and TLS verification is never disabled.
+- git_dart is not adopted; its adapters stay here.
+- **Upstream status issue:** drafted for the owner's approval before filing. It probably explains [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause.
 
-  It lists what M6 must still test, and asks the owner how the base version is kept (open question 1).
-- **The M7 proposal (ADR-017) is unchanged** and stays separate.
+**`docs/decisions/ADR-018-conflict-copies.md`: revised with the owner's decisions (2026-11-22).**
+- The base is kept as a synchronized, content-addressed object under `.plumo/conflicts/objects/`.
+- Copies are named beside the original with a short conflict-ID suffix.
+- Renames and moves of conflicted files are blocked until resolution.
+- Recently resolved conflicts are shown for 90 days; recovery data never expires.
+- The immutable identity record is kept on resolution, and each resolution is a separate immutable event.
+- **Proposed in the revision, for the owner:**
+  - both detected versions are stored as objects too;
+  - resolution events carry a UTC time, used for display only.
+
+  These amend ADR-015, section 6 and ADR-007's `.plumo/` exception, which are marked as pending ADR-018.
+
+**The M7 proposal (ADR-017) is unchanged** and stays separate.
 
 Still to do in slice 9, after the owner's review:
 - move the conflict-handling requirements into `docs/16-conflict-resolution.md`;

@@ -1,12 +1,12 @@
 # ADR-018: Conflict copies
 
-- Status: **Proposed** (2026-11-22), for the owner's review.
+- Status: **Proposed** (2026-11-22). Revised the same day with the owner's decisions on the first draft (below). It stays Proposed until the owner has reviewed this revision.
 - Date: 2026-11-22
 - Implements: "Intended conflict handling" in the M5 plan (`docs/09-milestones.md`), with the owner's decisions of 2026-11-21 and 2026-11-22. When this ADR is accepted, those requirements move into `docs/16-conflict-resolution.md`.
+- Amends, if accepted: ADR-015, section 6, and ADR-007's `.plumo/` exception, which today allow only small text metadata. `.plumo/conflicts/` would also hold content-addressed snapshots of note versions and resolution events (section 4).
 - Related:
   - ADR-006: the merge engine, and no merge without a base;
-  - ADR-007, as amended by ADR-015, section 6: the `.plumo/` exception;
-  - ADR-011: note identity, link resolution, and backlinks;
+  - ADR-011: note identity, link resolution, backlinks;
   - ADR-012: the index;
   - ADR-013: the journal pattern;
   - ADR-014: the backend;
@@ -15,186 +15,218 @@
 
 ## Context
 
-When two devices change one note in ways the merge engine cannot combine, Plumo must keep both versions, let the user keep working, and ask the user to choose. It must never decide by last writer or by which device ran the sync. The owner prefers keeping the other version as a **conflict copy**, an ordinary Markdown file in the vault, rather than only in Git history (2026-11-21). The copy must also:
+When two devices change one note in ways the merge engine cannot combine, Plumo must:
+- keep both versions;
+- let the user keep working;
+- ask the user to choose;
+- never decide by last writer, or by which device ran the sync.
+
+The owner prefers keeping the other version as a **conflict copy**: an ordinary Markdown file in the vault, rather than only in Git history (2026-11-21). The copy must also:
 - carry a portable identity;
-- have a deterministic ID that is the same on every device;
+- have a deterministic ID, the same on every device;
 - become visible together with its identity;
 - stay out of link resolution;
 - survive crashes.
 
-Slice 5 prototyped this:
+**Slice 5 prototyped:**
 - the ID;
 - one copy written identically by two devices;
 - a third device recognizing the copy by its record;
-- the link and backlink exclusions with Plumo's own resolver.
+- the link and backlink exclusions, with Plumo's own resolver.
 
-**The owner's decision on accepting slice 5 (2026-11-22):** the lower-hash rule is a deterministic **placement** mechanism, never a resolution.
+**On accepting slice 5 (2026-11-22),** the owner decided that the lower-hash rule is a deterministic **placement** mechanism, never a resolution.
 
 ## Decision
 
 ### 1. When a conflict copy is made
 
-The merge input of slice 5 gives each note a case. A conflict record is made only for cases the merge engine (ADR-006) cannot resolve automatically:
+The merge input of slice 5 gives each note a case. A conflict is recorded only for cases the merge engine (ADR-006) cannot resolve automatically.
 
 | Case | Conflict when | Files while unresolved |
 |---|---|---|
 | `bothModified` | the three-way merge finds overlapping changes | the **placed** version at the note's path, the other as a **copy** |
-| `addVsAdd` | both added different content at one path (or one renamed onto a path the other added) | placed version at the path, the other as a copy |
-| `noBase` (ADR-015, section 4: reconnecting without history) | the two contents differ | placed version at the path, the other as a copy. A file on one side only is not a conflict copy: it is listed for keep or remove, as ADR-015 says |
-| `deleteVsEdit` (either direction) | always (owner, 2026-11-21) | the **edited version at its own path** (its renamed path, if the editing side also renamed it), marked as in conflict. No copy, because there is no second content. The deletion is recorded, not applied |
-| `renameVsEdit` | the renaming side also changed the content, so the rename is a guess | the edited version at the base path, the renamed version as a copy named after the rename destination. When the renaming side's content equals the base, the rename is certain and the merge engine applies both (edited content at the new path): no conflict |
-| `renameVsRename` | always | the version renamed to the destination that sorts first at the destination's path, the other as a copy named after its own destination |
+| `addVsAdd` | both sides added different content at one path, or one renamed onto a path the other added | the placed version at the path, the other as a copy |
+| `noBase` (reconnecting without history, ADR-015, section 4) | the two contents differ | the placed version at the path, the other as a copy. A file present on one side only is not a conflict copy: it is listed to keep or remove, as ADR-015 says |
+| `deleteVsEdit` (either direction) | always (owner, 2026-11-21) | the **edited version at its own path** (its new path, if the editing side also renamed it), marked as in conflict. There is no copy, because there is no second content. The deletion is recorded, not applied |
+| `renameVsEdit` | the renaming side also changed the content, so the rename is a guess | the edited version at the base path, the renamed version as a copy named after the rename destination |
+| `renameVsRename` | always | the version whose destination sorts first, at that destination; the other as a copy named after its own destination |
 
-Every clean change in the same sync still applies (doc 16: one conflict never blocks the vault).
+- **Not a conflict:** in `renameVsEdit`, when the renaming side's content equals the base, the rename is certain. The merge engine applies both changes, the edited content at the new path.
+- **Clean changes still apply:** every other change in the same sync goes through (doc 16: one conflict never blocks the vault).
 
 ### 2. Deterministic placement is not resolution
 
-For every case with two contents, which version sits at the canonical path and which goes into the copy is decided by one rule every device evaluates alike:
-- **by content:** the version whose content hash (section 3) sorts first, as lower-case hex, stays at the path;
-- **by path,** for `renameVsRename`: the destination whose path sorts first, by UTF-8 bytes, keeps its version;
+Wherever there are two contents, one rule that every device evaluates alike decides which version stays at the canonical path and which goes into the copy:
+- **by content:** the version whose content hash (section 3) sorts first, as lower-case hex;
+- **by path,** for `renameVsRename`: the destination path that sorts first, by UTF-8 bytes;
 - `deleteVsEdit` and `renameVsEdit` place by operation, as in section 1, never by device.
 
-**That rule only places the two versions.** It has no meaning beyond "every device writes the same files":
-- **The conflict stays unresolved,** listed and marked on both files, until the user chooses. Nothing about the placed version is presented as chosen, newer, or preferred. Both files show the same "in conflict" badge.
-- **The UI labels the versions by origin,** "this device's version" and "the other device's version". The labels are computed on each device from its own side of the merge input; they are never written into a file or record.
-- **No timeout, no "keep the placed one" default,** and no batch resolve that picks a side without the user choosing it for each conflict or explicitly for a listed group.
-- **Both versions stay recoverable** until the user resolves and afterwards (section 8). For `deleteVsEdit`, the edited version stays as a file and the deletion is only recorded.
+**That rule only places the two versions.** It means nothing beyond "every device writes the same files":
+- **The conflict stays unresolved** until the user chooses. It is listed, and marked on both files with the same "in conflict" badge. Nothing presents the placed version as chosen, newer, or preferred.
+- **The UI labels the versions by origin:** "this device's version" and "the other device's version". Each device computes the labels from its own side of the merge input. They are never written to a file, a record, or an object.
+- **No default resolution:** no timeout, no "keep the placed one" default, and no batch resolve that picks a side unless the user chooses it, per conflict or explicitly for a listed group.
+- **Every version stays recoverable,** before and after resolution (section 8). For `deleteVsEdit`, the edited version stays as a file and the deletion is only recorded.
 
 ### 3. Identity
 
-**Vault identity.** The stable vault ID from `.plumo/vault.json` (ADR-015), generated when sync is first enabled. It is never the device-local registry ID.
+- **Vault identity:** the stable vault ID from `.plumo/vault.json` (ADR-015), generated when sync is first enabled. It is never the device-local registry ID.
+- **Content hash:** SHA-256 of the file's exact bytes, with no normalization of line endings, BOMs, or Unicode.
+  - It is backend-independent. The slice-5 prototype hashed Git blob IDs; Plumo uses SHA-256 of the bytes, so a non-Git backend computes the same IDs (ADR-006).
+  - A deleted side has no hash and is written as `null`.
+- **Paths:** vault-relative, as stored (ADR-011, section 1a), never `nameKey`-normalized. Both devices read them from the same committed trees.
+- **Conflict ID:** SHA-256, as lower-case hex, of a canonical descriptor:
 
-**Content hash.** SHA-256 of the file's exact bytes: no line-ending, BOM, or Unicode normalization, so CRLF and LF versions differ.
-- It is backend-independent. The slice-5 prototype hashed Git blob IDs instead; Plumo uses SHA-256 of bytes, so a non-Git backend computes the same IDs (ADR-006).
-- A deleted side has no hash: it is written as `null`.
+  ```json
+  {"v":1,"vault":"<vault ID>","base":[<base path or null>,<base hash or null>],"sides":[[<op>,<result path or null>,<hash or null>],[...]]}
+  ```
 
-**Paths.** Vault-relative, as stored (ADR-011, section 1a), never `nameKey`-normalized. Both devices read them from the same committed trees, so they are identical.
+  - `op` is one of `unchanged`, `added`, `modified`, `deleted`, `renamed`.
+  - `base` is `[null,null]` when there is no common base.
+  - **The two sides are sorted by their serialized form,** so "local" and "remote" never appear and both devices compute the same ID (owner, 2026-11-21).
+  - **Rename conflicts carry both result paths** (owner, 2026-11-22). Rename vs. rename holds both destinations; rename vs. edit holds the base path, the destination, and both resulting contents.
+  - The JSON has a fixed key order, no whitespace, and is UTF-8.
+  - Slice 5 checked, on two independent device repositories and for every case, that both views give the same ID, and that two different conflicts on one note get different IDs.
+- **Copy name** (owner, 2026-11-22): `<stem> (conflict <first 12 hex of the conflict ID>)<extension>`, beside the file it is named after, in the same folder.
+  - The word "conflict" is fixed and not localized, so devices in different languages write the same name.
+  - A name over 255 UTF-8 bytes has its stem cut at a code-point boundary until it fits, then loses any trailing dot or space that doc 05's portable rules forbid. The rule is deterministic.
+  - Not in a hidden folder: a dot-named folder would hide the copy from the tree and the index (slice 3).
+- **If the copy path is already taken** by a file that is not this conflict's copy (a user's note with that name, or a `nameKey` collision under ADR-011):
+  - no copy is written;
+  - the conflict is held unresolved, its versions are kept as objects (section 4) and in the sync record;
+  - it is reported as "the conflict copy could not be created";
+  - it is never written under another name, which could differ between devices.
 
-**Conflict ID.** SHA-256, as lower-case hex, of a canonical descriptor:
+### 4. Synchronized conflict data
 
-```json
-{"v":1,"vault":"<vault ID>","base":[<base path or null>,<base hash or null>],"sides":[[<op>,<result path or null>,<hash or null>],[...]]}
+Everything below lives in `.plumo/conflicts/`. It is committed with the notes and hidden from the tree and the index, like all of `.plumo/`. Every file is immutable: written once, never edited. Plumo never deletes one automatically.
+
+```text
+.plumo/conflicts/
+  <conflictId>.json                          identity record, one per conflict
+  objects/<sha256>                           content-addressed snapshots of note versions
+  resolutions/<conflictId>-<eventId16>.json  resolution events, any number per conflict
 ```
 
-- `op` is one of `unchanged`, `added`, `modified`, `deleted`, `renamed`.
-- `base` is `[null,null]` when there is no common base: add vs. add, or `noBase`.
-- **The two sides are sorted** by their serialized form, so "local" and "remote" never appear and the ID is the same on both devices (owner, 2026-11-21).
-- **Rename conflicts carry both result paths:** rename vs. rename has both destinations; rename vs. edit has the base path, the destination, and both resulting contents (owner, 2026-11-22).
-- JSON with fixed key order, no whitespace, UTF-8.
-- Slice 5 checked, on two independent device repositories and for every case, that both views give the same ID, and that two different conflicts on one note get different IDs.
-
-**Copy name.** `<stem> (conflict <first 12 hex of the ID>)<extension>`, in the same folder as the path it is named after.
-- The word "conflict" is fixed and not localized, so devices with different languages write the same name.
-- The stem is the source path's file name without its extension.
-- When the name would exceed 255 UTF-8 bytes, the stem is cut at a code-point boundary until it fits. The rule is deterministic.
-- The name satisfies doc 05's portable name rules. Removing a forbidden trailing dot or space after cutting is part of the rule.
-- **A copy sits beside its note, not in a hidden folder:** a dot-named folder would hide it from the tree and the index (slice 3).
-
-**If the copy path is taken** by a file that is not this conflict's copy (a user's note that happens to have that name, or a `nameKey` collision under ADR-011):
-- no copy is written;
-- the conflict is held unresolved in the sync record, with both versions;
-- it is reported as "the conflict copy could not be created".
-
-It is never written under another name, which would differ between devices.
-
-### 4. The record: synchronized, immutable, derived from the conflict alone
-
-Each conflict has one record, `.plumo/conflicts/<conflictId>.json` (ADR-015, section 6), committed with the files:
+**Identity record** (`<conflictId>.json`). It is written when the conflict is detected and **kept after resolution** (owner, 2026-11-22), so the identity that marks the copy is never lost.
 
 ```json
 {"format":1,"conflictId":"…","kind":"bothModified","base":{"path":"Plan.md","hash":"…"},"sides":[{"op":"modified","path":"Plan.md","hash":"…"},{"op":"modified","path":"Plan.md","hash":"…"}],"placed":{"path":"Plan.md","hash":"…"},"copy":{"path":"Plan (conflict 3fa1c2…).md","hash":"…"}}
 ```
 
-- **Only facts every device derives alike:** no device name, user name, clock, or local label. Keys in fixed order, no whitespace, LF, a final newline. So two devices that detect the same conflict write the same bytes, and Git merges the two additions as identical (slice 5, both candidates).
-- `copy` is `null` for `deleteVsEdit`. `base` is `null` without a common base.
-- **Immutable:** a record is written once and deleted on resolution, never edited. Edits by two devices can therefore never conflict on a record.
-- **Format version:**
-  - unknown fields are preserved;
-  - a record with a higher `format` than the app knows still marks its files as in conflict (the paths are where every version has them);
-  - such a conflict cannot be resolved until the app is updated.
-- **Why a sidecar record, and not front matter or the name alone:**
-  - the copy stays byte for byte the other version, so it can be compared and restored exactly;
-  - front matter (D-07) is undecided and would change content;
-  - a name can be typed by anyone, so the name is for people and other editors, and the record is what Plumo trusts (slice 3: a classifier recognizes a copy only by its record).
+- **Only facts every device derives alike:** no device name, user name, clock, or local label. Keys in a fixed order, no whitespace, LF, a final newline. Two devices that detect the same conflict write the same bytes, and Git merges the two additions as identical (slice 5, both candidates).
+- `copy` is `null` for `deleteVsEdit`, and `base` is `null` without a common base.
 
-**What a record marks.** While a record exists:
-- the file at `placed.path` is the conflicted note;
-- the file at `copy.path` is a conflict copy;
-- for `deleteVsEdit`, the file at `placed.path` is the surviving edit of a deleted note.
+**Objects** (`objects/<sha256>`). Each holds the exact bytes of one note version, named by the SHA-256 of those bytes, with no extension. Other editors therefore never take it for a note, and identical content is stored once, whichever conflicts refer to it.
+- **The base** is stored when the conflict is detected (owner, 2026-11-22). It is then reachable on every synced device from the vault's own data, not only from Git history.
+- **Both detected versions** are stored at detection too (proposed in this revision, open question 1). The record then refers only to bytes the vault itself holds, so recovery never depends on the backend's history (ADR-006), even after the user edits a conflicted file.
+- **At resolution,** the current bytes of every file the resolution removes or overwrites are stored, if not already there, because the user may have edited them since detection.
+- **Every read checks the hash against the name.** A mismatch is reported as damaged recovery data, and the version is then looked up in sync history.
+- Two devices store the same bytes under the same name, so their additions merge as identical.
 
-A copy stays a copy when the user edits it, for example to build a merged text: identity is by path, and the recorded hash describes the version as detected.
+**Resolution events** (`resolutions/<conflictId>-<eventId16>.json`). Each is a separate, immutable event, written by the device where the user resolved, and committed with the resolution's file changes (owner, 2026-11-22).
 
-### 5. Copy and identity become visible together
+```json
+{"format":1,"conflictId":"…","choice":"keepVersion","kept":[{"path":"Plan.md","hash":"…"}],"removed":[{"path":"Plan (conflict 3fa1c2…).md","hash":"…"}],"resolvedAt":"2026-11-22T14:03:00Z"}
+```
 
-- **On the device that detects the conflict:**
-  - the sync record of slice 7 lists the record, the copy, and the placed version among its touched paths, with their bytes, before any file changes;
-  - the apply step writes the record first, then the copy, then the placed version, inside Plumo's exclusive storage step;
-  - the commit contains all three.
-- **On a device that receives them:** the apply step orders `.plumo/conflicts/` writes before every other path, so a copy never exists on disk without its record. Both come in one commit (slice 3's follow-up showed they travel together).
-- **Held back, never shown as ordinary:**
-  - during an apply, a file whose name matches the copy pattern but whose record is not yet written is not reported to the index or the tree until the step ends;
-  - after a crash, the sync record's recovery (slice 7) completes or rolls back the step before the vault is shown;
-  - **outside an apply,** a file without a record is an ordinary note, whatever its name.
-- **The index reads the records first,** on a rebuild as on a change. It is derived data (ADR-012), so a rebuild gives the same copy set.
+- `choice` is one of section 7's choices.
+- `kept` lists the files and versions the resolution left in place.
+- `removed` lists what it deleted or overwrote; each one is in `objects/`.
+- **The name** is the conflict ID plus the first 16 hex of the SHA-256 of the event's bytes. Two devices that resolve the same conflict therefore add two differently named events, never a file conflict, and both are kept.
+- **`resolvedAt`** is UTC, used only to show "recently resolved" (section 8). It never orders, merges, or decides anything; device clocks are hints (doc 16). Records and objects carry no time.
+- **Paths stay short:** `resolutions/` names are 86 characters, records 69, objects 64. This keeps Windows path lengths within reach for vaults in ordinary locations.
 
-### 6. Exclusions and marking
+**Format versions:**
+- unknown fields are preserved;
+- a record or event with a higher `format` than the app knows still marks its files;
+- the app does not resolve such a conflict until it is updated.
 
-| | Conflicted note (placed version, or the surviving edit) | Conflict copy | Record |
+**Why sidecar files, and not front matter or the name alone:**
+- a copy stays byte for byte the other version;
+- front matter (D-07) is undecided and would change content;
+- anyone can type a name. The name is for people and other editors; the record is what Plumo trusts (slice 3).
+
+### 5. State and marking
+
+- **Unresolved:** a record exists and no resolution event names its conflict ID.
+- **Resolved:** at least one event exists. Several events (two devices resolving independently) are all shown.
+- **While unresolved:**
+  - the file at the record's `placed` path is the conflicted note, badged "in conflict";
+  - for `deleteVsEdit`, it is the surviving edit of a deleted note;
+  - the file at `copy.path` is the conflict copy.
+- **A file at a recorded `copy.path` is a conflict copy for as long as the record exists, resolved or not.** Normally a resolution removes or renames it. If it is still there after a resolution (edited on a device that had not yet received the resolution, which syncs as a new conflict, section 7), it remains excluded from links. The user keeps it under a new name, or discards it into the objects.
+- **A copy stays a copy when the user edits it,** for example to build a merged text. Identity is by path; the recorded hash describes the version as detected.
+- **Outside an apply step, a file with no record naming its path is an ordinary note,** whatever its name.
+
+### 6. Visible together, and excluded
+
+**Write order, on the device that detects the conflict and on every device that receives it:** objects, then the record, then the copy, then the placed version, then (on resolution) the event with its file changes.
+- On the detecting device, these are written inside Plumo's exclusive storage step, journaled by the sync record (slice 7). On a receiving device, the apply step orders `.plumo/conflicts/` paths before every other path.
+- The commit always holds them together: a record with its objects and copy; an event with its file changes and objects. Slice 3's follow-up showed that a copy and its record travel together.
+- **During an apply,** a file whose name matches the copy pattern but whose record is not yet written is not reported to the index or the tree until the step ends.
+- **After a crash,** recovery completes or rolls back the step before the vault is shown (section 9).
+- **The index reads records and events first,** on a rebuild as on a change. It is derived data (ADR-012), so a rebuild gives the same marking.
+
+**Exclusions:**
+
+| | Conflicted note (placed version, or surviving edit) | Conflict copy | `.plumo/conflicts/` |
 |---|---|---|---|
-| Tree, tabs, title bar | Shown, with an "in conflict" badge | Shown beside its note, with the same badge and its relation ("other version of Plan") | Hidden (dot folder) |
-| Wiki-link resolution (ADR-011, section 4) | A candidate, as before | **Never a candidate:** a link never resolves to a copy, so no link becomes ambiguous through it | — |
-| `[[` suggestions, quick open | Offered | Not offered. Reachable from its note's conflict banner and from the conflicts list | — |
-| Backlinks (ADR-011, section 7) | Counted | **Links inside a copy are not counted** as backlinks of the notes they point to | — |
-| Rename and move link updates (ADR-011, section 8; ADR-013) | As any note | Neither rewritten nor counted | — |
-| Full-text search | Found | Found, marked, and grouped after ordinary results, so the other version can always be found | — |
-| Relocation offers | Counted from current files | Not counted | — |
+| Tree, tabs, title bar | Shown, badged "in conflict" while unresolved | Shown beside its note, badged, with its relation ("other version of Plan") | Hidden (dot folder) |
+| Wiki-link resolution (ADR-011, section 4) | A candidate, as before | **Never a candidate:** no link resolves to a copy, so a copy never makes a link ambiguous | Never |
+| `[[` suggestions, quick open | Offered | Not offered. Reachable from the note's conflict banner and the conflicts list | Never |
+| Backlinks (ADR-011, section 7) | Counted | **Links inside a copy are not counted** as backlinks of the notes they point to | Never |
+| Rename and move link updates (ADR-011, section 8; ADR-013) | As any note | Neither rewritten nor counted | Never |
+| Full-text search | Found | Found, marked, grouped after ordinary results | Not indexed |
+| Relocation offers | Counted from current files | Not counted | Never |
 
 Slice 5 validated the link and backlink exclusions with Plumo's `NoteLinkResolver` and wiki-link locator. Without the exclusion, the copy resolved and counted as a backlink.
 
-**While a conflict is unresolved:**
-- both files can be read and edited, and edits sync normally;
-- renaming or moving either file, or a folder containing one, is refused with "Resolve the conflict first", because records are immutable and name their paths;
-- deleting either file in Plumo is offered only as a resolution (section 7).
-
-**A file changed by another program:** if an external tool deletes or moves a recorded file, the conflict shows "a file of this conflict is missing". Its versions remain in sync history (section 8), and the user resolves from there.
+**Renames and moves are blocked until resolution** (owner, 2026-11-22):
+- while a conflict is unresolved, renaming or moving its placed file or its copy, or a folder that contains either, is refused with "Resolve the conflict first";
+- records are immutable and name the paths;
+- deleting either file in Plumo is offered only as a resolution (section 7);
+- if another program deletes or moves a recorded file, the conflict shows "a file of this conflict is missing", its versions are in `objects/`, and the user resolves from there.
 
 ### 7. Resolution
 
 Resolution is always the user's explicit action. It runs as one exclusive storage step under a journal (the sync record's pattern):
-- the files are written;
-- the record is deleted;
-- everything goes into one commit, which then syncs like any change.
+1. store the objects of what it removes or overwrites;
+2. write the event;
+3. write, delete, or rename the files;
+4. commit all of it together;
+5. sync it like any change.
 
-Other devices receive it as ordinary one-sided changes.
+Other devices receive it as ordinary one-sided changes. The identity record stays.
 
-| Case | Choices |
+| Case | Choices (`choice`) |
 |---|---|
-| `bothModified`, `addVsAdd`, `noBase` | **Keep this device's version** or **keep the other device's version** (written to the note's path; the copy is removed); **edit a merged result** (written to the note's path; the copy is removed); **keep both as separate notes** (the user names the copy, which becomes an ordinary note) |
-| `deleteVsEdit` | **Keep the edit** (the note stays as an ordinary note); **accept the deletion** (the note is deleted) |
-| `renameVsEdit` | Keep the edited version at the old name; keep the renamed version at the new name; keep both; or a merged result at either name |
-| `renameVsRename` | Keep either name, with its content; or keep both |
+| `bothModified`, `addVsAdd`, `noBase` | **Keep this device's version**, or **keep the other device's version**: written to the note's path, copy removed (`keepVersion`; `kept` holds its hash). **Edit a merged result**: written to the note's path, copy removed (`merged`). **Keep both as separate notes**: the user names the copy, which becomes an ordinary note (`keepBoth`) |
+| `deleteVsEdit` | **Keep the edit**: the note stays, as an ordinary note (`keepEdit`). **Accept the deletion**: the note is deleted; its version stays in `objects/` (`acceptDelete`) |
+| `renameVsEdit` | Keep the edited version at the old name, or the renamed version at the new name (`keepVersion`); keep both (`keepBoth`); or a merged result at either name (`merged`) |
+| `renameVsRename` | Keep either name with its content (`keepVersion`), or keep both (`keepBoth`) |
 
-- **Labels are by origin** (section 2). The placed file is never preselected.
+- **Choices are written without origin.** "This device's" and "the other device's" are labels on the device where the user chooses. The event names the kept version only by its hash and path, so it reads the same on every device.
+- **The placed file is never preselected.**
 - **Links are never rewritten by a resolution.** A choice that changes a note's path (keeping a rename) is a relocation, and ADR-011, section 8 offers Update links as usual.
 - **Two devices resolving the same conflict:**
-  - **the same way:** identical changes, merged cleanly;
-  - **differently, or one resolving while the other edits a conflicted file:** an ordinary new conflict, with its own ID and record. Nothing is lost, because every version is in a file or in history.
-- **Several conflicts:** each has its own record and is resolved on its own. The list is derived from the records in the vault, so it survives a restart and is the same on every synced device.
+  - the same way: identical file changes merge cleanly, and both events are kept;
+  - differently, or one resolving while the other edits a conflicted file: the files diverge, and the next sync records a new conflict, with its own ID and record. The old conflict shows both events. Nothing is lost, because every version is a file or an object.
+- **Several conflicts:** each has its own record and is resolved on its own. The list is derived from records and events in the vault, so it survives a restart and is the same on every synced device.
 
-### 8. Recovery guarantee and retention
+### 8. Recovery and retention
 
-- **While unresolved:** both divergent versions are files in the vault, synchronized to every device that syncs, readable from the app and from other editors. The base, where there is one, is shown from sync history through the record's base hash. ADR-015, section 4 keeps that history and never prunes it. See open question 1.
-- **After resolution:** the version not kept is no longer a file, but it is never irrecoverable:
-  - the commit before the resolution still holds it;
-  - **"Recently resolved conflicts"** lists resolutions found in sync history (commits that deleted a record under `.plumo/conflicts/`), on every device, since history syncs;
-  - for each, it can show and restore either version and the base;
-  - restoring writes the chosen bytes as a new note or over the current one, after confirmation, as an ordinary change.
-- **Retention:**
-  - unresolved conflicts never expire;
-  - resolved conflicts stay reachable as long as sync history exists, which Plumo never prunes;
-  - the list shows at least the last 90 days of resolutions in M6, and older ones remain in history;
-  - once the M8 trash exists, a resolution also moves the discarded version there (decided in M8);
-  - removing a vault's Git directory with the user's consent (ADR-015, section 4) is the only way this history leaves a device. The remote keeps it.
+- **While unresolved:**
+  - both divergent versions are files in the vault on every device that has synced, readable from the app and from other editors;
+  - the base and both detected versions are also objects;
+  - so the user reaches every version from the vault's own data, never only from Git history and never only from one device's app support (M5 plan, recovery guarantee).
+- **After resolution:** every version not kept is an object, referenced by the event.
+  - **"Recently resolved conflicts"** shows every event whose `resolvedAt` is within the last **90 days** (owner, 2026-11-22). For each, it shows and can restore the base, both detected versions, and anything the resolution removed.
+  - **Restoring** writes the chosen bytes as a new note, or over the current one after confirmation, as an ordinary change.
+  - Older resolutions are not shown in that list but remain under "All resolved conflicts".
+- **Recovery data does not expire** (owner, 2026-11-22). Records, events, and objects are never removed automatically, by age, by size, or on resolution.
+  - The space they take is shown in the vault's sync settings.
+  - Removing them is only ever an explicit user action, with a preview and a confirmation. Whether and how it is offered is for M8, with the trash. No such action exists in M6.
+  - Turning sync off or removing a vault leaves them in the vault (ADR-015).
 - **Availability:**
   - a device sees a conflict's versions after its next successful sync, not before;
   - an offline device keeps its own version unchanged until then;
@@ -202,71 +234,86 @@ Other devices receive it as ordinary one-sided changes.
 
 ### 9. Crash safety
 
-- **Creation and resolution are both journaled.** They are sync-record steps (slice 7), or an equivalent resolution journal in the sync area of the app data root (ADR-016). Each holds the original and planned bytes of every touched path, the record included, before anything changes.
+- **Creation and resolution are both journaled:** as sync-record steps (slice 7), or as an equivalent resolution journal in the sync area of the app data root (ADR-016). The journal holds the original and planned bytes of every touched path, objects, record, and event included, before anything changes.
 - **Recovery,** as in slice 7:
-  - every touched path is classified as original, planned, or changed by another program;
-  - it rolls forward, or rolls back sync's own writes and blocks;
+  - it classifies each touched path as original, planned, or changed by another program;
+  - it then rolls forward, or rolls back sync's own writes and blocks;
   - a re-run finds the step done or finishes it;
-  - it never leaves a copy without its record, or a record without its files;
-  - it never creates a second copy, because the bytes and paths are deterministic.
-- The record-first write order (section 5) covers a crash between files during a receiving device's apply.
+  - it never leaves a copy without its record, a record without its objects, or an event without its file changes;
+  - it never creates a second copy, record, or object, because all three are deterministic;
+  - a re-run of a resolution that already wrote its event reuses it, never a second one: the journal holds the event's bytes.
+- The write order (section 6) covers a crash between files during a receiving device's apply.
 
 ### 10. Cross-device and identity cases
 
-- **Two devices, one conflict:** the same ID, copy path, and record bytes, so one logical copy (slice 5).
-- **Copies of copies:** a later conflict on a copy or on a conflicted note is a new conflict with its own ID and record, handled by the same rules. Not prototyped.
-- **Moving or relinking a vault** (same vault ID, ADR-015, section 3a): records stay valid.
+- **Two devices, one conflict:** the same ID, copy path, record, and objects, so one logical copy (slice 5).
+- **Copies of copies:** a later conflict on a copy or a conflicted note is a new conflict, with its own record, handled by the same rules. Not prototyped.
+- **Moving or relinking a vault** (same vault ID, ADR-015, section 3a): all conflict data stays valid.
 - **Copying a vault as a new vault** (a new vault ID, section 3a):
-  - the copy keeps its records and files as they are, and its open conflicts stay open there;
-  - IDs are names, never re-derived, so an old ID hashing the old vault ID is correct;
+  - the copy keeps its records, events, and objects unchanged, and its open conflicts stay open there;
+  - IDs are names and are never re-derived, so an old ID that hashes the old vault ID stays correct;
   - new conflicts in the copy hash its new vault ID;
   - the two vaults no longer share history, so their conflicts never interact.
-- **Two folders with one vault ID:** nothing syncs until the user chooses (ADR-015, section 3a). The records travel with each folder unchanged.
-- **A fork or second remote of the same vault:** the same vault ID. It counts as a duplicate identity under ADR-015, section 3a, and records behave as for a copy once it is made independent.
-- **Reconnecting without history** (ADR-015, section 4): conflicts are `noBase`, with `base: null`.
+- **Two folders with one vault ID:** nothing syncs until the user chooses (ADR-015, section 3a). Each folder carries its conflict data unchanged.
+- **A fork, or a second remote of the same vault:** the same vault ID, handled as a duplicate identity (ADR-015, section 3a). Its conflict data behaves as for a copy once it is made independent.
+- **Reconnecting without history** (ADR-015, section 4): conflicts are `noBase`, with `base: null` and no base object.
 
 ## Consequences
 
-- A vault can hold extra Markdown files during a conflict. Other editors see them by name, and Plumo shows and excludes them by record.
-- **A device may see its own edit at the copy path.** The UI must say "this device's version" plainly, wherever it sits (section 2).
-- Renames of conflicted files wait for resolution.
-- The index, the link resolver, the tree, quick open, and the link updater all gain one input: the set of recorded copies.
-- **The recovery view after resolution depends on sync history.** A non-Git backend must supply history, or keep resolved versions in the sync area (ADR-006).
+- **More files during a conflict:** a vault can hold extra Markdown files while a conflict is open. Other editors see them by name; Plumo shows and excludes them by record.
+- **A growing `.plumo/conflicts/`:** it grows with every conflict and never shrinks by itself. Notes are small text, so this is expected to stay small, but its size is shown, and cleanup is an explicit M8 question.
+- **A device may see its own edit at the copy path.** The UI must say "this device's version" plainly, wherever that version sits (section 2).
+- **Renames of conflicted files wait** for resolution.
+- **One new input everywhere:** the index, the link resolver, the tree, quick open, and the link updater all gain the set of recorded copies.
+- **Recovery is backend-independent:** it needs no Git history, so a non-Git backend gets it for free (ADR-006).
+- **`.plumo/` holds more than small metadata:** content snapshots and dated events. That amends ADR-015, section 6 and ADR-007 (both marked as pending this ADR).
 
 ## Alternatives considered
 
-- **"This device's version stays":** each device would write a different copy, and the copies would then conflict with each other (slice 5).
-- **Both versions as copies, with the note left at the base:** a third state the user never wrote. For `addVsAdd` and `noBase` there is no base at all, and every link to the note would open old content.
-- **Conflict markers in the note:** rejected by doc 16; they break rendering and other editors.
-- **Copies in a dedicated folder:** a visible folder separates the versions from their context; a hidden one hides them from the user and the index.
+- **Deleting the record on resolution** (the first draft): the identity marking a copy would be lost exactly when a late edit of the copy, or a second device, still needs it. Rejected by the owner (2026-11-22).
+- **Resolution written into the record:** the record would no longer be immutable, and two devices resolving would conflict on it.
+- **The base only in Git history** (the first draft): rejected by the owner (2026-11-22). The base is a synchronized object.
+- **"This device's version stays":** each device would write a different copy, and the copies would then conflict (slice 5).
+- **Both versions as copies, with the note left at the base:** a third state the user never wrote. For `addVsAdd` and `noBase` there is no base at all, and links would open old content.
+- **Conflict markers in the note:** rejected by doc 16.
+- **Copies in a dedicated folder:** a visible folder separates them from their context; a hidden one hides them from the user and the index.
 - **Identity in front matter, or in the name only:** see section 4.
-- **Only Git history, no copy:** rejected by the owner (2026-11-21). The other version must be a file on every device.
-- **Device-local conflict state:** fails the portable-identity requirement. A receiving device would show an ordinary-looking copy.
+- **Device-local conflict state:** fails the portable-identity requirement.
 
 ## Validation
 
-- **Prototyped in M5, on two independent device repositories with command-line Git as the oracle,** for both candidates:
-  - every slice-5 case with symmetric IDs;
-  - one logical copy from two devices;
-  - a third device recognizing it by record;
-  - the link and backlink exclusions with Plumo's resolver;
-  - record-before-copy order;
-  - the crash and real-kill recovery of the apply step (slices 7 and 8).
-- **Not validated in M5, required as M6 tests before release:**
-  - copies for `deleteVsEdit`, `renameVsEdit`, `renameVsRename`, `addVsAdd`, and `noBase`;
-  - SHA-256-of-bytes IDs, which replace the prototype's Git blob IDs;
-  - kills during copy creation and during each resolution;
-  - every resolution choice;
-  - "Recently resolved conflicts" and restore;
-  - copies of copies;
-  - name truncation and taken copy paths;
-  - receiving devices running in separate processes;
-  - the refused-rename rule;
-  - more than two devices diverging at once.
+**Prototyped in M5,** on two independent device repositories with command-line Git as the oracle, for both candidates:
+- every slice-5 case, with symmetric IDs;
+- one logical copy from two devices;
+- a third device recognizing it by record;
+- the link and backlink exclusions with Plumo's resolver;
+- the record-before-copy write order;
+- the crash and real-kill recovery of the apply step (slices 7 and 8).
+
+**Not validated in M5, required as M6 tests before release:**
+- objects and resolution events, and keeping records after resolution;
+- copies for `deleteVsEdit`, `renameVsEdit`, `renameVsRename`, `addVsAdd`, and `noBase`;
+- SHA-256-of-bytes IDs, in place of the prototype's Git blob IDs;
+- kills during creation and during each resolution;
+- every resolution choice;
+- two devices resolving differently;
+- "Recently resolved conflicts" and restore;
+- copies of copies;
+- name truncation, and taken copy paths;
+- the blocked-rename rule;
+- receiving devices in separate processes;
+- more than two devices diverging at once;
+- path lengths on Windows.
+
+## Owner's decisions (2026-11-22, on the first draft)
+
+- **The base** is preserved as a synchronized, content-addressed snapshot under `.plumo/conflicts/objects/` (sections 4 and 8).
+- **Copies are named** deterministically beside the original, with a short conflict-ID suffix (section 3).
+- **Rename and move of unresolved conflicting files are blocked** until resolution (section 6).
+- **Recently resolved conflicts are shown for 90 days;** the underlying recovery data does not expire (section 8).
+- **The immutable identity record is kept** on resolution, and resolution is a separate immutable event (sections 4 and 5).
 
 ## Open questions for the owner
 
-1. **The base and "never only in Git history".** The M5 plan's guarantee says that while a conflict is unresolved, every version, the base included, exists in a form the user can reach on every device, "never only in Git history". This ADR keeps the two divergent versions as files and shows the base from sync history, which every synced device has and Plumo never prunes. The alternative is to also commit the base's bytes as `.plumo/conflicts/<conflictId>.base` until resolution. That widens ADR-015's narrow exception from small metadata to note contents. Which do you want?
-2. Accept the copy name `<stem> (conflict <12 hex>)<ext>`, beside the note, with the fixed English word?
-3. Accept refusing renames and moves of conflicted files until resolution?
-4. Is a 90-day "Recently resolved conflicts" list enough for M6, with older resolutions in history until the M8 trash?
+1. **Both detected versions as objects.** This revision also stores the two divergent versions in `objects/` at detection, not only the base. Recovery then never depends on Git history, even after a conflicted file is edited. The cost is about two more copies of a note's text per conflict. Keep this, or store only the base at detection and the removed versions at resolution?
+2. **`resolvedAt` in an event.** ADR-015, section 6 keeps local timestamps out of `.plumo/`. A UTC time in the resolution event is needed to show the 90-day list on every device. It is a display hint only. Accept it, or derive the date from the commit that added the event, which ties the list to Git history?
