@@ -17,6 +17,10 @@ const Map<String, String> _texts = <String, String>{
   'trailing whitespace': '# Title  \n\n\n\ntext   \n\t\n',
   'unicode': 'Заметка **日本語** ✓ 👍🏽 é `код`\n',
   'only syntax': '**\n# \n```\n> \n- [ ] \n',
+  'front matter': '---\ntags: [a]\n\u{1D49C}: **x**\n---\n# T #tag\n',
+  'front matter, crlf kept': '---\r\na: 1\r\n...\r\nBody #x\n',
+  'only front matter': '---\na: 1\n---',
+  'unclosed front matter': '---\na: #x\n',
 };
 
 void main() {
@@ -249,6 +253,34 @@ void main() {
       expect(styled(span, 0), isTrue);
       expect(styled(span, 399), isTrue);
       expect(notified, 0);
+    });
+  });
+
+  group('front matter and tags (ADR-019)', () {
+    const String text = '---\ntitle: **x**\n---\nSee #todo\n';
+
+    testWidgets('Live Preview mutes the block and styles nothing in it', (
+      tester,
+    ) async {
+      await pumpContext(tester);
+      final TextSpan root = build(
+        MarkdownEditingController(
+          text: text,
+          styling: MarkdownStyling.livePreview,
+        ),
+      );
+      final TextStyle block = styleOf(root, '---\ntitle: **x**\n---\n');
+      expect(block.color, look.mutedColor);
+      expect(block.fontFamily, look.code.fontFamily);
+      expect(styleOf(root, '#todo').color, look.linkColor);
+    });
+
+    testWidgets('Source leaves the block plain', (tester) async {
+      await pumpContext(tester);
+      final TextSpan root = build(
+        MarkdownEditingController(text: text, styling: MarkdownStyling.source),
+      );
+      expect(styleOf(root, '---\ntitle: **x**\n---\n').color, isNull);
     });
   });
 }

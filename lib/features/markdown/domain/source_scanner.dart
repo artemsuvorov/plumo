@@ -13,6 +13,12 @@
 /// less, so the worst outcome is text that is styled as plain text.
 library;
 
+import 'dart:math' as math;
+
+import 'front_matter.dart';
+import 'tag_name.dart';
+import 'wiki_link.dart';
+
 enum SourceSpanKind {
   /// Syntax characters: `#`, `**`, list bullets, fence lines, a link's
   /// brackets and destination.
@@ -29,6 +35,13 @@ enum SourceSpanKind {
 
   /// The visible text of a link.
   link,
+
+  /// An inline `#tag`, from `#` to the end of the name (ADR-019).
+  tag,
+
+  /// A front-matter block, delimiters included (ADR-019). Not Markdown, so
+  /// nothing inside it gets another span.
+  frontMatter,
 }
 
 final class SourceSpan {
@@ -75,6 +88,10 @@ final RegExp _inline = RegExp(
   r'|(!?\[)([^\]]*)(\]\([^)]*\))', // 10, 11, 12: inline link or image
 );
 
+final RegExp _tag = RegExp(r'#([\p{L}\p{M}\p{Nd}_\-/]+)', unicode: true);
+final RegExp _angled = RegExp(r'<[^<>]*>');
+final RegExp _whitespace = RegExp(r'\s');
+
 /// Returns the syntax spans of the lines of [text] that begin in
 /// `[start, end)`, in order and without overlaps. Text between spans is
 /// plain.
@@ -87,6 +104,16 @@ List<SourceSpan> scanSource(String text, {int start = 0, int? end}) {
   String? openFence;
 
   int lineStart = 0;
+  final FrontMatterBlock? block = splitFrontMatter(text).block;
+  if (block != null) {
+    // Within the wanted lines only, so that windows never overlap.
+    final int from = math.max(start, 0);
+    final int to = math.min(block.end, limit);
+    if (from < to) {
+      spans.add(SourceSpan(from, to, SourceSpanKind.frontMatter));
+    }
+    lineStart = block.end;
+  }
   while (lineStart <= text.length && lineStart < limit) {
     // A line ends at LF, CRLF, or a lone CR, as in CommonMark.
     int contentEnd = text.indexOf(_lineBreak, lineStart);
@@ -177,11 +204,40 @@ void _scanInline(
     }
   }
 
+  // Wiki links and anything in angle brackets hold no tags; tags are only
+  // looked for in the plain text between other syntax.
+  final List<(int, int)> noTags = <(int, int)>[
+    for (final Match m in wikiLinkPattern.allMatches(line)) (m.start, m.end),
+    for (final Match m in _angled.allMatches(line)) (m.start, m.end),
+  ];
+
   // In a heading even plain text needs a span, to carry the level.
-  void plain(int start, int end) {
+  void text(int start, int end) {
     if (level > 0) {
       add(start, end, SourceSpanKind.text);
     }
+  }
+
+  void plain(int start, int end) {
+    int at = start;
+    for (final Match m in _tag.allMatches(line.substring(0, end), start)) {
+      final int hash = m.start;
+      if ((hash > 0 && !_whitespace.hasMatch(line[hash - 1])) ||
+          noTags.any(((int, int) r) => hash >= r.$1 && hash < r.$2)) {
+        continue;
+      }
+      String name = m[1]!;
+      while (name.endsWith('/')) {
+        name = name.substring(0, name.length - 1);
+      }
+      if (!isTagName(name)) {
+        continue;
+      }
+      text(at, hash);
+      add(hash, hash + 1 + name.length, SourceSpanKind.tag);
+      at = hash + 1 + name.length;
+    }
+    text(at, end);
   }
 
   int at = from;
@@ -189,7 +245,7 @@ void _scanInline(
     plain(at, m.start);
     at = m.end;
     if (m[1] != null) {
-      plain(m.start, m.end);
+      text(m.start, m.end);
       continue;
     }
     final (int open, SourceSpanKind kind) = switch (m) {

@@ -4,9 +4,11 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
+import '../domain/front_matter.dart';
 import '../domain/markdown_document.dart';
 import '../domain/tag_name.dart';
 import '../domain/wiki_link.dart';
+import 'properties_view.dart';
 
 /// A run of text that Reading shows in one piece: a heading, a paragraph,
 /// a table cell, or a code or literal block. [block] is the top-level
@@ -282,19 +284,28 @@ enum WikiLinkState {
 /// A wiki link was tapped at [position] (global coordinates, for a menu).
 typedef WikiLinkTap = void Function(WikiLinkParts link, Offset position);
 
+/// A tapped tag: an inline `#tag` or a tag of the properties block.
+typedef TagTap = void Function(Tag tag);
+
 /// Shows a parsed note, read-only. Text is selectable and blocks are built
 /// only as they scroll into view.
 ///
 /// It draws exactly what [document] says and reads nothing else, so it
 /// cannot change a note. A tapped link is reported through [onOpenLink] with
-/// its destination as written, a tapped wiki link through [onOpenWikiLink];
-/// this widget never opens anything itself.
+/// its destination as written, a tapped wiki link through [onOpenWikiLink],
+/// a tapped tag through [onOpenTag]; this widget never opens anything
+/// itself.
+///
+/// Front matter is not Markdown (ADR-019): it shows first, as a muted
+/// properties block with its tags, its text as written, and anything that
+/// could not be read.
 class MarkdownView extends StatelessWidget {
   const MarkdownView({
     super.key,
     required this.document,
     this.onOpenLink,
     this.onOpenWikiLink,
+    this.onOpenTag,
     this.wikiLinkState,
     this.scrollController,
     this.revealBlock,
@@ -306,6 +317,7 @@ class MarkdownView extends StatelessWidget {
   final MarkdownDocument document;
   final ValueChanged<String>? onOpenLink;
   final WikiLinkTap? onOpenWikiLink;
+  final TagTap? onOpenTag;
 
   /// How each wiki link looks; all look resolved without it.
   final WikiLinkState Function(WikiLinkParts link)? wikiLinkState;
@@ -326,7 +338,11 @@ class MarkdownView extends StatelessWidget {
   Widget build(BuildContext context) {
     final MarkdownStyle style =
         this.style ?? MarkdownStyle.fromTheme(Theme.of(context));
-    if (document.blocks.isEmpty) {
+    final FrontMatter? frontMatter = document.frontMatter;
+    final bool showProperties =
+        frontMatter != null && PropertiesView.hasContent(frontMatter);
+    final int first = showProperties ? 1 : 0;
+    if (document.blocks.isEmpty && !showProperties) {
       return Center(
         child: Text(
           'This note is empty.',
@@ -346,22 +362,29 @@ class MarkdownView extends StatelessWidget {
               horizontal: inset,
               vertical: style.pagePadding,
             ),
-            itemCount: document.blocks.length,
-            itemBuilder: (BuildContext context, int index) => KeyedSubtree(
-              key: index == revealBlock ? revealKey : null,
-              child: _BlockView(
-                block: document.blocks[index],
-                style: style,
-                taps: (
-                  web: onOpenLink,
-                  wiki: onOpenWikiLink,
-                  state: wikiLinkState,
-                ),
-                found: found,
-                isFirst: index == 0,
-                spaceBelow: style.paragraphSpacing,
-              ),
-            ),
+            itemCount: first + document.blocks.length,
+            itemBuilder: (BuildContext context, int index) => index < first
+                ? PropertiesView(
+                    frontMatter: frontMatter!,
+                    style: style,
+                    onOpenTag: onOpenTag,
+                  )
+                : KeyedSubtree(
+                    key: index - first == revealBlock ? revealKey : null,
+                    child: _BlockView(
+                      block: document.blocks[index - first],
+                      style: style,
+                      taps: (
+                        web: onOpenLink,
+                        wiki: onOpenWikiLink,
+                        tag: onOpenTag,
+                        state: wikiLinkState,
+                      ),
+                      found: found,
+                      isFirst: index == 0,
+                      spaceBelow: style.paragraphSpacing,
+                    ),
+                  ),
           ),
         );
       },
@@ -373,6 +396,7 @@ class MarkdownView extends StatelessWidget {
 typedef _Taps = ({
   ValueChanged<String>? web,
   WikiLinkTap? wiki,
+  TagTap? tag,
   WikiLinkState Function(WikiLinkParts link)? state,
 });
 
@@ -680,13 +704,30 @@ class _InlineTextState extends State<_InlineText> {
             ),
           ),
           WikiLinkInline(:final WikiLinkParts parts) => _wikiLink(parts, link),
-          TagInline(:final Tag tag) => TextSpan(
-            text: '#${tag.name}',
-            recognizer: recognizer,
-          ),
+          TagInline(:final Tag tag) => _tag(tag, recognizer),
           LineBreakInline() => const TextSpan(text: '\n'),
         },
     ];
+  }
+
+  /// A tag is drawn in the link color without an underline, so it reads as
+  /// a tag rather than a link. The parser turns a tag inside a Markdown
+  /// link into that link's text, so [outer] is only ever a link's.
+  InlineSpan _tag(Tag tag, GestureRecognizer? outer) {
+    final TagTap? open = widget.taps.tag;
+    GestureRecognizer? recognizer = outer;
+    if (outer == null && open != null) {
+      final TapGestureRecognizer tap = TapGestureRecognizer()
+        ..onTap = () => open(tag);
+      _recognizers.add(tap);
+      recognizer = tap;
+    }
+    return TextSpan(
+      text: '#${tag.name}',
+      recognizer: recognizer,
+      semanticsLabel: 'tag ${tag.name}',
+      style: TextStyle(color: widget.style.linkColor),
+    );
   }
 
   /// A wiki link looks like a link. Inside a Markdown link it is that

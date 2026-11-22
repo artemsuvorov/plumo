@@ -305,7 +305,18 @@ class MarkdownEditingController extends TextEditingController {
         fontFamilyFallback: look.code.fontFamilyFallback,
         backgroundColor: live ? look.codeBackground : null,
       ),
-      SourceSpanKind.link => TextStyle(color: look.linkColor),
+      SourceSpanKind.link ||
+      SourceSpanKind.tag => TextStyle(color: look.linkColor),
+      // Front matter is not Markdown (ADR-019): muted and monospace in
+      // Live Preview, plain in Source.
+      SourceSpanKind.frontMatter =>
+        live
+            ? TextStyle(
+                color: look.mutedColor,
+                fontFamily: look.code.fontFamily,
+                fontFamilyFallback: look.code.fontFamilyFallback,
+              )
+            : null,
     };
     if (span.kind == SourceSpanKind.marker) {
       // A marker in a heading keeps the line's height but not its weight.

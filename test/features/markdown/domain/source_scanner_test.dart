@@ -41,7 +41,8 @@ void main() {
         'marker:"## "', 'text@2:"Two "', 'marker@2:"**"', //
         'strong@2:"b"', 'marker@2:"**"', 'text@2:" end"',
       ]);
-      expect(describe('#hashtag, not a heading'), isEmpty);
+      // Not a heading; since ADR-019 a tag.
+      expect(describe('#hashtag, not a heading'), <String>['tag:"#hashtag"']);
       expect(describe('####### seven is not a heading'), isEmpty);
     });
 
@@ -229,6 +230,75 @@ Text with a [first link](a.md) and **strong**.
       ];
       expect(fromScanner, fromAdapter);
       expect(fromAdapter, <String>['first link', 'second link']);
+    });
+  });
+
+  group('scanSource and ADR-019', () {
+    test('a front-matter block is one span with nothing inside it', () {
+      // Before ADR-019: a rule marker, then a setext heading's text.
+      expect(describe('---\ntitle: **x**\n---\n# H\n'), <String>[
+        'frontMatter:"---\ntitle: **x**\n---\n"',
+        'marker:"# "',
+        'text@1:"H"',
+      ]);
+    });
+
+    test('an unclosed block is ordinary Markdown', () {
+      expect(describe('---\ntitle: **x**\n'), <String>[
+        'marker:"---"',
+        'marker:"**"',
+        'strong:"x"',
+        'marker:"**"',
+      ]);
+    });
+
+    test('a window clips the block span to its own lines', () {
+      const String text = '---\na: 1\nb: 2\n---\nBody #t\n';
+      final int second = text.indexOf('b:');
+      expect(describe(text, start: second, end: text.indexOf('Body')), <String>[
+        'frontMatter:"b: 2\n---\n"',
+      ]);
+      expect(describe(text, start: text.indexOf('Body')), <String>['tag:"#t"']);
+      expect(describe(text, end: second), <String>[
+        'frontMatter:"---\na: 1\n"',
+      ]);
+    });
+
+    test('tags are styled where they are tags, also in headings', () {
+      expect(describe('a #x, #y/z/ and #2024'), <String>[
+        'tag:"#x"',
+        'tag:"#y/z"',
+      ]);
+      expect(describe('## Plan #todo'), <String>[
+        'marker:"## "',
+        'text@2:"Plan "',
+        'tag@2:"#todo"',
+      ]);
+    });
+
+    test('tags are not styled in code, links, wiki links, or brackets', () {
+      for (final String text in <String>[
+        'a `#x` b',
+        '[see #x](u)',
+        '[[ #x ]]',
+        '<https://a.b/ #x>',
+        'foo#x',
+        r'\#x',
+      ]) {
+        expect(
+          describe(text).where((String s) => s.startsWith('tag')),
+          isEmpty,
+          reason: text,
+        );
+      }
+    });
+
+    test('tag spans are exact after supplementary characters', () {
+      const String text = '\u{1F600} #\u{1D49C}b \u{41F} #cafe\u{301}';
+      expect(describe(text), <String>[
+        'tag:"#\u{1D49C}b"',
+        'tag:"#cafe\u{301}"',
+      ]);
     });
   });
 }
