@@ -490,3 +490,68 @@ Both libraries' rename detection agreed with command-line Git on these cases:
 - more than two devices diverging at once;
 - binary attachments;
 - reading both devices' views from separate processes.
+
+## Slice 6: working-tree ownership
+
+Done 2026-11-22, with local repositories only. Code:
+- `spikes/git_backend/lib/sync_apply.dart`: the plan and the apply step;
+- `lib/merge_committers.dart`: one committer per candidate;
+- tests: `test/sync_apply_test.dart` (5 tests).
+
+### What is checked
+
+M5 constraint 4: Git must not bypass Plumo's storage when it applies note contents.
+
+**Plan.** `planApply` turns the merge input of slice 5 into file actions for the other device's one-sided changes: write, delete, or move, each with the state the file must be in beforehand. Conflicts are deferred to the MergeEngine or the user; this slice applies no merge rule.
+
+**Apply.** `applyThroughPlumo` runs every action inside one `SerializedVaultStorage.barrier`, Plumo's exclusive step:
+- every expectation is checked first, and nothing is written if any fails;
+- writes, deletions, and moves are Plumo's own storage operations, so writes are atomic and every change is reported on the storage's change stream, which feeds the index.
+
+Plumo's own saves use the same write queue, so they cannot interleave. A save that ran before the step shows up as a changed expectation.
+
+**Commit.** A `MergeCommitter` per candidate stages only the touched paths, from the bytes now on disk, writes the tree, and creates a commit with both parents that moves the branch:
+- git2dart: `Index.add` or `remove`, `writeTree`, `Commit.create`;
+- git_dart: `stage`, `writeTreeFromIndex`, `commitTree`.
+
+Neither calls a checkout.
+
+### Method
+
+- Two independent device repositories, as in slice 5. Device B (command-line Git) edits a note, deletes one, renames one into a new folder, and adds one with a byte-order mark and CRLF. Device A has a local commit of its own.
+- On A, the merge input is read and the plan applied through Plumo's storage, then committed by each candidate.
+- **Independent oracle:** command-line Git's `git merge-tree --write-tree`, which computes the merge of the same two commits without a working tree.
+
+### Results (both candidates)
+
+- The apply step reports, in order: `deleted Gone.md`, `written Plan.md`, `folder Moved`, `moved Ren.md -> Moved/Ren.md`, `written New.md`.
+- **The committed tree equals `git merge-tree`'s tree**, for both candidates. HEAD has both parents, the working tree is clean for command-line Git, and the new note's committed bytes are exactly the BOM-and-CRLF bytes B wrote.
+- **No checkout:** the files sync did not need (`Untouched.md`, and A's own `Note.md`) were not rewritten; their modification times are unchanged.
+- **Mutation check:** committing without staging the touched paths gives a different tree, and the test fails for both candidates.
+
+**Open notes, with Plumo's `NoteDocument`:**
+- **No unsaved edits:** after the apply, `checkDisk` reloads the new content silently.
+- **Saved after the merge input was read** (an autosave during sync): the apply finds the note changed and stops before writing anything. The deletion, the rename, and the new note are not applied either, and the user's save is intact. The next sync starts from the new state, where this note is a both-modified conflict.
+- **Unsaved edits during the apply:** the edits stay in the document, the file gets the other device's content, and the document reports `changedOnDisk`. The edits are not overwritten and not lost. M6 must route this case into the merge, never into a plain "keep mine", which would discard the other device's version.
+
+### Findings for M6
+
+- **The sync order that works:**
+  1. save open notes;
+  2. commit the local changes;
+  3. fetch;
+  4. build the merge input;
+  5. apply the one-sided changes in one exclusive step, checked first;
+  6. build the merge commit from the bytes written;
+  7. push.
+- **All or nothing per apply step** keeps a sync from half-applying around a concurrent save. The cost is that one busy note delays every other one-sided change until the next sync.
+- **The barrier excludes Plumo's own writes only.** Another program editing a file between the check and the write is not excluded. On Windows, a write could also fail on a file another program holds open; this was not tested.
+- Both candidates' index staging read the files back from disk. A Git library that cached file stats too eagerly could commit stale content. Both passed here, including the racy same-size case of slice 2.
+
+### Not validated in this slice
+
+- applying conflict resolutions (conflict copies, merged text);
+- a crash or power loss partway through the apply (slice 7);
+- layout 2a's bare Git directory (this test vault keeps `.git` inside; slice 3 showed both candidates can attach a working tree in memory);
+- edits by other programs during the apply;
+- very large applies (slice 8).
