@@ -365,3 +365,126 @@ The owner accepted the Android emulator's ARM64 translation in place of a physic
 - a vendor's TLS and file-system behavior;
 - the 16 KB page-size images;
 - these remain the physical device's pre-release check.
+
+### Hygiene after the authenticated run (2026-11-22)
+
+The owner changed the remote's default branch, deleted all test tokens, and removed `.secrets.local`.
+- **Local state:**
+  - `.secrets.local` is absent, and no `PLUMO_M5_*` variables are set;
+  - no tracked file in either worktree holds a token-shaped value, apart from the made-up test value in `secrets_test.dart`, and no commit on any branch adds one;
+  - the README's example block holds placeholders, and the working tree is clean;
+  - the spike's leftover temporary test folders were removed (none held credentials).
+- **The remote** could not be checked without credentials: it is private, anonymous Git asks for a user name, and the API answers 404. Its default branch and any leftover test branches are for the owner to confirm.
+
+## Slice 5: divergence and conflict inputs
+
+Done 2026-11-22, with local repositories only (no network, no token). Code:
+- `spikes/git_backend/lib/merge_inputs.dart`: the input model and builder;
+- `lib/history_readers.dart`: one reader per candidate;
+- `lib/conflict_copy.dart`: the conflict-copy prototype;
+- tests: `test/divergence_test.dart` (23 tests) and `test/conflict_copy_test.dart` (2 tests).
+
+### Method: two independent devices
+
+- Every scenario has a local bare remote and two device clones, A and B. Each device's changes are made by command-line Git, in its own process and its own repository.
+- A pushes to `main`. B's diverged work goes to a side branch (B's own push to `main` would be refused as non-fast-forward), so that both devices can fetch both sides.
+- Each device then reads the divergence **from its own point of view**, through each candidate.
+- Expected changes are checked against command-line Git (`git diff --name-status -M`, `git cat-file`), not only between the candidates.
+- A deliberately wrong expectation was confirmed to fail for both candidates.
+- Limit: both devices' views are read in one test process. The repositories and the Git processes that changed them are independent, but the Dart code reading them is not.
+
+### The backend side of the MergeEngine input contract (draft)
+
+A backend implements `HistoryReader`:
+- the revision a ref points to, with its stable ID and committer time (a hint for later ordering, never a clock);
+- the merge base of two revisions, or none;
+- the changes between two revisions, with renames detected;
+- the bytes of a blob.
+
+`buildMergeInput` turns that into one `FileInput` per note:
+- the base path and base blob;
+- what each side did (unchanged, added, modified, deleted, renamed), with the result path and blob on that side;
+- the case:
+
+| Case | Meaning |
+|---|---|
+| `localOnly`, `remoteOnly` | only one side changed the note |
+| `identical` | both made the same change (same result path and content, or both deleted it) |
+| `bothModified` | both modified it in place, differently: the MergeEngine's three-way case |
+| `deleteVsEdit` | one side deleted it, the other edited or renamed it |
+| `renameVsEdit` | one side renamed it, the other edited it in place |
+| `renameVsRename` | both renamed it, to different paths |
+| `addVsAdd` | both added a note at one path with different content, or one added at a path the other renamed into |
+| `noBase` | no common history: nothing may be merged automatically (ADR-006) |
+
+No merge rule is applied; deciding a result is the MergeEngine's job, in M6.
+
+**Conflict ID:**
+- It is a SHA-256 over a canonical descriptor: the vault ID, the base path and blob, and each side's operation, result path, and blob.
+- The two sides are sorted before hashing, so "local" and "remote" do not matter (owner, 2026-11-21 and 2026-11-22).
+- For rename conflicts, the descriptor carries both destinations; for rename vs. edit, the original path, the destination, and both resulting versions.
+- Only cases that need resolution get an ID.
+
+### Results
+
+Both candidates, from both devices' views:
+
+| Scenario | Expected case | git2dart | git_dart |
+|---|---|---|---|
+| Disjoint edits (A edits one note, B another) | `localOnly` / `remoteOnly` | pass | pass |
+| Overlapping edits of one note | `bothModified` | pass | pass |
+| The same edit on both devices | `identical` | pass | pass |
+| Delete here, edit there | `deleteVsEdit` | pass | pass |
+| Edit here, delete there | `deleteVsEdit` | pass | pass |
+| Deleted on both devices | `identical` | pass | pass |
+| Rename here, edit there | `renameVsEdit` | pass | pass |
+| Renamed differently on each device | `renameVsRename` | pass | pass |
+| Added at one path on both devices | `addVsAdd` | pass | pass |
+| Several conflicts beside clean changes | each note its own case | pass | pass |
+| No common history (a reinitialized repository) | `noBase` for every differing note | pass | pass |
+
+For every scenario:
+- both views agree on the base;
+- every case on B is A's with local and remote swapped;
+- every conflict ID is the same on both devices;
+- every side's changes match `git diff --name-status -M`;
+- every blob matches `git cat-file`.
+
+Two different conflicts on one note get different IDs.
+
+Both libraries' rename detection agreed with command-line Git on these cases:
+- git2dart with `findSimilar(renames)` at the default threshold of 50;
+- git_dart with `detectRenames`.
+
+### Conflict copy
+
+- `writeConflictCopy` resolves a both-modified conflict as "keep both". It writes, in this order:
+  1. the record `.plumo/conflicts/<conflictId>.json`;
+  2. the other version as `<title> (conflict <first 12 of the ID>).md` beside the note;
+  3. the note itself.
+- Everything written is derived from the conflict alone, never from the device or the time.
+- **Two devices, one logical copy.** A and B each resolved the same conflict on their own, and wrote the same conflict ID, copy path, and record bytes. Command-line Git then merged their two resolutions **without a conflict**, leaving one copy, for both candidates.
+- **The copy syncs with its identity.** A third device cloned the result and received the copy and its record in the same commit. It recognized the copy by its record; the name alone does not make a copy (slice 3's classifier).
+- **Out of links and backlinks,** with Plumo's own `NoteLinkResolver` and wiki-link locator:
+  - Once recorded copies are left out of the note list, a link to the copy's title no longer resolves, and the copy no longer counts as a backlink of the note it links to.
+  - Without the exclusion it would be both.
+  - Links to the original note resolve as before.
+
+**A design point for the conflict-copy ADR.** For two devices to produce one logical copy, the choice of which version stays in the note and which goes into the copy must be canonical. "This device's version stays" would make each device write a different copy, and the two copies would then conflict with each other. The prototype keeps the version with the lower content ID. Users may not accept that one device sees its own edit move into the copy. The alternatives (for example, both versions as copies with the note left at the base, or a device-independent rule the user can understand) are for the ADR to weigh.
+
+### Findings for M6
+
+- Both candidates can supply everything the input contract needs: merge base, rename-aware tree diffs, and blob bytes. The classification and the conflict ID live above the backend, so a non-Git backend would only have to implement `HistoryReader`, or provide a base by other means (ADR-006).
+- With no common history, every differing note is `noBase`, so a reset repository is never merged as if it were ordinary history (ADR-015, section 4).
+- A push of diverged work is refused, so integration always goes through the merge input first.
+
+### Not validated in this slice
+
+- the merge itself (MergeEngine, M6);
+- case-only and directory renames;
+- a note renamed and modified on the same side beyond the similarity threshold;
+- conflict copies for delete-vs-edit and rename conflicts;
+- crash safety of the copy's write order (slice 7);
+- more than two devices diverging at once;
+- binary attachments;
+- reading both devices' views from separate processes.
