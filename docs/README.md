@@ -32,8 +32,9 @@ It is intended primarily as context for AI coding agents (especially Claude Code
 | `docs/13-user-engineering-background.md` | Relevant developer background and communication preferences |
 | `docs/14-references.md` | Official documentation and package links checked while preparing this pack |
 | `docs/15-development-methodology.md` | Iterative delivery, pragmatic DDD, architecture paradigms, TDD policy, CI, AI workflow |
-| `docs/16-conflict-resolution.md` | Backend-independent conflict model, safe auto-merge tiers, append merging, recovery, tests |
+| `docs/16-conflict-resolution.md` | **Canonical conflict specification:** backend-independent model, safe auto-merge tiers, user-facing conflict handling and recovery guarantee, append merging, tests |
 | `docs/17-visual-design-and-workspace.md` | Visual direction, design tokens, workspace model (tabs, splits, panels), M3.5 concept |
+| `docs/18-sync-record-and-recovery.md` | Provider-independent sync record, sync step, recovery, publishing, conflict data in the record (design for M6) |
 | `docs/design/workspace-concept.html` | Static visual concept for M3.5; open in a browser |
 | `docs/refs/` | Reference screenshots for the visual direction |
 | `docs/decisions/` | Lightweight architecture decision records (ADRs) |
