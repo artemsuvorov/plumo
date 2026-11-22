@@ -45,6 +45,7 @@ dependencies:
   plumo:
     path: ../..
   path_provider: 2.1.6
+  crypto: 3.0.6
 
 dev_dependencies:
   flutter_test:
