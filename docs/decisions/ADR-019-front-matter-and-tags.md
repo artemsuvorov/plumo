@@ -129,8 +129,8 @@ A later feature that writes metadata needs its own decision. It must change only
 
 ### 9. Presentation
 
-- **Reading:** a muted, read-only properties block replaces the front matter at the top. Tags show as tag chips. Other keys show with their raw source text, not a re-rendering of parsed YAML. A malformed block shows its raw content with a short note that the properties couldn't be read. Unsupported `tags` values are named in the block. Inline tags are styled as tags in the body. Tag chips and inline tags open the tag view.
-- **Live Preview:** the block stays editable text, styled muted and monospace, with the same problem notes. Inline tags are styled, and syntax markers fade as elsewhere.
+- **Reading:** a muted, read-only properties block replaces the front matter at the top. Tags show as tag chips. Other keys show with their raw source text, not a re-rendering of parsed YAML. A malformed block shows its raw content with a short note that the properties couldn't be read. Unsupported `tags` values are named in the block. Inline tags are styled as tags in the body. Tag chips and inline tags open the tag view. Find in note searches the block's content as written, before the body, and each match maps to its offset in the source. A current match there stays current when switching to an editing mode. Tag chips and problem notes repeat or describe the content, so they are not searched.
+- **Live Preview:** the block stays editable text, styled muted and monospace, with the same problem notes. Inline tags are styled, never inside HTML, and syntax markers fade as elsewhere. Ctrl+click opens a tag on desktop, as it follows a wiki link; what counts as a tag comes from the locator, not from the styling.
 - **Source:** unchanged. Every character stays plain to see.
 
 An unclosed block shows as today, as ordinary Markdown.

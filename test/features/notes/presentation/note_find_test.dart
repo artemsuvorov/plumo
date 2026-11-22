@@ -465,6 +465,49 @@ void main() {
       expect(editor(tester).text, note);
       expect(disk.writeCount, 0);
     });
+
+    // ADR-019: Reading shows the properties block's content as written,
+    // and Find searches it there too.
+    const String withProperties =
+        '---\nstatus: draft\ntags: [draft]\n---\nA draft, still a draft.\n';
+
+    testWidgets('finds in the properties block, then in the body', (
+      tester,
+    ) async {
+      await openEditor(tester, withProperties, mode: EditorMode.reading);
+      await ctrlF(tester);
+      await search(tester, 'draft');
+      // Two in the content, two in the body; the chip is not counted.
+      expect(status(tester), '1 of 4');
+      expect(currentInReading(tester), <String>['draft']);
+      await next(tester);
+      await next(tester);
+      expect(status(tester), '3 of 4');
+      expect(disk.writeCount, 0);
+    });
+
+    testWidgets('a current match in the properties block stays current '
+        'in the editor', (tester) async {
+      await openEditor(tester, withProperties, mode: EditorMode.source);
+      // The caret between the body's two matches: without the mapping the
+      // editor would start at the body's second one.
+      await focusEditorAt(tester, withProperties.indexOf('still'));
+      await ctrlF(tester);
+      await search(tester, 'draft');
+      expect(status(tester), '4 of 4');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+      expect(status(tester), '1 of 4');
+
+      await tester.tap(find.byTooltip('Edit'));
+      await tester.pumpAndSettle();
+      // The first match in the source is the one in `status: draft`.
+      expect(status(tester), '1 of 4');
+      expect(editor(tester).text, withProperties);
+    });
   });
 
   testWidgets("on a phone, Find is in the note's menu", (tester) async {

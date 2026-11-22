@@ -335,6 +335,15 @@ class NotePaneState extends State<NotePane> {
     if (mode == _mode) {
       return;
     }
+    // A current match Reading shows as written stays current in the
+    // editor, found at the same place in the source.
+    final int? from =
+        !_mode.isEditing &&
+            mode.isEditing &&
+            _current >= 0 &&
+            _current < _readingFound.length
+        ? _readingFound[_current].source
+        : null;
     setState(() {
       if (mode.isEditing) {
         _editingMode = mode;
@@ -347,7 +356,7 @@ class NotePaneState extends State<NotePane> {
     });
     if (_finding) {
       // Matches are counted in what the mode shows, so they start over.
-      _refind();
+      _refind(from: from);
     }
     _publish();
   }
@@ -463,16 +472,18 @@ class NotePaneState extends State<NotePane> {
   /// Finds the query again in the current text. The current match becomes
   /// the first one at or after the caret, and is scrolled into view; the
   /// selection does not move until the user goes to a match.
-  void _refind() {
+  ///
+  /// [from], when given, takes the caret's place.
+  void _refind({int? from}) {
     if (!_mode.isEditing) {
       _refindReading(keepCurrent: false);
       return;
     }
     final String text = _controller.text;
     final List<TextMatch> found = findInText(text, _findQuery.text);
-    final int caret = _controller.selection.isValid
-        ? _controller.selection.start
-        : 0;
+    final int caret =
+        from ??
+        (_controller.selection.isValid ? _controller.selection.start : 0);
     int current = -1;
     if (found.isNotEmpty) {
       current = found.indexWhere((TextMatch m) => m.start >= caret);
@@ -506,6 +517,10 @@ class NotePaneState extends State<NotePane> {
               container: run.container,
               start: m.start,
               end: m.end,
+              source: switch (run.sourceStart) {
+                final int at => at + m.start,
+                null => null,
+              },
             ),
     ];
     final int current = found.isEmpty
@@ -1715,7 +1730,15 @@ class _ReadingPaneState extends State<_ReadingPane> {
 }
 
 /// A match of Find in note in Reading: where in which run of text.
-typedef _ReadingMatch = ({int block, Object container, int start, int end});
+/// A match of Find in Reading. [source] is its start in the note's source
+/// where the text is shown as written (the properties block), else null.
+typedef _ReadingMatch = ({
+  int block,
+  Object container,
+  int start,
+  int end,
+  int? source,
+});
 
 /// Save state as an icon plus words, so it does not depend on color.
 class _SaveIndicator extends StatelessWidget {

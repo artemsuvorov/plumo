@@ -15,11 +15,21 @@ class PropertiesView extends StatelessWidget {
     required this.frontMatter,
     required this.style,
     this.onOpenTag,
+    this.found,
   });
 
   final FrontMatter frontMatter;
   final MarkdownStyle style;
   final TagTap? onOpenTag;
+
+  /// Matches of Find in note to highlight in the content, which is found
+  /// by [frontMatter] as its container (see `readingTexts`).
+  final FoundRanges? found;
+
+  /// The content as shown: as written, without trailing blank space, so a
+  /// prefix of the source from `block.contentStart`.
+  static String shownContent(FrontMatter frontMatter) =>
+      frontMatter.content.trimRight();
 
   /// Whether there is anything to show. An empty block has nothing.
   static bool hasContent(FrontMatter frontMatter) =>
@@ -34,7 +44,10 @@ class PropertiesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String content = frontMatter.content.trimRight();
+    final String content = shownContent(frontMatter);
+    final List<FoundRange> ranges =
+        found?.call(frontMatter) ?? const <FoundRange>[];
+    final TextStyle contentStyle = style.code.copyWith(color: style.mutedColor);
     return Semantics(
       container: true,
       label: 'Properties',
@@ -61,10 +74,18 @@ class PropertiesView extends StatelessWidget {
                 ),
               ),
             if (content.isNotEmpty)
-              Text(
-                content,
-                style: style.code.copyWith(color: style.mutedColor),
-              ),
+              ranges.isEmpty
+                  ? Text(content, style: contentStyle)
+                  : Text.rich(
+                      TextSpan(
+                        children: highlightFound(
+                          <InlineSpan>[TextSpan(text: content)],
+                          ranges,
+                          PlumoColors.of(context),
+                        ),
+                      ),
+                      style: contentStyle,
+                    ),
             for (final FrontMatterProblem problem in frontMatter.problems)
               Padding(
                 padding: const EdgeInsets.only(top: Space.s),

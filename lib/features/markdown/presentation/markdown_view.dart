@@ -14,7 +14,21 @@ import 'properties_view.dart';
 /// a table cell, or a code or literal block. [block] is the top-level
 /// block it is in; [container] is what the renderer draws it from,
 /// compared by identity.
-typedef ReadingText = ({int block, Object container, String text});
+///
+/// [sourceStart] is where [text] begins in the note's source, for a run
+/// shown exactly as written (the properties block), so that an offset into
+/// [text] plus [sourceStart] is an offset into the note. It is null where
+/// the drawn text is formatted and has no such mapping.
+typedef ReadingText = ({
+  int block,
+  Object container,
+  String text,
+  int? sourceStart,
+});
+
+/// The [ReadingText.block] of the properties block, which comes before
+/// the note's first block.
+const int propertiesBlock = -1;
 
 /// A range of a [ReadingText]'s text to highlight, and whether it is the
 /// current match of Find in note.
@@ -27,8 +41,12 @@ typedef FoundRanges = List<FoundRange> Function(Object container);
 /// order: what Find in note searches in Reading.
 List<ReadingText> readingTexts(MarkdownDocument document) {
   final List<ReadingText> out = <ReadingText>[];
-  void add(int block, Object container, String text) =>
-      out.add((block: block, container: container, text: text));
+  void add(int block, Object container, String text) => out.add((
+    block: block,
+    container: container,
+    text: text,
+    sourceStart: null,
+  ));
   void visit(int index, MarkdownBlock block) {
     switch (block) {
       case HeadingBlock(:final List<MarkdownInline> inlines):
@@ -59,6 +77,22 @@ List<ReadingText> readingTexts(MarkdownDocument document) {
     }
   }
 
+  // The properties block shows its content as written: Find searches it,
+  // and its matches map to source offsets (ADR-019, section 9). Tag chips
+  // and problem notes repeat or describe that content, so they are not
+  // searched; a tag would otherwise be found twice.
+  final FrontMatter? frontMatter = document.frontMatter;
+  if (frontMatter != null) {
+    final String shown = PropertiesView.shownContent(frontMatter);
+    if (shown.isNotEmpty) {
+      out.add((
+        block: propertiesBlock,
+        container: frontMatter,
+        text: shown,
+        sourceStart: frontMatter.block.contentStart,
+      ));
+    }
+  }
   for (final (int index, MarkdownBlock block) in document.blocks.indexed) {
     visit(index, block);
   }
@@ -100,7 +134,7 @@ String _imageText(String alt) => alt.isEmpty ? '[image]' : '[image: $alt]';
 /// every match and, for the current one, a stronger background and an
 /// underline (not color alone). Links keep their taps and screen-reader
 /// labels.
-List<InlineSpan> _withFound(
+List<InlineSpan> highlightFound(
   List<InlineSpan> spans,
   List<FoundRange> ranges,
   PlumoColors colors,
@@ -364,10 +398,14 @@ class MarkdownView extends StatelessWidget {
             ),
             itemCount: first + document.blocks.length,
             itemBuilder: (BuildContext context, int index) => index < first
-                ? PropertiesView(
-                    frontMatter: frontMatter!,
-                    style: style,
-                    onOpenTag: onOpenTag,
+                ? KeyedSubtree(
+                    key: revealBlock == propertiesBlock ? revealKey : null,
+                    child: PropertiesView(
+                      frontMatter: frontMatter!,
+                      style: style,
+                      onOpenTag: onOpenTag,
+                      found: found,
+                    ),
                   )
                 : KeyedSubtree(
                     key: index - first == revealBlock ? revealKey : null,
@@ -441,7 +479,7 @@ class _BlockView extends StatelessWidget {
     }
     return Text.rich(
       TextSpan(
-        children: _withFound(
+        children: highlightFound(
           <InlineSpan>[TextSpan(text: text)],
           ranges,
           PlumoColors.of(context),
@@ -781,7 +819,7 @@ class _InlineTextState extends State<_InlineText> {
       TextSpan(
         children: ranges.isEmpty
             ? spans
-            : _withFound(spans, ranges, PlumoColors.of(context)),
+            : highlightFound(spans, ranges, PlumoColors.of(context)),
       ),
       style: widget.textStyle,
     );

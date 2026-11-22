@@ -162,4 +162,68 @@ void main() {
     );
     expect(link.map((TextSpan s) => s.text).join(), 'a link a');
   });
+
+  group('the properties block (ADR-019)', () {
+    // Supplementary characters, a decomposed accent, and Cyrillic before
+    // and inside the content, and mixed line endings kept as \r\n.
+    const String source =
+        '---\r\n\u{1D49C}: \u{1F600} draft\nname: cafe\u{301} draft\r\n'
+        'tags: [draft]\n---\n\u{41F} draft\n';
+
+    test('is searched first, and its matches map to the source', () {
+      final MarkdownDocument document = parseMarkdown(source);
+      final ReadingText run = readingTexts(document).first;
+      expect(run.block, propertiesBlock);
+      expect(identical(run.container, document.frontMatter), isTrue);
+      final int at = run.sourceStart!;
+      final List<TextMatch> found = findInText(run.text, 'draft');
+      expect(found, hasLength(3));
+      for (final TextMatch m in found) {
+        expect(
+          source.substring(at + m.start, at + m.end),
+          run.text.substring(m.start, m.end),
+        );
+      }
+      expect(at + found.first.start, source.indexOf('draft'));
+      expect(at + found.last.start, source.indexOf('[draft]') + 1);
+      // Body runs have no such mapping.
+      expect(readingTexts(document).last.sourceStart, isNull);
+    });
+
+    test('an empty or absent block adds no run', () {
+      for (final String text in <String>['---\n---\nBody', 'Body']) {
+        expect(
+          readingTexts(parseMarkdown(text)).map((ReadingText r) => r.block),
+          <int>[0],
+        );
+      }
+    });
+
+    testWidgets('matches are drawn in the content as written', (tester) async {
+      final MarkdownDocument document = parseMarkdown(source);
+      await show(tester, document, found: findAll(document, 'draft'));
+      final PlumoColors colors = PlumoColors.of(
+        tester.element(find.byType(MarkdownView)),
+      );
+      final List<String> marked = <String>[];
+      for (final RichText r in tester.widgetList<RichText>(
+        find.byType(RichText),
+      )) {
+        r.text.visitChildren((InlineSpan span) {
+          if (span is TextSpan && span.style?.backgroundColor != null) {
+            marked.add(
+              '${span.text}:${span.style!.backgroundColor == colors.findCurrent}',
+            );
+          }
+          return true;
+        });
+      }
+      expect(marked, <String>[
+        'draft:true',
+        'draft:false',
+        'draft:false',
+        'draft:false',
+      ]);
+    });
+  });
 }
