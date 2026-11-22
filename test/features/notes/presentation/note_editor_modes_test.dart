@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -220,6 +221,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SearchPage), findsOne);
       expect(find.widgetWithText(TextField, '#Work'), findsOne);
+    });
+
+    testWidgets('an inline tag tapped in Reading opens search for it', (
+      tester,
+    ) async {
+      await openEditor(
+        tester,
+        _bytes('Plan #todo\n'),
+        initialMode: EditorMode.reading,
+      );
+      TextSpan? tag;
+      for (final RichText text in tester.widgetList<RichText>(
+        find.byType(RichText),
+      )) {
+        text.text.visitChildren((InlineSpan span) {
+          if (span is TextSpan && span.text == '#todo') {
+            tag = span;
+          }
+          return true;
+        });
+      }
+      (tag!.recognizer! as TapGestureRecognizer).onTap!();
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchPage), findsOne);
+      expect(find.widgetWithText(TextField, '#todo'), findsOne);
     });
 
     testWidgets('selection survives a visit to Reading', (tester) async {

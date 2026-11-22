@@ -121,7 +121,7 @@ What the app understands is decided by one parser (ADR-008): CommonMark with the
 | Footnotes, LaTeX, diagrams | Literal text | Plain text |
 | `[[wiki links]]` | Shown by where they lead and followed (ADR-011, M4) | Styled; followed with Ctrl+click on Windows |
 | Front matter | Not Markdown (ADR-019): a closed block on line 1 shows first as a muted properties block, with tag chips, its content as written, and a note for anything that could not be read. An empty block shows nothing | Live Preview: muted and monospace, nothing inside styled. Source: plain text |
-| Inline `#tags` | Drawn in the link color, and a tap opens the tag; inside a Markdown link, the link's text | Link color |
+| Inline `#tags` | Drawn in the link color, and a tap opens the tag; inside a Markdown link, the link's text | Link color, never inside HTML; Ctrl+click opens the tag on Windows |
 
 Wiki links got their handling in M4 (ADR-011). Front matter follows ADR-019 (proposed): a `---` block on line 1 closed by `---` or `...` is not Markdown. It is no heading source, a wiki link in it is not a link and is never rewritten, and its text stays searchable. An unclosed block is ordinary Markdown, as before.
 

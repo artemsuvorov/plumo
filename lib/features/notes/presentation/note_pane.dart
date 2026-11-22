@@ -964,8 +964,9 @@ class NotePaneState extends State<NotePane> {
     );
   }
 
-  /// Ctrl+click on a wiki link in Source or Live Preview follows it, as
-  /// a tap does in Reading (desktop).
+  /// Ctrl+click on a wiki link or a tag in Source or Live Preview follows
+  /// it, as a tap does in Reading (desktop). What is a tag is decided by
+  /// the locator, the same rules the index uses, never by the styling.
   void _onEditorTap() {
     if (!HardwareKeyboard.instance.isControlPressed) {
       return;
@@ -974,6 +975,16 @@ class NotePaneState extends State<NotePane> {
     for (final LocatedWikiLink link in locateWikiLinks(_controller.text)) {
       if (offset >= link.start && offset <= link.end) {
         _followWikiLink(link.parts, _lastPointer);
+        return;
+      }
+    }
+    final TagTap? openTag = widget.onOpenTag;
+    if (openTag == null) {
+      return;
+    }
+    for (final LocatedTag tag in locateTags(_controller.text)) {
+      if (offset >= tag.start && offset <= tag.end) {
+        openTag(tag.tag);
         return;
       }
     }

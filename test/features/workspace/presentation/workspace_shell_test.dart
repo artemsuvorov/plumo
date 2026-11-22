@@ -1411,6 +1411,55 @@ void main() {
     expect(roadmap.scrollController!.offset, greaterThan(0));
   }, variant: desktop);
 
+  testWidgets('Ctrl+click on a tag in the editor finds its notes', (
+    tester,
+  ) async {
+    (await givenVault(tester, 'Work'))
+      ..addFile('Inbox.md', 'Plan #todo and <b title="#no">x</b>')
+      ..addFile('Other.md', 'Also #todo');
+    final TestIndexes index = TestIndexes();
+    await pumpWorkspace(tester, index: index);
+    await tester.tap(find.text('Inbox'));
+    await tester.pumpAndSettle();
+    final EditableTextState field = tester.state<EditableTextState>(editor());
+    Offset at(String before) => field.renderEditable.localToGlobal(
+      field.renderEditable
+          .getLocalRectForCaret(TextPosition(offset: before.length))
+          .center,
+    );
+
+    // Inside an HTML attribute: no tag, nothing happens.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tapAt(
+      at('Plan #todo and <b title="#n'),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPanel), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tapAt(at('Plan #to'), kind: PointerDeviceKind.mouse);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPanel), findsOne);
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, '#todo'))
+          .controller!
+          .text,
+      '#todo',
+    );
+    expect(
+      find.descendant(
+        of: find.byType(SearchPanel),
+        matching: find.byType(SearchResultRow),
+      ),
+      findsNWidgets(2),
+    );
+    await index.closeAll();
+  }, variant: desktop);
+
   group('search panel', () {
     Future<void> searchKeys(WidgetTester tester) async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
