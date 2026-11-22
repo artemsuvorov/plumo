@@ -425,7 +425,21 @@ Estimate: 3–4 weeks (the original 2–3 did not count the backlinks panel and 
 
 **Goal:** prove, or disprove, a Git backend that can carry Plumo's sync on Windows and Android without weakening its data-safety rules, and gather what the repository-layout and conflict-handling decisions need. M5 is a spike: it ends in decisions, not in a sync feature.
 
-Status: **plan approved by the owner (2026-11-21).** Nothing is implemented. The owner approved the post-M4 assessment and set the constraints below, then approved this plan with one change: delete vs. edit is a conflict requiring resolution, and unresolved conflicts preferably keep the other version as a conflict copy (2026-11-21).
+Status: **complete (2026-11-22).** All ten slices are done, and their results are in `docs/spikes/M5-git-backend.md`. The decisions were accepted by the owner on 2026-11-22:
+- ADR-014: git2dart as the backend;
+- ADR-015: the repository layout;
+- ADR-018: conflict copies;
+- ADR-017: M7 authentication, a side task.
+
+The conflict requirements are canonical in `docs/16-conflict-resolution.md`, and the sync-record design for M6 is `docs/18-sync-record-and-recovery.md`. Nothing is implemented in Plumo, and its dependencies are unchanged.
+
+**Acceptance as validated:**
+- Every item holds, with two gaps carried into M6 and recorded in the spike report:
+  - on the ARM64 translated release build, the full integration step (apply through Plumo's storage and the merge commit) ran only on Windows. ARM64 covered clone, push, fetch, interruption, refused pushes, and building the merge input;
+  - kills during conflict-copy creation and resolution are M6 tests (ADR-018, "Validation").
+- A physical arm64 device stays a pre-release requirement (M8).
+
+Plan history: the plan was approved by the owner (2026-11-21). The owner approved the post-M4 assessment and set the constraints below, then approved this plan with one change: delete vs. edit is a conflict requiring resolution, and unresolved conflicts preferably keep the other version as a conflict copy (2026-11-21).
 
 Constraints (owner, 2026-11-21):
 1. **Isolated spike.** The work lives in `spikes/git_backend/`, a separate Flutter project like the earlier spikes (`spikes/` is excluded from analysis). Plumo's `pubspec.yaml` gains no Git dependency until a backend is accepted in an ADR. Where the spike needs Plumo code (storage, the link-update journal, relocation offers), it uses Plumo through a path dependency; the dependency points from the spike to Plumo, never back.
@@ -466,38 +480,7 @@ The spike proves each layout is feasible with the chosen backend (B: separate Gi
 
 ### Intended conflict handling (user-facing)
 
-These are the requirements the spike checks the backend against; M6 builds the UI. They extend `docs/16-conflict-resolution.md` and move into it when the owner accepts them. Throughout: **never silently discard either side**, never write conflict markers into a note by default, never decide by last writer or by which device started the sync.
-
-- **Automatic merges** (one-sided, disjoint, identical changes): applied without asking. The status says that changes from both devices were combined and can list the notes. The inputs stay recoverable until the merged result is durably stored and published.
-- **Unresolved conflict** (overlapping edits): the note stays readable and editable; the other version is preserved and reachable on every device, not only in one device's app support; the note is marked as needing attention with the reason. Choices: keep this device's version, keep the other, edit a merged result, or keep both as separate notes. The other version is preferably kept as a **conflict copy** (below), not only in Git history (owner, 2026-11-21).
-- **Delete vs. edit** (either direction): a **conflict requiring resolution** (owner, 2026-11-21), not an automatic choice. A deletion can be intentional, so the note is never silently brought back as an ordinary note; an edit can be unseen, so the deletion is never applied over it. The edited version is preserved and the conflict is listed with its reason ("deleted on one device, edited on another"). Choices: keep the edit (the note stays, the deletion is dropped) or accept the deletion (the note goes, its edited version stays recoverable under the guarantee below). Whether the edited version waits at its own path, marked as in conflict, or as a conflict copy is part of the conflict-copy design.
-- **Rename vs. edit:** when the rename is certain, both apply: the edited content at the new name. When it is not (the backend's rename detection is a guess when content also changed), it is treated as delete vs. edit plus an added note: a conflict, with both contents kept. Sync never rewrites links by itself.
-- **Rename vs. rename, add vs. add at one path:** a conflict needing attention; both contents kept.
-- **Recovery guarantee:** from the moment a sync detects a conflict, through its resolution, and after it, every version involved (this device's, the other device's, and the base where there is one) stays recoverable. While unresolved, each version exists in a durable form the user can reach from the app on every device that synced, never only in Git history and never only in one device's app support. Resolving a conflict, including accepting a deletion, never irrecoverably discards the version not chosen: it stays reachable from sync history, and from the trash once M8 adds one. The spike's ADR states how the user reaches it before the trash exists.
-- **Conflict copies** (the preferred mechanism; the exact design is decided after the spike):
-  - **Distinguishable:** a conflict copy is recognizable as one in its file name (for people and other editors) and is marked as one in the tree, search, and tabs. The name alone does not make a file a copy, so a note a user happens to name the same way is not mistaken for one.
-  - **Portable, synchronized identity** (owner, 2026-11-21): what marks a file as a conflict copy travels with the synchronized data, not only in one device's app state. A device that receives a copy through sync recognizes it as one and applies the same exclusions (below) without having detected the conflict itself. Where that identity lives (inside the copy, in a synchronized sidecar record, or both) is part of the design, weighed against ADR-007 (app metadata outside vaults), D-07 (front matter), and portability to other editors.
-  - **Deterministic, symmetric conflict ID** (owner, 2026-11-21): each conflict has an ID derived only from inputs every device sees alike, never from a device name, clock, or which device ran the merge. The roles are reversed between devices (this device's version is the other device's remote), so the ID never hashes "local" and "remote" in that order. It is computed from:
-    - a stable vault or repository identity that is the same on every device (one that is portable and synchronized; today's vault IDs are local to a device's registry, so this is part of the design);
-    - the canonical vault-relative path of the conflict (the normalized path of ADR-011, section 1a; which path a rename conflict uses is part of the design);
-    - the common base version, with an explicit marker when there is none (add vs. add);
-    - the two divergent versions in a canonical, order-independent form, such as their content hashes sorted, with an explicit marker for a deleted side.
-
-    Devices that detect the same conflict produce one logical copy with the same ID. A test computes the ID on both sides of each slice-5 conflict case and requires them to match.
-  - **No link or index ambiguity:** a wiki link never resolves to a conflict copy, so a copy never makes a link ambiguous; copies are not offered by `[[` suggestions or quick open; links inside a copy are not counted as backlinks of the notes they point to (or are shown apart, marked); rename and move link updates neither offer to rewrite a copy nor count it.
-  - **Portable and synced:** a copy is an ordinary Markdown file that other editors can open, and it syncs like any note, which is how the other version reaches every device. Creating it never changes the original note's path or content.
-  - **Idempotent:** the same conflict yields the same copy on every device, or duplicates are recognized by their conflict ID, so two devices do not each add a copy of one conflict. Names follow ADR-011 (`nameKey` collisions) and Windows and Android file-name limits.
-  - **Crash-safe creation and resolution:** creating a copy with its identity metadata, and resolving it, are each recoverable after the process is killed at any step; a re-run finishes the step or finds it done, never leaves a copy without its identity (an ordinary-looking note) or identity without its copy, and never creates a second copy.
-  - **Copy and identity become visible together:** on the device that creates the copy and on every device that receives it, the copy is never shown, listed, linked, suggested, or indexed as an ordinary note before its identity is present. A crash, an interrupted sync, or a sync that brings the copy and its identity in separate steps must not expose an ordinary-looking copy in between; until both are present the copy is held back or treated as a copy.
-  - **Availability on offline devices:** a conflict's versions become available on a device after that device's next successful sync, not before. A device that was offline when the conflict was detected sees its own version unchanged until then; the plan never claims a copy exists everywhere at the moment it is created.
-  - **Removed only when safe:** a copy goes away only after the user's resolution is durably stored, and then under the recovery guarantee above.
-  - **Canonical placement is not resolution** (owner, 2026-11-22, accepting slice 5). Which version stays at the note's path and which goes into the copy is decided by a deterministic rule, so that every device writes the same files; the slice-5 prototype keeps the version with the lower content hash. That rule only places the two versions. It does not choose a winner:
-    - the conflict stays **visibly unresolved** (listed, marked on both files) until the user chooses what to keep;
-    - **both versions stay recoverable** until then and after, delete-vs-edit included (the edited version is kept, and the deletion's side is recorded, not applied);
-    - the conflict-copy ADR must state this distinction explicitly.
-- **Several conflicts in one sync:** each note is independent; unrelated notes still sync; the conflicts are listed together, can be resolved one at a time, and the list survives a restart.
-- **Interrupted sync** (process killed, power loss, network drop, failed push): local notes stay intact; the next sync or app start finishes or safely retries the interrupted one from a durable sync record; nothing is shown as synced or resolved before it is durable; re-running never duplicates merged content; the user is told an interrupted sync was completed.
-- **Editing during sync:** never blocked. Open notes are saved before the sync takes its snapshot; later edits go into the next sync. When sync changes a file under an open note, a note without unsaved edits reloads; one with unsaved edits goes through the merge, never the plain keep-mine or load-from-disk choice, which would discard a side.
+**Moved to `docs/16-conflict-resolution.md`, "User-facing conflict handling"** (M5 slice 9, 2026-11-22), with the owner's decisions of 2026-11-21 and 2026-11-22. That document is the canonical specification. The mechanisms are in ADR-018, and crash safety in `docs/18-sync-record-and-recovery.md`.
 
 ### Correctness criteria for the spike
 
@@ -553,45 +536,115 @@ Risks and caveats:
 - **Provider limits:** GitHub rate limits and token scopes during tests; the real authorization model is M7.
 - **Scope creep:** sync UI, account flow, export and backup, and the append rule are not M5.
 
-Open decisions (for the ADRs or the owner, after the spike):
-- Repository layout: A, B, or C (ADR-015).
-- Backend (ADR-014).
-- The conflict-copy design (the owner prefers conflict copies over Git history alone, 2026-11-21): the name pattern; whether copies sit beside the original or in a dedicated visible folder (a dot-named folder would hide them from the index and the user); where the portable, synchronized identity of a copy lives and how the conflict ID is derived; whether a delete vs. edit conflict keeps the edited version at its path or as a copy; and how the user reaches a resolved conflict's discarded version before the M8 trash.
-- Whether `.git` inside a vault counts as app metadata under ADR-007.
-- Whether an incoming remote rename offers to update local links that still point to the old name.
-- Commit author identity and message format for app-made commits; the default branch name.
-- Whether the first download may ever use a Git checkout into an empty folder, or always goes through Plumo's storage.
-- Which `.gitignore` or `.gitattributes` content, if any, Plumo writes into a user's repository.
+Open decisions of the plan, and where they went (2026-11-22):
+- Repository layout: **decided**, ADR-015 (layout 2a, bare Git directory outside the vault).
+- Backend: **decided**, ADR-014 (git2dart).
+- The conflict-copy design: **decided**, ADR-018:
+  - names beside the original;
+  - an immutable identity record, objects, and resolution events;
+  - delete vs. edit keeps the edited version at its path;
+  - discarded versions are recovered from conflict objects.
+- `.git` inside a vault: **decided**. Nothing Git-related is in a vault, and a vault whose root holds a `.git` is refused (ADR-015, sections 1 and 7).
+- Whether an incoming remote rename offers to update local links: **open for M6.** Until decided, it creates no offer (doc 18).
+- Commit author identity and message format for app-made commits: **open for M6.** The default branch: **M7** (ADR-017, section 5; slice 4 found that the first branch pushed into an empty repository becomes GitHub's default).
+- The first download into an empty folder: **always through Plumo's storage** (M5 constraint 4; ADR-015, section 4). The exact first-download flow is M6's.
+- `.gitignore` or `.gitattributes` content: **none written by default.** Plumo pins what it needs in the repository's own configuration (ADR-014, section 5). Revisit only if M6 finds a need.
 
 Out of scope for M5: sync UI and status in the app, account connection and OAuth (M7), repository creation through the GitHub API, the concurrent-append rule, export and backup, automatic sync.
 
 Estimate: 2–4 weeks (was 1–3; the layout comparison, working-tree ownership, and recovery criteria were added).
 
-## M6 — Sync workspace and manual sync UX
+## M6 — Sync and conflict handling with manual sync
 
-**Goal:** deliver safe Git synchronization without full account automation.
+**Goal:** safe, recoverable Git synchronization of a vault with a remote, with conflicts handled as `docs/16-conflict-resolution.md` specifies, without full account automation (M7).
 
-**Prerequisite:** the data-root milestone (ADR-016) is complete (owner, 2026-11-22). The sync subsystem registers its own area in the app data root, with prepare and validate through its provider abstraction, and never writes persistent provider data under the old storage arrangement.
+Status: **scope revised at the end of M5 (2026-11-22); not started.**
 
-Deliverables:
-- Sync workspace/repository model.
-- Local workspace initialization or clone.
-- Manual Sync action.
-- Sync state machine and progress/status.
-- Local changes are committed and pushed; remote changes are integrated.
-- Conflict detection and safe preservation of base/local/remote versions.
-- Standard three-way merge for non-overlapping text edits.
-- Basic conflict resolution view or documented safe fallback.
-- Define the backend-independent MergeEngine input/output contract; do not yet implement speculative semantic merge rules.
+**Prerequisites:**
+- **M5 complete,** with ADR-014, ADR-015, and ADR-018 accepted.
+- **The metadata milestone,** in the owner's order: after M5, before the data-root milestone (2026-11-22).
+- **The data-root milestone (ADR-016) complete** (owner, 2026-11-22). The sync subsystem registers its own area in the app data root, with prepare and validate through its provider abstraction, and never writes persistent provider data under the old storage arrangement.
 
-Acceptance:
-- Two devices converge after sequential edits.
-- Non-overlapping concurrent changes merge.
-- Same-line conflict is detected and neither version is silently lost.
-- Unrelated file changes can sync even if one file has a conflict, where the backend permits it.
-- Offline/failure/interruption leaves local notes intact.
+**Decided inputs:**
+- ADR-006: merge engine;
+- ADR-013: journals;
+- ADR-014: git2dart, ports, worker isolate, pinned configuration, error classification, TLS;
+- ADR-015: layout, identity, relink, durability;
+- ADR-016: sync area;
+- ADR-018: conflict data;
+- `docs/16-conflict-resolution.md`: the canonical requirements;
+- `docs/18-sync-record-and-recovery.md`: the sync record.
 
-Estimate: 2–4 weeks.
+**Deliverables:**
+- **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.
+- **Sync subsystem behind ports** (ADR-014, section 1):
+  - `HistoryReader`, the sync repository port, and transport;
+  - one worker isolate per binding (section 4);
+  - the two isolated direct libgit2 calls, with their regression tests (section 3);
+  - the spike's status, layout, merge-input, apply, recovery, and TLS tests carried over.
+- **Enabling sync for a vault** (ADR-015):
+  - the stable vault ID in `.plumo/vault.json`;
+  - the binding and a bare Git directory in the sync area;
+  - the first upload, or the first download into an empty folder through Plumo's storage;
+  - a vault holding `.git` refused, nested repositories reported.
+- **Safety flows** (ADR-015):
+  - the identity check before every Git call;
+  - Relink vault;
+  - duplicate identity (copy versus move);
+  - the mass-deletion guard;
+  - "Sync history on this device was reset", and Reconnect sync without history;
+  - Git directory corruption set aside;
+  - never pruning, never forcing.
+- **Manual Sync and its states** (doc 18):
+  - preflight, local commit, fetch, merge input, the sync record, the exclusive apply step, the merge commit, compare-and-swap, the report, and push;
+  - progress;
+  - distinct failures: offline, connection, authentication, TLS, refused push, disk;
+  - "committed locally, not yet synced".
+- **Merge engine:** the backend-independent input/output contract (drafted in M5 slice 5); standard three-way merge for non-overlapping text edits; no speculative semantic rules.
+- **Conflicts** (doc 16; ADR-018):
+  - conflict data (identity records, objects, resolution events) and copies;
+  - exclusions in the index, link resolver, suggestions, quick open, backlinks, and link updater;
+  - the "in conflict" marking;
+  - blocked renames;
+  - the conflicts list;
+  - the resolution view with every choice;
+  - "Recently resolved conflicts" and restore.
+- **Plumo state:**
+  - link-update journals checked at each barrier;
+  - relocation offers recounted and reported;
+  - open notes saved before the snapshot, and reloaded or merged after (slice 6).
+- **Recovery** on start, on the worker isolate: roll forward, or roll back and block; blocked records shown, with retry and restore.
+
+**Acceptance:**
+- **Two devices converge** after sequential edits; non-overlapping concurrent changes merge; the result is identical whichever device syncs first.
+- **Every doc 16 conflict case** produces the specified files and data on both devices. Neither version is ever lost. One logical copy forms when both devices detect the conflict. A receiving device applies the exclusions.
+- **Unrelated changes sync** while one note is in conflict.
+- **Interruption leaves local notes intact:** offline, failure, a refused push, or a process kill at every sync-record point and at every write of conflict creation and resolution. A re-run converges; it duplicates nothing and loses nothing.
+- **No sync starts beside an unfinished journal or record,** and offers are reported, never applied from a stale plan.
+- **Validated on both targets:** Windows x64 release, and the ARM64 release build under the emulator's translation, including the full integration step that M5 validated only on Windows.
+
+**Remote and credentials in M6 (open decision for the owner before M6 starts):** M7 delivers the GitHub account flow (ADR-017). M6 needs a remote to sync with. The options:
+- local and file remotes only for development and tests, with the first real-remote sync in M7;
+- or an existing HTTPS remote with a credential the user enters, kept in secure storage behind the same credential callback M7 will use, and removed from the UI once M7 lands.
+
+Either way, credentials never reach URLs, logs, the vault, or the data root (ADR-017).
+
+**Open decisions for M6:**
+- whether an incoming remote rename offers to update local links;
+- commit author identity and message format;
+- the remote and credential question above.
+
+**Suggested slices:**
+1. the dependency and ports, the worker, and the carried-over tests;
+2. enabling sync, identity, relink, and duplicates;
+3. the sync step and record, one-sided changes, recovery;
+4. the three-way merge and the merge contract;
+5. conflict data and copies with their exclusions;
+6. resolution and the conflicts views;
+7. the push, failures, and status UX;
+8. two-device and release-build validation.
+
+Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic resolution view" into the full ADR-018 design, the ADR-015 safety flows, and the doc 18 recovery protocol, each with its own tests. The spike's prototypes and tests carry over and reduce the risk, not the amount of product work.
 
 ## M7 — GitHub authorization and repository provisioning
 
@@ -599,20 +652,21 @@ Estimate: 2–4 weeks.
 
 **Design:** `docs/decisions/ADR-017-github-auth-and-provisioning.md` (Accepted 2026-11-22): GitHub App device flow without a client secret, permissions, provisioning, token storage, and the open decisions and validations for this milestone.
 
-Deliverables:
-- “Connect GitHub” external-browser flow.
-- Secure callback handling on Windows and Android.
-- PKCE or provider-appropriate secure native flow.
-- Secure token storage and revocation/logout.
-- List/select existing repositories.
-- Create a private repository or sync workspace through the GitHub API, subject to permission model.
-- Git transport uses credentials without exposing them to UI/logs.
+Deliverables (aligned with ADR-017 at the end of M5, 2026-11-22):
+- **"Connect GitHub"** through the GitHub App device flow, with the UX safeguards of ADR-017, section 1. There is no callback or redirect on either platform, and no client secret.
+- **Installation and authorization** as distinct steps (section 2).
+- **Tokens:** expiring user tokens and refresh tokens in platform secure storage, with serialized refresh and crash-safe persistence (section 6).
+- **Disconnect, revoke, and uninstall** as three distinct actions (section 7).
+- **Repositories:** list and select existing ones; create a private repository with Repository creation: write, never Administration (section 3); push Plumo's intended initial branch first, so that it becomes the default (section 5).
+- **The remote-layout default:** one remote per vault, or one shared remote with a branch per vault (ADR-015, section 5).
+- **Git transport** takes credentials only through the credential callback, never in URLs, logs, or the UI (section 8).
+- **The validations of ADR-017, section 9,** on both platforms in release builds, with git2dart (ADR-014).
 
 Acceptance:
-- On both platforms, user can authorize, return to the app, create/connect a remote, and sync without installing a Git client.
+- On both platforms, the user can authorize, create or connect a remote, and sync without installing a Git client.
 - No client secret or token is embedded or logged.
 
-Estimate: 1–3 weeks; provider policy/callback details may change this.
+Estimate: 1–3 weeks; provider policy details may change this.
 
 ## M8 — Hardening and daily-use polish
 
@@ -627,6 +681,11 @@ Deliverables:
 - Backups/recovery strategy for destructive operations and interrupted conflict resolution, including a recoverable trash for deleted notes and folders (deletion is permanent until then).
 - Conservative concurrent-append auto-merge for the strict safe case described in `docs/16-conflict-resolution.md`.
 - Deterministic output regardless of which device initiates a merge.
+- **Recovery data and durability:**
+  - the trash and whether to offer an explicit, previewed cleanup of conflict recovery data (ADR-018, section 8; nothing is collected automatically before then);
+  - a review of `writeFileAtomically` for directory flushes on Android (doc 18, "Durability and limits");
+  - real process-kill tests on Android.
+- Android trust store for libgit2, if user-installed or enterprise roots become a requirement (ADR-014, section 7). TLS verification stays on in any change.
 - Settings polish. The themes themselves are M3.5.
 - Documentation and release packaging, including MSIX behavior of the app data root if Plumo is packaged that way (ADR-016).
 - Portable mode (ADR-016, section 6): an explicit marker beside the executable, `data\` beside it as the root, an error state when it is not writable, and no trace on the machine. Deferred here by the owner (2026-11-22).
@@ -655,6 +714,8 @@ Acceptance:
 - Heading anchors, backlinks, search, and link updates follow the decided rules; tests cover the change from today's reading.
 
 Known limitation until then: a front-matter block shows as a rule plus a heading, and that heading counts for heading links and search.
+
+Estimate: 1–2 weeks (set at the end of M5, 2026-11-22), including the D-07 ADR.
 
 ## Data-root milestone — configurable application data root (ADR-016)
 
@@ -766,8 +827,31 @@ Estimate: 1–2 weeks.
 
 ## Overall planning range
 
-A realistic first daily-usable release is likely a multi-month side project. Under 10–20 hours/week, plan roughly **4–7 months**, with a wider range if Android Git integration or OAuth requires substantial custom native work. With sustained full-time focus, a narrower MVP could plausibly take **8–14 weeks**, but production-quality sync/conflict behavior can extend this.
+**Revised at the end of M5 (2026-11-22).** M0–M5 are complete, and M5 resolved the largest remaining uncertainties:
+- a Git backend that works on Windows and ARM64 Android release builds, with TLS verified;
+- the repository layout;
+- the conflict design;
+- crash recovery, including real process kills.
 
-This range was set before M3 grew to three editor modes and before M3.5 existed. Together they add roughly 4–7 weeks to the earlier plan; revise the overall range after M3.
+**Remaining work to a first daily-usable release, at 10–20 hours a week:**
 
-AI coding assistance can reduce boilerplate and iteration time, but should not be treated as a reason to compress validation of filesystem, Git, authentication, and failure behavior. Revise the estimate after M1 and M5; those milestones resolve the largest uncertainties.
+| Milestone | Estimate |
+|---|---|
+| Metadata (D-07, front matter, tags) | 1–2 weeks |
+| Data root (ADR-016) | 1–2 weeks |
+| M6: sync and conflicts with manual sync | 5–8 weeks |
+| M7: GitHub authorization and provisioning | 1–3 weeks |
+| M8: hardening and daily-use polish, including the physical arm64 device | 2–4 weeks |
+| **Total** | **about 10–19 weeks, roughly 3–5 months** |
+
+**The order is fixed** (owner, 2026-11-22): metadata, then the data root, then M6, M7, and M8.
+
+**Main risks to the range:**
+- the size of M6's conflict UI;
+- the three-way text merge (a library or an own implementation, not yet chosen);
+- GitHub policy details in M7;
+- what the physical arm64 device finds in M8.
+
+Optional milestones (M9 and later) are not included.
+
+AI coding assistance can reduce boilerplate and iteration time, but should not be treated as a reason to compress validation of filesystem, Git, authentication, and failure behavior. Revise the estimate after M6, where the remaining risk concentrates.

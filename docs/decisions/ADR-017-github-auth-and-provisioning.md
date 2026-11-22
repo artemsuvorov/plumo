@@ -4,7 +4,7 @@
 - Date: 2026-11-22
 - Resolves: D-04 (GitHub auth model) and D-05 (callback strategy) in `docs/12-open-decisions.md`.
 - Leaves open: the M7 default between one remote per vault and one shared remote with a branch per vault (ADR-015, section 5).
-- Related: ADR-003 (Git first), ADR-006 (merge engine; a sync must be safely repeatable), ADR-015 (sync layout), ADR-016 (data root; credentials never there), ADR-014 (Git backend, to come), `docs/06-sync-git-auth.md`, slice 4 of `docs/spikes/M5-git-backend.md`.
+- Related: ADR-003 (Git first), ADR-006 (merge engine; a sync must be safely repeatable), ADR-015 (sync layout), ADR-016 (data root; credentials never there), ADR-014 (Git backend: git2dart, accepted 2026-11-22), `docs/06-sync-git-auth.md`, slice 4 of `docs/spikes/M5-git-backend.md`.
 - Sources: official GitHub documentation, read on 2026-11-22 (numbered list at the end). GitHub changes these pages; re-check them when M7 starts.
 
 ## Owner decisions (2026-11-22)

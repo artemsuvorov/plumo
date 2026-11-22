@@ -3,7 +3,8 @@
 - Started: 2026-11-22
 - Plan: "M5" in `docs/09-milestones.md` (approved by the owner, 2026-11-21)
 - Code: `spikes/git_backend/` (a separate Flutter project; its dependencies are not Plumo dependencies; it uses Plumo through a path dependency)
-- Decisions: ADR-014 (backend), ADR-015 (repository layout), and the conflict-copy ADR, all after the spike
+- Decisions, all accepted by the owner (2026-11-22): ADR-014 (backend), ADR-015 (repository layout), ADR-018 (conflict copies); ADR-017 (M7 authentication) as a side task
+- Status: **complete (2026-11-22)**, slices 0–9
 
 This document grows slice by slice. Each section records what was checked, how, and what was not validated.
 
@@ -906,7 +907,20 @@ Both ADRs were accepted by the owner on 2026-11-22. Nothing is implemented, and 
 
 **The M7 proposal (ADR-017) is unchanged** and separate.
 
-Still to do in slice 9:
-- move the conflict-handling requirements into `docs/16-conflict-resolution.md`;
-- record the sync-record design for M6;
-- adjust M6's scope and the overall estimate.
+**Completed in slice 9 (2026-11-22):**
+- The conflict-handling requirements moved into `docs/16-conflict-resolution.md`, "User-facing conflict handling", the canonical specification.
+- The provider-independent sync-record design for M6 is `docs/18-sync-record-and-recovery.md`. It covers:
+  - the record and its states;
+  - the step;
+  - recovery;
+  - publishing;
+  - conflict objects, identity records, and resolution events as planned paths;
+  - resolutions as records.
+- **M6's scope, prerequisites, and estimate are revised** in `docs/09-milestones.md`: 5–8 weeks, up from 2–4. M7's deliverables are aligned with ADR-017, and the overall estimate is revised to about 10–19 weeks of remaining work.
+
+**Gaps carried into M6:**
+- the full integration step (apply through Plumo's storage and the merge commit) ran on Windows only. The ARM64 translated build covered transport, interruption, and building the merge input;
+- kills during conflict-copy creation and resolution (ADR-018, "Validation");
+- a physical arm64 device stays a pre-release requirement (M8).
+
+**M5 is complete.**

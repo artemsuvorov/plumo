@@ -36,7 +36,7 @@ Preflight / save editor buffers
                   -> update sync status
 ```
 
-The exact operation ordering depends on the chosen library and Git policy. Implement and test it rather than treating this diagram as a literal command sequence. See `docs/16-conflict-resolution.md` for the application-level merge policy and recovery requirements.
+**The validated order** (M5) and its crash recovery are specified in `docs/18-sync-record-and-recovery.md`; the diagram stays as an overview. See `docs/16-conflict-resolution.md` for the application-level merge policy and recovery requirements.
 
 Potential considerations:
 - first clone vs first push
@@ -81,9 +81,13 @@ Trade-offs:
 - A single sync failure affects the workspace rather than one vault.
 - Android storage and repository-root placement become more important.
 
-**Recommendation:** preserve the abstraction so both models are possible, but do not prematurely implement complex folder mappings. Prototype the simple workspace root containing multiple vault directories. Compare it against one repository per vault and decide before the sync UI is finalized. It may be simpler to start with one repository per sync workspace and allow multiple vaults beneath it than to make each vault independently map arbitrary folders into a shared remote.
+**Decided in ADR-015 (accepted 2026-11-22):** one repository per vault, its Git directory outside the vault, and no shared workspace. One remote with a branch per vault stays an option, and M7 decides the default. The comparison is in M5 slice 3. The discussion below is kept for context.
+
+**Original recommendation:** preserve the abstraction so both models are possible, but do not prematurely implement complex folder mappings. Prototype the simple workspace root containing multiple vault directories. Compare it against one repository per vault and decide before the sync UI is finalized. It may be simpler to start with one repository per sync workspace and allow multiple vaults beneath it than to make each vault independently map arbitrary folders into a shared remote.
 
 ## Git library candidates
+
+**Decided in ADR-014 (accepted 2026-11-22):** git2dart (libgit2), behind Plumo's own ports; git_dart was not adopted. The evidence is in `docs/spikes/M5-git-backend.md`. The original notes are kept below.
 
 Candidates discovered during documentation preparation:
 
@@ -118,6 +122,8 @@ Do not force the user to visit GitHub to manually create a repository for the co
 
 ## Authentication and security
 
+**Decided in ADR-017 (accepted 2026-11-22):** a public GitHub App with the device flow; there is no callback or redirect and no client secret. Where the text below differs, ADR-017 applies.
+
 Native desktop/mobile clients are public clients: an embedded client secret cannot be kept confidential. Never ship a GitHub OAuth client secret or a personal access token in the application binary or source repository.
 
 Use an external user-agent (system browser / secure browser tab) rather than collecting the provider password in an embedded web view. Prefer authorization code with PKCE when supported by the selected GitHub app/auth flow. A loopback redirect may suit desktop. Android typically needs a verified app-link or a carefully registered redirect/callback strategy. Device authorization is a possible fallback but should not be selected casually; follow current provider guidance.
@@ -130,7 +136,7 @@ A GitHub OAuth App may request broad scopes such as `repo` to create private rep
 
 ## Conflict policy
 
-Conflict handling is a first-class application subsystem. Do not treat it as merely displaying Git conflict markers.
+Conflict handling is a first-class application subsystem. Do not treat it as merely displaying Git conflict markers. **The canonical specification is `docs/16-conflict-resolution.md`**, with conflict copies in ADR-018; this section is a summary.
 
 - Automatically combine one-sided and non-overlapping changes where the common base makes the result unambiguous.
 - Preserve both versions for overlapping/ambiguous edits and present a friendly conflict UI.

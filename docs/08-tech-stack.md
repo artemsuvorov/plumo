@@ -115,6 +115,7 @@ Do not design around raw `File(path)` as the only storage contract.
 
 ## Git implementation candidates
 
+- **Decided (ADR-014, 2026-11-22):** git2dart with git2dart_binaries, pinned. The notes below are from before M5.
 - `git2dart`: current package documentation describes Dart bindings over libgit2 via FFI and advertises Windows and Android support. Candidate for a native app. Validate platform initialization, supported CPU architectures, TLS/runtime dependencies, repository operations, release packaging, and real-world merge behavior.
 - `git_dart`: pure-Dart Git implementation advertising clone/fetch/push and browser support. Candidate for cross-platform simplicity, but evaluate maturity, protocol coverage, performance, interoperability, and merge/conflict behavior carefully.
 - Native `git` executable: possible Windows adapter, but do not assume Git exists on Android; bundling native Git adds maintenance and packaging work.

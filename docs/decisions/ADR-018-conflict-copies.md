@@ -2,7 +2,7 @@
 
 - Status: **Accepted** (2026-11-22, by the owner). Proposed and revised twice the same day with the owner's decisions (below). **Implementation is deferred to M6**; nothing in Plumo implements this yet.
 - Date: 2026-11-22
-- Implements: "Intended conflict handling" in the M5 plan (`docs/09-milestones.md`), with the owner's decisions of 2026-11-21 and 2026-11-22. They move into `docs/16-conflict-resolution.md` as the last step of M5 slice 9.
+- Implements: the user-facing conflict requirements approved for M5, with the owner's decisions of 2026-11-21 and 2026-11-22. Since M5 slice 9 they are specified canonically in `docs/16-conflict-resolution.md`, "User-facing conflict handling". Crash safety of creation and resolution is designed in `docs/18-sync-record-and-recovery.md`.
 - Amends: ADR-015, section 6, and ADR-007's `.plumo/` exception, which allowed only small text metadata. `.plumo/conflicts/` also holds content-addressed snapshots of note versions and resolution events (section 4).
 - Related:
   - ADR-006: the merge engine, and no merge without a base;
