@@ -89,8 +89,202 @@ final RegExp _inline = RegExp(
 );
 
 final RegExp _tag = RegExp(r'#([\p{L}\p{M}\p{Nd}_\-/]+)', unicode: true);
-final RegExp _angled = RegExp(r'<[^<>]*>');
 final RegExp _whitespace = RegExp(r'\s');
+
+// --- HTML, where no tag is styled -------------------------------------------
+//
+// Reading shows raw HTML as literal text (ADR-008), and a `#` inside it is
+// no tag (ADR-019, section 5). The scanner follows CommonMark's HTML block
+// start and end conditions, as the link locator does, and inline HTML with
+// quoted attribute values, also across lines. Where it is unsure it treats
+// text as HTML, so the worst outcome is a tag shown as plain text.
+
+final RegExp _autolink = RegExp(
+  r'<(?:[A-Za-z][A-Za-z0-9.+-]{1,31}:[^<>\x00-\x20]*'
+  r"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+)>",
+);
+final RegExp _tagOpen = RegExp(r'</?[A-Za-z][A-Za-z0-9-]*');
+
+const Set<String> _htmlBlockTags = <String>{
+  'address', 'article', 'aside', 'base', 'basefont', 'blockquote', 'body',
+  'caption', 'center', 'col', 'colgroup', 'dd', 'details', 'dialog', 'dir',
+  'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
+  'frame', 'frameset', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head',
+  'header', 'hr', 'html', 'iframe', 'legend', 'li', 'link', 'main', 'menu',
+  'menuitem', 'nav', 'noframes', 'ol', 'optgroup', 'option', 'p', 'param',
+  'search', 'section', 'summary', 'table', 'tbody', 'td', 'tfoot', 'th',
+  'thead', 'title', 'tr', 'track', 'ul', //
+};
+
+/// CommonMark HTML block starts 1 to 5, each with the marker that ends it.
+final List<(RegExp, RegExp)> _htmlBlockMarked = <(RegExp, RegExp)>[
+  (
+    RegExp(
+      r'^ {0,3}<(?:script|pre|style|textarea)(?:[ \t>]|$)',
+      caseSensitive: false,
+    ),
+    RegExp(r'</(?:script|pre|style|textarea)>', caseSensitive: false),
+  ),
+  (RegExp(r'^ {0,3}<!--'), RegExp(r'-->')),
+  (RegExp(r'^ {0,3}<\?'), RegExp(r'\?>')),
+  (RegExp(r'^ {0,3}<![A-Za-z]'), RegExp(r'>')),
+  (RegExp(r'^ {0,3}<!\[CDATA\['), RegExp(r'\]\]>')),
+];
+
+/// Start 6: a block-level tag name. Ends at a blank line.
+final RegExp _htmlBlockTag = RegExp(
+  r'^ {0,3}</?([A-Za-z][A-Za-z0-9-]*)(?:[ \t>]|/>|$)',
+);
+
+/// Start 7: a complete tag alone on its line; it cannot interrupt a
+/// paragraph. Ends at a blank line.
+final RegExp _htmlCompleteTag = RegExp(
+  r'^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*'
+  r'''(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>`]+|'[^']*'|"[^"]*"))?)*'''
+  r'[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*$',
+);
+
+/// HTML that is open at the end of a line and goes on in the next.
+final class _Html {
+  /// An HTML block that ends at a line matching this.
+  RegExp? blockEnd;
+
+  /// An HTML block that ends before a blank line.
+  bool blockUntilBlank = false;
+
+  /// Inside an inline tag: '' outside an attribute value, or the quote
+  /// that ends the value it is in.
+  String? tag;
+
+  /// Inside an inline comment.
+  bool comment = false;
+
+  /// The previous line was paragraph text, which start 7 cannot interrupt.
+  bool paragraph = false;
+
+  bool get inBlock => blockEnd != null || blockUntilBlank;
+
+  /// Whether [line] is part of an HTML block: an open one, or one it
+  /// starts. Updates the state for the next line.
+  bool block(String line) {
+    if (blockUntilBlank) {
+      if (line.trim().isEmpty) {
+        blockUntilBlank = false;
+        return false;
+      }
+      return true;
+    }
+    final RegExp? end = blockEnd;
+    if (end != null) {
+      if (end.hasMatch(line)) {
+        blockEnd = null;
+      }
+      return true;
+    }
+    if (tag != null || comment) {
+      return false; // Inline HTML from the line before goes on.
+    }
+    for (final (RegExp startPattern, RegExp endPattern) in _htmlBlockMarked) {
+      final RegExpMatch? m = startPattern.firstMatch(line);
+      if (m != null) {
+        if (!endPattern.hasMatch(line.substring(m.end))) {
+          blockEnd = endPattern;
+        }
+        return true;
+      }
+    }
+    final RegExpMatch? named = _htmlBlockTag.firstMatch(line);
+    if ((named != null && _htmlBlockTags.contains(named[1]!.toLowerCase())) ||
+        (!paragraph && _htmlCompleteTag.hasMatch(line))) {
+      blockUntilBlank = true;
+      return true;
+    }
+    return false;
+  }
+
+  /// The ranges of [line] that are inline HTML or autolinks, following
+  /// what is open from the line before and leaving open what goes on.
+  List<(int, int)> inline(String line) {
+    final List<(int, int)> out = <(int, int)>[];
+    if (line.trim().isEmpty) {
+      // Inline HTML never crosses a blank line.
+      tag = null;
+      comment = false;
+      return out;
+    }
+    int i = 0;
+    while (i < line.length) {
+      if (comment) {
+        final int close = line.indexOf('-->', i);
+        if (close < 0) {
+          out.add((i, line.length));
+          return out;
+        }
+        out.add((i, close + 3));
+        comment = false;
+        i = close + 3;
+        continue;
+      }
+      final String? quote = tag;
+      if (quote != null) {
+        final (int close, String open) = _tagEnd(line, i, quote);
+        if (close < 0) {
+          out.add((i, line.length));
+          tag = open;
+          return out;
+        }
+        out.add((i, close + 1));
+        tag = null;
+        i = close + 1;
+        continue;
+      }
+      final int lt = line.indexOf('<', i);
+      if (lt < 0) {
+        break;
+      }
+      if (line.startsWith('<!--', lt)) {
+        comment = true;
+        out.add((lt, lt + 4));
+        i = lt + 4;
+        continue;
+      }
+      final Match? link = _autolink.matchAsPrefix(line, lt);
+      if (link != null) {
+        out.add((lt, link.end));
+        i = link.end;
+        continue;
+      }
+      final Match? open = _tagOpen.matchAsPrefix(line, lt);
+      if (open != null) {
+        tag = '';
+        out.add((lt, open.end));
+        i = open.end;
+        continue;
+      }
+      i = lt + 1;
+    }
+    return out;
+  }
+
+  /// The `>` that ends a tag at or after [from] in [line], with [quote]
+  /// open, or -1 and the quote still open at the end of the line.
+  static (int, String) _tagEnd(String line, int from, String quote) {
+    String q = quote;
+    for (int k = from; k < line.length; k++) {
+      final String c = line[k];
+      if (q.isEmpty) {
+        if (c == '"' || c == "'") {
+          q = c;
+        } else if (c == '>') {
+          return (k, '');
+        }
+      } else if (c == q) {
+        q = '';
+      }
+    }
+    return (-1, q);
+  }
+}
 
 /// Returns the syntax spans of the lines of [text] that begin in
 /// `[start, end)`, in order and without overlaps. Text between spans is
@@ -102,6 +296,7 @@ List<SourceSpan> scanSource(String text, {int start = 0, int? end}) {
   final int limit = end ?? text.length;
   final List<SourceSpan> spans = <SourceSpan>[];
   String? openFence;
+  final _Html html = _Html();
 
   int lineStart = 0;
   final FrontMatterBlock? block = splitFrontMatter(text).block;
@@ -148,20 +343,33 @@ List<SourceSpan> scanSource(String text, {int start = 0, int? end}) {
           ),
         );
       }
-    } else if (fence != null) {
+    } else if (fence != null && !html.inBlock) {
       openFence = fence[1];
+      html.paragraph = false;
       if (wanted) {
         spans.add(SourceSpan(lineStart, contentEnd, SourceSpanKind.marker));
       }
-    } else if (wanted && line.isNotEmpty) {
-      _scanLine(line, lineStart, spans);
+    } else if (html.block(line)) {
+      // Literal in Reading: nothing in it is styled.
+      html.paragraph = false;
+    } else {
+      final List<(int, int)> inlineHtml = html.inline(line);
+      html.paragraph = line.trim().isNotEmpty;
+      if (wanted && line.isNotEmpty) {
+        _scanLine(line, lineStart, spans, inlineHtml);
+      }
     }
     lineStart = lineEnd + 1;
   }
   return spans;
 }
 
-void _scanLine(String line, int offset, List<SourceSpan> spans) {
+void _scanLine(
+  String line,
+  int offset,
+  List<SourceSpan> spans,
+  List<(int, int)> inlineHtml,
+) {
   if (_rule.hasMatch(line)) {
     spans.add(SourceSpan(offset, offset + line.length, SourceSpanKind.marker));
     return;
@@ -186,7 +394,7 @@ void _scanLine(String line, int offset, List<SourceSpan> spans) {
   } else {
     prefix(_listMarker);
   }
-  _scanInline(line, at, offset, level, spans);
+  _scanInline(line, at, offset, level, spans, inlineHtml);
 }
 
 void _scanInline(
@@ -195,6 +403,7 @@ void _scanInline(
   int offset,
   int level,
   List<SourceSpan> spans,
+  List<(int, int)> inlineHtml,
 ) {
   void add(int start, int end, SourceSpanKind kind) {
     if (end > start) {
@@ -204,11 +413,11 @@ void _scanInline(
     }
   }
 
-  // Wiki links and anything in angle brackets hold no tags; tags are only
+  // Wiki links, inline HTML, and autolinks hold no tags; tags are only
   // looked for in the plain text between other syntax.
   final List<(int, int)> noTags = <(int, int)>[
     for (final Match m in wikiLinkPattern.allMatches(line)) (m.start, m.end),
-    for (final Match m in _angled.allMatches(line)) (m.start, m.end),
+    ...inlineHtml,
   ];
 
   // In a heading even plain text needs a span, to carry the level.

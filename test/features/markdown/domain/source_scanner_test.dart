@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plumo/features/markdown/data/markdown_package_parser.dart';
 import 'package:plumo/features/markdown/domain/markdown_document.dart';
 import 'package:plumo/features/markdown/domain/source_scanner.dart';
+import 'package:plumo/features/markdown/domain/wiki_link_locator.dart';
 
 import '../../../support/markdown_outline.dart';
 
@@ -299,6 +300,79 @@ Text with a [first link](a.md) and **strong**.
         'tag:"#\u{1D49C}b"',
         'tag:"#cafe\u{301}"',
       ]);
+    });
+  });
+
+  group('scanSource colors no tag inside HTML', () {
+    List<String> tags(String text) => <String>[
+      for (final SourceSpan s in scanSource(text))
+        if (s.kind == SourceSpanKind.tag) text.substring(s.start, s.end),
+    ];
+
+    for (final (String why, String text) in <(String, String)>[
+      ('a quoted attribute', 'a <span title="a #x">t</span>'),
+      ('a single-quoted attribute', "a <span title='a #x'>t</span>"),
+      ('an attribute holding >', 'a <span title="x > #y">t</span>'),
+      ('an unquoted attribute', 'a <a href=#x>t</a>'),
+      ('a tag over two lines', 'a <span\n  title="#x">t</span>'),
+      ('an attribute value over two lines', 'a <span title="one\n#x">t</span>'),
+      ('an inline comment', 'a <!-- #x --> b'),
+      ('a comment over lines', 'a <!-- one\n#x\n--> b'),
+      ('an HTML block', '<div>\n#x\n</div>\n'),
+      ('an HTML block with attributes', '<div class="a">\n  #x and #y\n\n'),
+      ('a script block with blank lines', '<script>\n\n#x\n</script>\n'),
+      ('a comment block', '<!--\n#x\n\n#y\n-->\n'),
+      ('a complete tag alone on a line', '<custom-el data-a="1">\n#x\n'),
+      ('an autolink', '<https://a.b/#x> <me@a.b>'),
+    ]) {
+      test(why, () => expect(tags(text), isEmpty));
+    }
+
+    test('tags around HTML still color', () {
+      expect(tags('#a <span title="#x">t</span> #b'), <String>['#a', '#b']);
+      expect(tags('<div>\n#x\n</div>\n\n#after'), <String>['#after']);
+      expect(tags('a <span\n title="x">\n\n#next'), <String>['#next']);
+      // Start 7 cannot interrupt a paragraph, so this stays paragraph text.
+      expect(tags('text\n<span>#x'), isEmpty);
+    });
+
+    test('a window after an HTML block still knows it', () {
+      const String text = '<div>\n\n#x\n';
+      // The blank line ends the block; #x is a tag even in a late window.
+      expect(
+        scanSource(
+          text,
+          start: text.indexOf('#x'),
+        ).where((SourceSpan s) => s.kind == SourceSpanKind.tag).length,
+        1,
+      );
+      const String open = '<pre>\n\n#x\n</pre>\n';
+      expect(
+        scanSource(
+          open,
+          start: open.indexOf('#x'),
+        ).where((SourceSpan s) => s.kind == SourceSpanKind.tag),
+        isEmpty,
+      );
+    });
+
+    test('every colored tag is a tag the locator finds', () {
+      for (final String text in <String>[
+        '#a [[b #c]] `#d` <i title="#e">#f</i> [g #h](u) #i',
+        '<div>\n#a\n</div>\n\n#b <!-- #c -->\n#d',
+        '---\n# #fm\n---\n#body <span\ntitle="#no">x</span> #yes',
+        '> quote #q\n- item #l\n| #t | x |\n|---|---|',
+        '\u{1F600} #\u{1D49C} <b title="\u{1D49C} #z">#w</b>',
+      ]) {
+        final Set<(int, int)> located = <(int, int)>{
+          for (final LocatedTag t in locateTags(text)) (t.start, t.end),
+        };
+        for (final SourceSpan s in scanSource(text)) {
+          if (s.kind == SourceSpanKind.tag) {
+            expect(located, contains((s.start, s.end)), reason: text);
+          }
+        }
+      }
     });
   });
 }
