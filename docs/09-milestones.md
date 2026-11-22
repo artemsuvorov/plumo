@@ -593,7 +593,7 @@ Estimate: 2–4 weeks.
 
 **Goal:** remove manual Git configuration from the normal user journey.
 
-**Proposed design:** `docs/decisions/ADR-017-github-auth-and-provisioning.md` (Proposed, not yet accepted): GitHub App device flow without a client secret, permissions, provisioning, token storage, and the open decisions and validations for this milestone.
+**Design:** `docs/decisions/ADR-017-github-auth-and-provisioning.md` (Accepted 2026-11-22): GitHub App device flow without a client secret, permissions, provisioning, token storage, and the open decisions and validations for this milestone.
 
 Deliverables:
 - “Connect GitHub” external-browser flow.

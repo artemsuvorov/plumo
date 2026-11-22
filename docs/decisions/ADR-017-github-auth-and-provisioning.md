@@ -1,8 +1,8 @@
-# ADR-017: GitHub authentication and repository provisioning (proposed M7 design)
+# ADR-017: GitHub authentication and repository provisioning
 
-- Status: **Proposed** (2026-11-22). This is a proposed design for M7, not an implementation commitment. Nothing here is implemented, no GitHub App is registered, and no dependency is added. Revised the same day with the owner's decisions (below), after the owner approved the overall direction; it stays Proposed until the owner marks it Accepted.
+- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22 as the M7 design; revised the same day with the owner's decisions (below), then accepted. Nothing is implemented yet, no GitHub App is registered, and no dependency is added; implementation and the validations in section 9 are M7's.
 - Date: 2026-11-22
-- Addresses: D-04 (GitHub auth model) and D-05 (callback strategy) in `docs/12-open-decisions.md`.
+- Resolves: D-04 (GitHub auth model) and D-05 (callback strategy) in `docs/12-open-decisions.md`.
 - Leaves open: the M7 default between one remote per vault and one shared remote with a branch per vault (ADR-015, section 5).
 - Related: ADR-003 (Git first), ADR-006 (merge engine; a sync must be safely repeatable), ADR-015 (sync layout), ADR-016 (data root; credentials never there), ADR-014 (Git backend, to come), `docs/06-sync-git-auth.md`, slice 4 of `docs/spikes/M5-git-backend.md`.
 - Sources: official GitHub documentation, read on 2026-11-22 (numbered list at the end). GitHub changes these pages; re-check them when M7 starts.
@@ -205,7 +205,7 @@ UI (Connect, picker, status)  -> SyncAccountController (view model)
 ## Consequences
 
 - No client secret, backend, or token broker exists.
-- No callback or redirect design is needed on either platform; D-05 resolves to "none needed" if this is accepted.
+- No callback or redirect design is needed on either platform; D-05 resolves to "none needed".
 - The first connection has two GitHub steps (authorize, then install with repository access), and the UI must explain why.
 - Plumo cannot revoke tokens server-side; it hands the user to GitHub's settings for revocation and uninstalling.
 - Without Administration, Plumo never changes an existing repository's settings, including its default branch.

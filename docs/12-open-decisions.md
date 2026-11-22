@@ -37,6 +37,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-04 — GitHub auth model
 
+**Status: decided by the owner (2026-11-22), recorded in `docs/decisions/ADR-017-github-auth-and-provisioning.md`.** A public GitHub App, preferably owned by a Plumo project organization, with the device flow and expiring user access tokens; no client secret, backend, or broker. Permissions: Contents write, Metadata read, Repository creation write; no Administration. Validation on both platforms is M7's. The original question is kept below for context.
+
 **Question:** GitHub OAuth App vs GitHub App vs auth broker.
 
 **Constraints:** native binaries are public clients; no client secret can be kept confidential. Secure external-browser login and PKCE where supported. Repository creation for private repos may require broad permissions.
@@ -44,6 +46,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 **Next action:** inspect current GitHub docs and test the least-privilege flow that permits repository listing/creation and Git HTTPS transport. Clearly disclose requested permissions. Do not create a backend unless required by the chosen security model.
 
 ## D-05 — OAuth callback strategy
+
+**Status: decided by the owner (2026-11-22), recorded in `docs/decisions/ADR-017-github-auth-and-provisioning.md`.** No callback is needed: the device flow has no redirect on Windows or Android. The original question is kept below for context.
 
 **Question:** What callback mechanism works reliably on Windows and Android?
 
