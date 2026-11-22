@@ -887,30 +887,26 @@ A killed process loses only what it had not yet handed to the operating system. 
 
 ## Slice 9: decisions
 
-Started 2026-11-22. Both ADRs stay Proposed until the owner reviews their final revisions. Nothing is implemented, and Plumo's dependencies are unchanged.
+Both ADRs were accepted by the owner on 2026-11-22. Nothing is implemented, and Plumo's dependencies are unchanged; implementation is M6's.
 
-**`docs/decisions/ADR-014-git-backend.md`: decision approved by the owner (2026-11-22).**
+**`docs/decisions/ADR-014-git-backend.md`: Accepted.**
 - git2dart 0.5.6 with git2dart_binaries 1.14.1 (libgit2 1.9.7) is selected, behind Plumo's own ports.
 - The two isolated direct libgit2 calls (status, compare-and-swap of a ref) are accepted, with exact pins and regression tests.
 - The bundled Android CA limitation is accepted for the first release, and TLS verification is never disabled.
 - git_dart is not adopted; its adapters stay here.
-- **No upstream issue was filed** (owner, 2026-11-22): the owner does not publish bug reports under their account. The workaround stays isolated, pinned, and covered by regression tests, and this does not block accepting ADR-014. The bug probably explains [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause.
+- **No upstream issue was filed** (owner, 2026-11-22): the owner does not publish bug reports under their account. The workaround stays isolated, pinned, and covered by regression tests. The bug probably explains [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause.
 
-**`docs/decisions/ADR-018-conflict-copies.md`: revised with the owner's decisions (2026-11-22).**
-- The base is kept as a synchronized, content-addressed object under `.plumo/conflicts/objects/`.
-- Copies are named beside the original with a short conflict-ID suffix.
-- Renames and moves of conflicted files are blocked until resolution.
-- Recently resolved conflicts are shown for 90 days; recovery data never expires.
-- The immutable identity record is kept on resolution, and each resolution is a separate immutable event.
-- **Proposed in the revision, for the owner:**
-  - both detected versions are stored as objects too;
-  - resolution events carry a UTC time, used for display only.
+**`docs/decisions/ADR-018-conflict-copies.md`: Accepted, implementation deferred to M6.**
+- **Objects:** the base (when there is one) and both divergent versions are immutable SHA-256 content-addressed objects under `.plumo/conflicts/objects/`. They are deduplicated and retained after resolution, with no automatic garbage collection.
+- **Identity records** are immutable and kept on resolution. Each resolution is a separate immutable event carrying a UTC time, which is used only for the 90-day "Recently resolved" list and never for identity, winner selection, or deletion. Clock skew is documented.
+- **Copies** are named beside the original with a short conflict-ID suffix.
+- **Renames and moves** of conflicted files are blocked until resolution.
+- **Recovery data** never expires.
+- **Amendments:** ADR-015, section 6 and ADR-007's `.plumo/` exception are amended accordingly.
 
-  These amend ADR-015, section 6 and ADR-007's `.plumo/` exception, which are marked as pending ADR-018.
+**The M7 proposal (ADR-017) is unchanged** and separate.
 
-**The M7 proposal (ADR-017) is unchanged** and stays separate.
-
-Still to do in slice 9, after the owner's review:
+Still to do in slice 9:
 - move the conflict-handling requirements into `docs/16-conflict-resolution.md`;
 - record the sync-record design for M6;
 - adjust M6's scope and the overall estimate.

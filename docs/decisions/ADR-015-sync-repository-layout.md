@@ -98,17 +98,17 @@ The Git object database is the vault's local history and the only copy of commit
 |---|---|
 | Vault registry and locations | `vault.json`: format version and stable vault ID |
 | Sync binding: binding ID, vault ID, Git directory, attached folder, remote, branch, `lastPushed`, first commit | `conflicts/<conflictId>.json`: conflict identity records (format in ADR-018) |
-| | `conflicts/objects/`, `conflicts/resolutions/`: content-addressed note versions and resolution events (proposed in ADR-018, pending review) |
+| | `conflicts/objects/`, `conflicts/resolutions/`: content-addressed note versions and resolution events (ADR-018) |
 | The Git directory itself | |
 | Sync records and journals, link-update journals, pending offers | |
 | Indexes and caches; credentials (secure storage) | |
 
 - **A narrowly scoped exception to ADR-007, accepted by the owner (2026-11-22):** Plumo may write one folder, `.plumo/`, at the root of a vault, only once sync is enabled for it, holding only small, versioned, text metadata that must travel with the notes to every device. Never device paths, bindings, credentials, caches, indexes, journals, or local timestamps. Unknown fields and files are preserved. Plumo's tree and index already hide it. Turning sync off leaves it, so turning sync on again finds the same identity. All device-local application data remains outside the vault.
-- **Proposed amendment, ADR-018 (pending the owner's review):** if accepted, `.plumo/conflicts/` also holds two kinds of synchronized conflict data:
-  - immutable, content-addressed snapshots of conflicting note versions (`objects/`);
+- **Amended by ADR-018 (accepted 2026-11-22):** `.plumo/conflicts/` also holds two kinds of synchronized conflict data:
+  - immutable, content-addressed snapshots of every conflicting note version, the base included (`objects/`);
   - immutable resolution events (`resolutions/`), each carrying a UTC resolution time used only for display.
 
-  The base snapshot is the owner's decision (2026-11-22). Nothing device-local is added.
+  Nothing device-local is added. The event's time is the resolving device's UTC clock, used only for display, never for identity or decisions.
 - Without the exception, identity would live only in Git refs or history: invisible to folder copies and other editors, and tied to Git rather than to the vault, against ADR-006's backend independence.
 - **Conflict-copy identity becomes available atomically with the copy:**
   - the copy and its record are created in one commit (prototyped: they travel together);
@@ -117,8 +117,8 @@ The Git object database is the vault's local history and the only copy of commit
   - outside an apply, only a record makes a file a copy, so a user's note that merely looks like one stays ordinary;
   - the apply step is journaled, so a crash leaves both or a resumable apply.
 
-  Details are in ADR-018 (proposed).
-- **Duplicate identity:** see section 3a. How conflict data behaves when a vault is cloned, duplicated, or forked is in ADR-018, section 10 (proposed).
+  Details are in ADR-018.
+- **Duplicate identity:** see section 3a. How conflict data behaves when a vault is cloned, duplicated, or forked is in ADR-018, section 10.
 
 ### 7. Existing repositories, nested repositories, and staging
 

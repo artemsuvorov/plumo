@@ -1,9 +1,9 @@
 # ADR-018: Conflict copies
 
-- Status: **Proposed** (2026-11-22). Revised the same day with the owner's decisions on the first draft (below). It stays Proposed until the owner has reviewed this revision.
+- Status: **Accepted** (2026-11-22, by the owner). Proposed and revised twice the same day with the owner's decisions (below). **Implementation is deferred to M6**; nothing in Plumo implements this yet.
 - Date: 2026-11-22
-- Implements: "Intended conflict handling" in the M5 plan (`docs/09-milestones.md`), with the owner's decisions of 2026-11-21 and 2026-11-22. When this ADR is accepted, those requirements move into `docs/16-conflict-resolution.md`.
-- Amends, if accepted: ADR-015, section 6, and ADR-007's `.plumo/` exception, which today allow only small text metadata. `.plumo/conflicts/` would also hold content-addressed snapshots of note versions and resolution events (section 4).
+- Implements: "Intended conflict handling" in the M5 plan (`docs/09-milestones.md`), with the owner's decisions of 2026-11-21 and 2026-11-22. They move into `docs/16-conflict-resolution.md` as the last step of M5 slice 9.
+- Amends: ADR-015, section 6, and ADR-007's `.plumo/` exception, which allowed only small text metadata. `.plumo/conflicts/` also holds content-addressed snapshots of note versions and resolution events (section 4).
 - Related:
   - ADR-006: the merge engine, and no merge without a base;
   - ADR-011: note identity, link resolution, backlinks;
@@ -117,8 +117,9 @@ Everything below lives in `.plumo/conflicts/`. It is committed with the notes an
 - `copy` is `null` for `deleteVsEdit`, and `base` is `null` without a common base.
 
 **Objects** (`objects/<sha256>`). Each holds the exact bytes of one note version, named by the SHA-256 of those bytes, with no extension. Other editors therefore never take it for a note, and identical content is stored once, whichever conflicts refer to it.
-- **The base** is stored when the conflict is detected (owner, 2026-11-22). It is then reachable on every synced device from the vault's own data, not only from Git history.
-- **Both detected versions** are stored at detection too (proposed in this revision, open question 1). The record then refers only to bytes the vault itself holds, so recovery never depends on the backend's history (ADR-006), even after the user edits a conflicted file.
+- **At detection, Plumo stores the base (when there is one) and both divergent versions** (owner, 2026-11-22). They are reachable on every synced device from the vault's own data. The record refers only to bytes the vault holds, so recovery never depends on the backend's history (ADR-006), even after the user edits a conflicted file.
+- **Deduplicated:** identical content is one object, across versions and conflicts. For `deleteVsEdit` the deleted side has no object.
+- **Retained after resolution, with no automatic garbage collection** (owner, 2026-11-22). Nothing counts references in order to delete objects.
 - **At resolution,** the current bytes of every file the resolution removes or overwrites are stored, if not already there, because the user may have edited them since detection.
 - **Every read checks the hash against the name.** A mismatch is reported as damaged recovery data, and the version is then looked up in sync history.
 - Two devices store the same bytes under the same name, so their additions merge as identical.
@@ -133,7 +134,10 @@ Everything below lives in `.plumo/conflicts/`. It is committed with the notes an
 - `kept` lists the files and versions the resolution left in place.
 - `removed` lists what it deleted or overwrote; each one is in `objects/`.
 - **The name** is the conflict ID plus the first 16 hex of the SHA-256 of the event's bytes. Two devices that resolve the same conflict therefore add two differently named events, never a file conflict, and both are kept.
-- **`resolvedAt`** is UTC, used only to show "recently resolved" (section 8). It never orders, merges, or decides anything; device clocks are hints (doc 16). Records and objects carry no time.
+- **`resolvedAt`** is the resolving device's clock in UTC, ISO 8601, written once and never changed (owner, 2026-11-22).
+  - **Used only to choose which events the 90-day "Recently resolved conflicts" list shows** (section 8).
+  - **Never used** for conflict identity, event names, ordering, merging, choosing a winner, or deleting data. Records and objects carry no time.
+  - **Clock skew:** devices' clocks can be wrong or change. A resolution can appear in the list late or briefly; it can also drop out early, or be dated in the future. A time in the future is shown as written, flagged "date uncertain", and kept in the list until it is 90 days old by this device's clock. Because nothing else depends on the time, skew changes only the list, never what is kept. Every event stays reachable under "All resolved conflicts".
 - **Paths stay short:** `resolutions/` names are 86 characters, records 69, objects 64. This keeps Windows path lengths within reach for vaults in ordinary locations.
 
 **Format versions:**
@@ -220,7 +224,7 @@ Other devices receive it as ordinary one-sided changes. The identity record stay
   - the base and both detected versions are also objects;
   - so the user reaches every version from the vault's own data, never only from Git history and never only from one device's app support (M5 plan, recovery guarantee).
 - **After resolution:** every version not kept is an object, referenced by the event.
-  - **"Recently resolved conflicts"** shows every event whose `resolvedAt` is within the last **90 days** (owner, 2026-11-22). For each, it shows and can restore the base, both detected versions, and anything the resolution removed.
+  - **"Recently resolved conflicts"** shows every event whose `resolvedAt` is within the last **90 days** by this device's clock (owner, 2026-11-22; skew in section 4). For each, it shows and can restore the base, both detected versions, and anything the resolution removed.
   - **Restoring** writes the chosen bytes as a new note, or over the current one after confirmation, as an ordinary change.
   - Older resolutions are not shown in that list but remain under "All resolved conflicts".
 - **Recovery data does not expire** (owner, 2026-11-22). Records, events, and objects are never removed automatically, by age, by size, or on resolution.
@@ -266,7 +270,7 @@ Other devices receive it as ordinary one-sided changes. The identity record stay
 - **Renames of conflicted files wait** for resolution.
 - **One new input everywhere:** the index, the link resolver, the tree, quick open, and the link updater all gain the set of recorded copies.
 - **Recovery is backend-independent:** it needs no Git history, so a non-Git backend gets it for free (ADR-006).
-- **`.plumo/` holds more than small metadata:** content snapshots and dated events. That amends ADR-015, section 6 and ADR-007 (both marked as pending this ADR).
+- **`.plumo/` holds more than small metadata:** content snapshots and dated events. That amends ADR-015, section 6 and ADR-007.
 
 ## Alternatives considered
 
@@ -313,7 +317,8 @@ Other devices receive it as ordinary one-sided changes. The identity record stay
 - **Recently resolved conflicts are shown for 90 days;** the underlying recovery data does not expire (section 8).
 - **The immutable identity record is kept** on resolution, and resolution is a separate immutable event (sections 4 and 5).
 
-## Open questions for the owner
+## Owner's decisions (2026-11-22, on the revision)
 
-1. **Both detected versions as objects.** This revision also stores the two divergent versions in `objects/` at detection, not only the base. Recovery then never depends on Git history, even after a conflicted file is edited. The cost is about two more copies of a note's text per conflict. Keep this, or store only the base at detection and the removed versions at resolution?
-2. **`resolvedAt` in an event.** ADR-015, section 6 keeps local timestamps out of `.plumo/`. A UTC time in the resolution event is needed to show the 90-day list on every device. It is a display hint only. Accept it, or derive the date from the commit that added the event, which ties the list to Git history?
+- **Every version is an object:** the base (when there is one) and both divergent versions are stored as immutable SHA-256 content-addressed objects, deduplicated, retained after resolution, with no automatic garbage collection yet (section 4).
+- **Resolution events carry a UTC timestamp**, used only for the 90-day list. It is never used for conflict identity, winner selection, or deleting data, and possible clock skew is documented (section 4).
+- **This ADR is accepted.** Implementation is deferred to M6, with the tests listed under "Validation".

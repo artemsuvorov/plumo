@@ -1,6 +1,6 @@
 # ADR-007: App storage locations, Android app-private vaults, and backup policy
 
-- Status: Accepted. Amended by ADR-015 (2026-11-22): a narrow exception for synchronized `.plumo/` metadata in synced vaults. Amended by ADR-016 (2026-11-22): on Windows, app-managed state moves to a configurable app data root (default `%LOCALAPPDATA%\Plumo\Data`) found through a fixed bootstrap; not yet implemented. Android is unchanged.
+- Status: Accepted. Amended by ADR-015 (2026-11-22), by ADR-018 (2026-11-22: conflict data in `.plumo/conflicts/`): a narrow exception for synchronized `.plumo/` metadata in synced vaults. Amended by ADR-016 (2026-11-22): on Windows, app-managed state moves to a configurable app data root (default `%LOCALAPPDATA%\Plumo\Data`) found through a fixed bootstrap; not yet implemented. Android is unchanged.
 - Date: 2026-11-15
 - Resolves: D-01 in `docs/12-open-decisions.md`
 
@@ -23,7 +23,7 @@ The app also owns state that is not note content (vault registry, indexes, cache
 - On Windows the user may also register an existing folder anywhere through a directory picker.
 - Android has no folder picker. User-selected SAF folders are not a vault location.
 - The app never creates files or folders inside a vault tree for its own use. All app-managed state is in the support directory, keyed by the app-generated vault ID.
-  - **One exception, from ADR-015 (accepted 2026-11-22):** once sync is enabled for a vault, Plumo may write a `.plumo/` folder at the vault root, holding only small, versioned, text metadata that must travel with the notes to every device (the stable vault ID and conflict-copy records). It is committed with the notes. **Proposed in ADR-018 (pending review):** `.plumo/conflicts/` would also hold immutable, content-addressed snapshots of conflicting note versions and immutable resolution events, so that conflict recovery travels with the vault. Device-local data (registry, sync bindings, Git directories, journals, indexes, caches, credentials) stays in the support directory.
+  - **One exception, from ADR-015 (accepted 2026-11-22):** once sync is enabled for a vault, Plumo may write a `.plumo/` folder at the vault root, holding only small, versioned, text metadata that must travel with the notes to every device (the stable vault ID and conflict-copy records). It is committed with the notes. **Amended by ADR-018 (accepted 2026-11-22):** `.plumo/conflicts/` also holds immutable, content-addressed snapshots of conflicting note versions and immutable resolution events, so that conflict recovery travels with the vault. Device-local data (registry, sync bindings, Git directories, journals, indexes, caches, credentials) stays in the support directory.
 - Raw paths stay inside the storage adapter and the composition root. Domain and UI code use vault IDs and relative `VaultPath` values.
 
 ### Android backup
