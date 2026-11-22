@@ -114,6 +114,15 @@ final class AdoptRemoteBranch extends GitCommand {
   final String branch;
 }
 
+/// Clones [url] into [dir] over HTTPS with TLS verification, from the
+/// worker isolate (checks native loading and certificates off the UI
+/// isolate).
+final class CloneTo extends GitCommand {
+  const CloneTo(this.url, this.dir);
+  final String url;
+  final String dir;
+}
+
 /// The process's resident memory now, in bytes.
 final class ResidentMemory extends GitCommand {
   const ResidentMemory();
@@ -521,6 +530,13 @@ final class _WorkerState {
           final gd.ObjectId id = r.resolve(remoteRef)!;
           r.refs.write('refs/heads/$branch', id);
           gd.reset(r, id);
+        }
+        return null;
+      case CloneTo(:final String url, :final String dir):
+        if (kind == GitBackendKind.git2dart) {
+          g2.Repository.clone(url: url, localPath: dir).free();
+        } else {
+          await gd.clone(url, dir);
         }
         return null;
       case ResidentMemory():
