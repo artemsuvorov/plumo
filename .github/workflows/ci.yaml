@@ -149,6 +149,11 @@ jobs:
           sudo rm -rf /opt/ghc
           sudo rm -rf "/usr/local/share/boost"
           sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          # The emulator's 8 GB data disk is created after the APK build;
+          # leave it room.
+          sudo rm -rf /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell             /usr/local/share/chromium /usr/local/lib/node_modules /opt/microsoft
+          sudo docker image prune --all --force >/dev/null || true
+          df -h /
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -205,6 +210,14 @@ jobs:
       # incremental builds next to it.
       - name: Build the debug APK before the emulator starts
         run: flutter build apk --debug
+
+      # The build's Gradle and Kotlin daemons would otherwise keep their
+      # memory while the emulator boots. flutter test starts a new one.
+      - name: Stop Gradle and show free resources
+        run: |
+          (cd android && ./gradlew --stop) || true
+          df -h /
+          free -h
 
       - name: Write integration test wrapper
         run: |
