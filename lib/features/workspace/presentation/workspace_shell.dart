@@ -13,6 +13,7 @@ import '../../commands/presentation/command.dart';
 import '../../index/application/vault_index.dart';
 import '../../index/domain/backlink.dart';
 import '../../links/presentation/backlinks_view.dart';
+import '../../markdown/domain/tag_name.dart';
 import '../../commands/presentation/command_palette.dart';
 import '../../search/domain/title_search.dart';
 import '../../search/presentation/search_panel.dart';
@@ -990,6 +991,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         run: _openSearch,
       ),
       Command(
+        id: 'search.tags',
+        label: 'Find by tag',
+        icon: PlumoIcons.tag,
+        enabled: vault,
+        run: () => _openSearch(query: '#'),
+      ),
+      Command(
         id: 'note.quickOpen',
         label: 'Quick open a note',
         icon: PlumoIcons.note,
@@ -1076,9 +1084,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   final GlobalKey<SearchPanelState> _searchPanel =
       GlobalKey<SearchPanelState>();
 
+  /// What a search panel that is not open yet starts with.
+  String _searchQuery = '';
+
   /// Shows the search panel in the sidebar (the sidebar too, if hidden),
-  /// with the keyboard in its field.
-  void _openSearch() {
+  /// with the keyboard in its field, searching for [query] when given:
+  /// `#` lists tags, `#tag` finds the notes with that tag.
+  void _openSearch({String? query}) {
     if (_tree == null) {
       return;
     }
@@ -1088,8 +1100,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     setState(() {
       _searching = true;
       _sidebarVisible = true;
+      _searchQuery = query ?? '';
     });
-    _searchPanel.currentState?.focus();
+    final SearchPanelState? panel = _searchPanel.currentState;
+    if (panel != null && query != null) {
+      panel.searchFor(query);
+    }
+    panel?.focus();
   }
 
   void _closeSearch() {
@@ -1303,6 +1320,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 : _searching
                 ? SearchPanel(
                     key: _searchPanel,
+                    initialQuery: _searchQuery,
                     index: switch (tree.notes.catalog) {
                       final VaultIndex index => index,
                       _ => null,
@@ -1493,6 +1511,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     status: _statuses[tab.id],
     onOpenNote: (VaultPath note, {String? heading}) =>
         unawaited(_showNote(note, heading: heading)),
+    onOpenTag: (Tag tag) => _openSearch(query: '#${tag.name}'),
     onGone: () {
       _layout.removeWithin(tab.path);
       _shellFocus.requestFocus();

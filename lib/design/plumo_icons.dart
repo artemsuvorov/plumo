@@ -41,6 +41,7 @@ abstract final class PlumoIcons {
   static const IconData newFolder = Icons.create_new_folder_outlined;
   static const IconData newNote = Icons.note_add_outlined;
   static const IconData note = Icons.description_outlined;
+  static const IconData tag = Icons.tag;
   static const IconData paste = Icons.content_paste;
   static const IconData read = Icons.menu_book_outlined;
   static const IconData refresh = Icons.refresh;

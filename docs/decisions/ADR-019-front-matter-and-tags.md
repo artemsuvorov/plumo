@@ -139,7 +139,7 @@ An unclosed block shows as today, as ordinary Markdown.
 
 - An existing index is rebuilt (ADR-012) for two reasons. `indexDerivationVersion` goes from 3 to 4 for the new reading of headings and links. The store's schema version goes from 2 to 3 for the tags table.
 - A note's tags are stored per occurrence with: the spelling, the `nameKey`, the source (front matter or inline), and the inline range. Front-matter tags come first, then inline tags in source order. The index stays derived data, rebuildable from the files.
-- The tag view lists the vault's tags with their note counts, and the notes for a tag (section 7, nesting). A tag's count is the number of notes that finding it gives, so nested tags count toward their parents. It is reachable from the search panel and a "Find by tag" command.
+- The tag view lists the vault's tags with their note counts, and the notes for a tag (section 7, nesting). A tag's count is the number of notes that finding it gives, so nested tags count toward their parents. It is reachable from the search panel and a "Find by tag" command. In search, a query that starts with `#` finds by tag. Until it names one of the vault's tags exactly (by `nameKey`), it lists the tags whose key starts with what follows the `#`. Once it does, it lists the notes for that tag. "Find by tag" opens search at `#`. A tag tapped in Reading opens search at `#tag`: in the sidebar on Windows, as the search screen on Android.
 - The index stores no problems. They are computed again when a note is shown.
 
 ### 11. Sync and merging

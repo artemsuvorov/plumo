@@ -10,6 +10,7 @@ import 'package:plumo/features/markdown/presentation/markdown_editing_controller
 import 'package:plumo/features/markdown/presentation/markdown_view.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/notes/presentation/note_editor_page.dart';
+import 'package:plumo/features/search/presentation/search_page.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
 import 'package:plumo/features/vaults/domain/vault_storage.dart';
@@ -43,6 +44,13 @@ final Map<String, Uint8List> _files = <String, Uint8List>{
   ),
   'a stray mark inside the text': _bytes('one﻿two\n'),
   'empty': _bytes(''),
+  'front matter': _bytes('---\ntags: [a, 1]\nk:  "v"  # c\n---\n# T #x\n'),
+  'front matter, byte-order mark and CRLF': _bytes(
+    '---\r\ntags: [a]\r\n...\r\nBody #y\r\n',
+    bom: true,
+  ),
+  'malformed front matter': _bytes('---\ntags: [a\n---\nBody\n'),
+  'only front matter': _bytes('---\nk: v\n---'),
 };
 
 MarkdownDocument _throwingParse(String source) =>
@@ -201,6 +209,19 @@ void main() {
       expect(controller(tester).styling, MarkdownStyling.livePreview);
     });
 
+    testWidgets('a tag tapped in Reading opens search for it', (tester) async {
+      await openEditor(
+        tester,
+        _bytes('---\ntags: [Work]\n---\nBody\n'),
+        initialMode: EditorMode.reading,
+      );
+
+      await tester.tap(find.text('#Work'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchPage), findsOne);
+      expect(find.widgetWithText(TextField, '#Work'), findsOne);
+    });
+
     testWidgets('selection survives a visit to Reading', (tester) async {
       await openEditor(tester, _bytes('one two three\n'));
       const TextSelection selection = TextSelection(
@@ -283,6 +304,19 @@ void main() {
           'mixed endings are left as they are': (
             _bytes('# T\r\n\nx\r'),
             _bytes('# T\r\n\nx\r$added'),
+          ),
+          // ADR-019: the block round-trips byte for byte.
+          'front matter is kept as written': (
+            _bytes('---\ntags: [a]\nk:   "v"  # c\n---\n# T\n'),
+            _bytes('---\ntags: [a]\nk:   "v"  # c\n---\n# T\n$added'),
+          ),
+          'front matter with a byte-order mark and CRLF': (
+            _bytes('---\r\ntags: [a]\r\n...\r\n# T\r\n', bom: true),
+            _bytes(
+              '---\r\ntags: [a]\r\n...\r\n# T\r\n'
+              '${added.replaceAll('\n', '\r\n')}',
+              bom: true,
+            ),
           ),
         };
 

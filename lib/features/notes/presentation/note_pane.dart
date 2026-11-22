@@ -96,6 +96,7 @@ class NotePane extends StatefulWidget {
     this.onCloseRequested,
     this.showLinkOffers = false,
     this.onOpenNote,
+    this.onOpenTag,
     this.initialHeading,
     this.showHeader = true,
     this.status,
@@ -138,6 +139,10 @@ class NotePane extends StatefulWidget {
   /// workspace's active group on Windows, as a new screen on Android.
   /// Without it, links to other notes only explain themselves.
   final NoteOpener? onOpenNote;
+
+  /// Finds the notes with a tag tapped in Reading (ADR-019, section 10).
+  /// Without it, tags are not tappable.
+  final TagTap? onOpenTag;
 
   /// A heading anchor (as written in a link) to show once the note is
   /// open, such as when a link with `#Heading` opened it.
@@ -1371,6 +1376,7 @@ class NotePaneState extends State<NotePane> {
                                 onOpenLink: (String destination) =>
                                     unawaited(followLink(context, destination)),
                                 onOpenWikiLink: _followWikiLink,
+                                onOpenTag: widget.onOpenTag,
                                 found: _finding && !_mode.isEditing
                                     ? _foundRangesIn
                                     : null,
@@ -1481,6 +1487,7 @@ class _ReadingPane extends StatefulWidget {
     required this.startFraction,
     required this.onOpenLink,
     required this.onOpenWikiLink,
+    this.onOpenTag,
     this.found,
     this.onParsed,
   });
@@ -1503,6 +1510,7 @@ class _ReadingPane extends StatefulWidget {
   final double startFraction;
   final ValueChanged<String> onOpenLink;
   final WikiLinkTap onOpenWikiLink;
+  final TagTap? onOpenTag;
 
   @override
   State<_ReadingPane> createState() => _ReadingPaneState();
@@ -1686,6 +1694,7 @@ class _ReadingPaneState extends State<_ReadingPane> {
       scrollController: _scroll,
       onOpenLink: widget.onOpenLink,
       onOpenWikiLink: widget.onOpenWikiLink,
+      onOpenTag: widget.onOpenTag,
       wikiLinkState: _stateOf,
       revealBlock: _revealBlock,
       revealKey: _revealKey,

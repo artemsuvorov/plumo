@@ -1438,6 +1438,77 @@ void main() {
       return storage;
     }
 
+    Finder tagRows() => find.descendant(
+      of: find.byType(SearchPanel),
+      matching: find.byType(TagResultRow),
+    );
+
+    testWidgets('# lists tags with counts; Enter shows a tag\'s notes', (
+      tester,
+    ) async {
+      final FakeVaultStorage storage = await givenVault(tester, 'Work');
+      storage
+        ..addFile('A.md', '---\ntags: [Work]\n---\nText #plumo/m1\n')
+        ..addFile('B.md', 'More #work and #plumo')
+        ..addFile('C.md', 'Nothing here #2024');
+      final TestIndexes index = TestIndexes();
+      await pumpWorkspace(tester, index: index);
+      await searchKeys(tester);
+
+      await tester.enterText(searchField(), '#');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<TagResultRow>(tagRows())
+            .map((TagResultRow r) => '${r.tag.label} ${r.tag.noteCount}'),
+        <String>['plumo 2', 'plumo/m1 1', 'Work 2'],
+      );
+      expect(find.text('3 tags'), findsOne);
+
+      await tester.enterText(searchField(), '#WO');
+      await tester.pumpAndSettle();
+      expect(tagRows(), findsOne);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(tagRows(), findsNothing);
+      expect(
+        tester
+            .widgetList<SearchResultRow>(results())
+            .map((SearchResultRow r) => r.hit.note.toString()),
+        <String>['A.md', 'B.md'],
+      );
+      expect(find.text('2 notes tagged #Work'), findsOne);
+
+      await tester.enterText(searchField(), '#nothing');
+      await tester.pumpAndSettle();
+      expect(find.text('No tag matches'), findsOne);
+      await index.closeAll();
+    }, variant: desktop);
+
+    testWidgets('Find by tag opens the panel listing tags', (tester) async {
+      final FakeVaultStorage storage = await givenVault(tester, 'Work');
+      storage.addFile('A.md', '#one');
+      final TestIndexes index = TestIndexes();
+      await pumpWorkspace(tester, index: index);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Type a command'),
+        'Find by tag',
+      );
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(tagRows(), findsOne);
+      expect(tester.widget<TextField>(searchField()).controller!.text, '#');
+      await index.closeAll();
+    }, variant: desktop);
+
     testWidgets('Ctrl+Shift+F shows the panel with the keyboard in it; '
         'titles and text in every folder match', (tester) async {
       await threeNotes(tester);
@@ -1448,7 +1519,7 @@ void main() {
 
       expect(searchField(), findsOne);
       expect(find.byType(FolderTreeView), findsNothing);
-      expect(find.text('Type to search notes'), findsOne);
+      expect(find.text('Type to search notes, or # to find by tag'), findsOne);
       await tester.enterText(searchField(), 'plan');
       await tester.pumpAndSettle();
 

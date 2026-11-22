@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../index/application/vault_index.dart';
 import '../../markdown/application/markdown_parser.dart';
+import '../../markdown/domain/tag_name.dart';
+import '../../search/presentation/search_page.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../application/note_service.dart';
 import 'note_pane.dart';
@@ -91,6 +94,29 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
                     path: note,
                     parser: widget.parser,
                     initialHeading: heading,
+                  ),
+                ),
+              ),
+            ),
+            // A tapped tag opens search for it; a note found opens on top.
+            onOpenTag: (Tag tag) => unawaited(
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => SearchPage(
+                    index: switch (widget.notes.catalog) {
+                      final VaultIndex index => index,
+                      _ => null,
+                    },
+                    initialQuery: '#${tag.name}',
+                    onOpen: (VaultPath note) => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (BuildContext context) => NoteEditorPage(
+                          notes: widget.notes,
+                          path: note,
+                          parser: widget.parser,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),

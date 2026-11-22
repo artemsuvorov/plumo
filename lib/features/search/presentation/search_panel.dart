@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/design.dart';
 import '../../index/application/vault_index.dart';
 import '../../index/domain/search_hit.dart';
+import '../../index/domain/tag_summary.dart';
 import '../../vaults/domain/vault_path.dart';
 import 'note_search.dart';
 
@@ -12,14 +13,19 @@ import 'note_search.dart';
 ///
 /// Keyboard: type, Up and Down move through the results, Enter opens the
 /// highlighted note (the panel stays, so several can be opened), Escape
-/// clears the field, and on an empty field closes the panel.
+/// clears the field, and on an empty field closes the panel. A query that
+/// starts with `#` lists tags; Enter on one shows its notes.
 class SearchPanel extends StatefulWidget {
   const SearchPanel({
     super.key,
     required this.index,
     required this.onOpen,
     required this.onClose,
+    this.initialQuery = '',
   });
+
+  /// What the field holds when the panel opens.
+  final String initialQuery;
 
   /// The vault's index; without one, search is unavailable.
   final VaultIndex? index;
@@ -31,11 +37,25 @@ class SearchPanel extends StatefulWidget {
 }
 
 class SearchPanelState extends State<SearchPanel> {
-  final TextEditingController _query = TextEditingController();
+  late final TextEditingController _query = TextEditingController(
+    text: widget.initialQuery,
+  );
   final FocusNode _field = FocusNode(debugLabel: 'Search notes');
   final ScrollController _scroll = ScrollController();
   late NoteSearch _search = NoteSearch(widget.index)..addListener(_changed);
   int _highlighted = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialQuery.isNotEmpty) {
+      _search.search(widget.initialQuery);
+    }
+  }
+
+  /// How many rows are shown: tags, or notes.
+  int get _count =>
+      _search.tags.isNotEmpty ? _search.tags.length : _search.hits.length;
 
   @override
   void didUpdateWidget(SearchPanel oldWidget) {
@@ -57,10 +77,7 @@ class SearchPanelState extends State<SearchPanel> {
   }
 
   void _changed() => setState(() {
-    _highlighted = _highlighted.clamp(
-      0,
-      _search.hits.isEmpty ? 0 : _search.hits.length - 1,
-    );
+    _highlighted = _highlighted.clamp(0, _count == 0 ? 0 : _count - 1);
   });
 
   /// Puts the keyboard in the field and selects what is typed there, as
@@ -73,17 +90,26 @@ class SearchPanelState extends State<SearchPanel> {
     );
   }
 
+  /// Shows the results for [query], as if it had been typed.
+  void searchFor(String query) {
+    _query.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+    _onQuery(query);
+  }
+
   void _onQuery(String query) {
     _highlighted = 0;
     _search.search(query);
   }
 
   void _move(int by) {
-    final List<SearchHit> hits = _search.hits;
-    if (hits.isEmpty) {
+    final int count = _count;
+    if (count == 0) {
       return;
     }
-    setState(() => _highlighted = (_highlighted + by) % hits.length);
+    setState(() => _highlighted = (_highlighted + by) % count);
     final double row = SearchResultRow.heightOf(context);
     if (_scroll.hasClients) {
       final ScrollPosition position = _scroll.position;
@@ -97,8 +123,11 @@ class SearchPanelState extends State<SearchPanel> {
   }
 
   void _openHighlighted() {
+    final List<TagSummary> tags = _search.tags;
     final List<SearchHit> hits = _search.hits;
-    if (hits.isNotEmpty) {
+    if (tags.isNotEmpty) {
+      searchFor('#${tags[_highlighted].label}');
+    } else if (hits.isNotEmpty) {
       widget.onOpen(hits[_highlighted].note);
     }
   }
@@ -117,6 +146,7 @@ class SearchPanelState extends State<SearchPanel> {
     final PlumoColors colors = PlumoColors.of(context);
     final PlumoTypography type = PlumoTypography.of(context);
     final List<SearchHit> hits = _search.hits;
+    final List<TagSummary> tags = _search.tags;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -176,16 +206,22 @@ class SearchPanelState extends State<SearchPanel> {
           child: ListView.builder(
             controller: _scroll,
             padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-            itemCount: hits.length,
+            itemCount: _count,
             itemExtent: SearchResultRow.heightOf(context),
-            itemBuilder: (BuildContext context, int index) => SearchResultRow(
-              hit: hits[index],
-              highlighted: index == _highlighted,
-              onTap: () {
-                setState(() => _highlighted = index);
-                widget.onOpen(hits[index].note);
-              },
-            ),
+            itemBuilder: (BuildContext context, int index) => tags.isNotEmpty
+                ? TagResultRow(
+                    tag: tags[index],
+                    highlighted: index == _highlighted,
+                    onTap: () => searchFor('#${tags[index].label}'),
+                  )
+                : SearchResultRow(
+                    hit: hits[index],
+                    highlighted: index == _highlighted,
+                    onTap: () {
+                      setState(() => _highlighted = index);
+                      widget.onOpen(hits[index].note);
+                    },
+                  ),
           ),
         ),
       ],
