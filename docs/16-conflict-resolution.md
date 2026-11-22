@@ -160,6 +160,15 @@ Examples:
 
 These require a visible conflict. Do not silently choose local, remote, newest timestamp, or whichever side Git calls `ours`.
 
+#### Front matter
+
+Proposed in ADR-019, section 11 (2026-11-22, under review). Front matter merges as text under the tiers above; there is no field-level YAML merge. In addition:
+- An automatic merge (tiers 2–4) whose result has malformed front matter, or an unclosed block where any input had one (ADR-019, sections 2 and 3), is not accepted. The note becomes a visible conflict, even though the textual merge succeeded. Example: both devices add `status:` on different lines with different values; the lines merge cleanly into a block with a duplicate key.
+- A one-sided change (tier 1) is not a merge, and its text is taken as written, malformed or not.
+- A concurrent append (tier 4) keeps the base, block included, as an exact prefix on both sides, so it never touches front matter.
+
+The merge engine implements this in M6, with base/local/remote fixtures.
+
 ## User-facing conflict handling
 
 Approved by the owner for M5 (2026-11-21), with the decisions of 2026-11-22. The mechanisms are ADR-018's. Throughout:

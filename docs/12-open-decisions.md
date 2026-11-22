@@ -71,6 +71,8 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-07 — Metadata convention
 
+**Status: proposed (2026-11-22) in `docs/decisions/ADR-019-front-matter-and-tags.md`, awaiting the owner's review.** Proposed: YAML front matter (read with `package:yaml`, approved for read-only parsing) and inline tags, with only `tags` interpreted and front matter never written by Plumo. The original question is kept below for context.
+
 **Question:** YAML front matter, inline tags, or both?
 
 **Provisional direction:** allow plain Markdown without metadata; support front matter if useful; preserve unknown fields. Decide title/tag precedence and date format.
