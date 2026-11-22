@@ -68,12 +68,13 @@ Only the key `tags` is interpreted, spelled exactly that way (lowercase).
 | An empty list (`[]`) | No tags, no problem |
 | A string | One tag, if the string is a valid tag name (section 5) |
 | A flat list of strings | One tag for each valid string |
-| Anything else: a number, boolean, mapping, nested list, date, or a list item of one of these kinds | Not a tag. Reported as an unsupported value |
+| Anything else: a number, boolean, mapping, nested list, or a list item of one of these kinds | Not a tag. Reported as an unsupported value |
 
 **Nothing is coerced.** A value that isn't a valid tag name is reported and ignored. It is never converted, split, trimmed, or stripped. In particular:
 - `tags: work, home` is one string containing a comma and a space. It is reported, not split into two tags.
 - `tags: "#work"` is reported. The `#` is inline syntax, not part of the name, and it is not stripped.
-- `tags: 2024` is a number in YAML. It is reported. The user can write `"2024"` (which is itself reported, because a tag needs a non-digit, section 5) or `y2024`.
+- `tags: 2024` is a number in YAML. It is reported. The user can write `"2024"` (which is itself reported, because a tag needs a letter, section 5) or `y2024`.
+- `tags: 2024-01-01` is a string, because `package:yaml` has no date type. It is reported, since it has no letter.
 
 In a list, valid items still count and invalid ones are reported one by one. A front-matter tag that appears twice (equal `nameKey`) counts once.
 
@@ -86,7 +87,7 @@ Reported problems (an unsupported `tags` value, or a malformed block) appear wit
 - `_`, `-`, or `/`.
 
 Further rules:
-- At least one character is not a digit, so `2024` is not a tag.
+- At least one character is a letter, so `2024`, `2024-01-01`, and `-` are not tags.
 - `/` separates nesting levels (`project/plumo`). A name doesn't start or end with `/` and has no empty level (`a//b`).
 - The rules apply to code points, not UTF-16 code units. A letter outside the Basic Multilingual Plane (for example `𝒜`, U+1D49C) is one character.
 - Emoji and other symbols are not tag characters.
@@ -157,7 +158,7 @@ The rule is recorded in `docs/16-conflict-resolution.md` ("Front matter", under 
 - Notes without metadata read exactly as before. Notes that start with a closed `---` block read differently: they lose a heading and some links. Tests pin down each such change against today's reading.
 - Links in front matter stop being backlinks, and rename doesn't fix them. That is acceptable for data that Plumo doesn't interpret.
 - Front matter written by Obsidian and other tools survives untouched. Only `tags` means something to Plumo, and its unsupported forms (comma-separated strings, `#` prefixes, numbers) are reported rather than silently half-supported.
-- One new dependency, `package:yaml`: dart-lang, BSD-3-Clause, pure Dart, so there is no platform code to validate. It is pinned the way `markdown` is.
+- One new dependency, `package:yaml`: dart-lang, MIT license, pure Dart, so there is no platform code to validate. It is pinned the way `markdown` is.
 - The body is parsed apart from the block, so every position needs care. The full-text position rule in section 7 and its tests guard against that.
 
 ## Alternatives considered
@@ -182,7 +183,7 @@ These are behavior tests, written first (doc 15) for the domain rules:
 - **Recognition:** LF, CRLF, and mixed line ends; a file with a BOM; `...` as the closer; trailing spaces on the delimiters; empty `---\n---`; comment-only content; a leading blank line; `----` and `--- x`; a later thematic break; unclosed; a file that is only the block, with and without a final line end.
 - **Reading:** a valid mapping; a scalar or list document; YAML syntax errors; duplicate keys; unknown keys left uninterpreted.
 - **`tags`:** absent, null, empty list, string, list, mixed valid and invalid items, a number, a boolean, a nested list, a mapping, `work, home`, `#work`, `2024`, and duplicates by `nameKey`.
-- **Inline tags:** every exclusion in section 5; escapes; tags in headings; trailing punctuation and `/`; nesting rules; digit-only names.
+- **Inline tags:** every exclusion in section 5; escapes; tags in headings; trailing punctuation and `/`; nesting rules; names without a letter.
 - **Identity and spelling:** case and NFC equivalence; first-occurrence labels; a nested match versus a prefix non-match.
 - **UTF-16 positions** (section 7): non-ASCII and supplementary characters before, inside, and after the block and in tag names, for block, body, link, heading, find, and tag ranges.
 - **Changed reading:** each change from today's reading, as a before/after pair: the heading is gone, the link is no longer a backlink, link updates leave the block byte for byte.

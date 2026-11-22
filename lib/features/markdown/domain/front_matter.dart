@@ -1,9 +1,13 @@
-/// Recognition of a note's front-matter block (ADR-019, section 2).
+/// A note's front-matter block: where it is (ADR-019, section 2) and what
+/// it says (sections 3 and 4).
 ///
-/// This only finds where the block is. It never reads the YAML inside it
-/// and never changes the text: the block and the body are both ranges of
-/// the text exactly as given, so `block + body == text` always holds.
+/// [splitFrontMatter] only finds where the block is, and never changes the
+/// text: the block and the body are both ranges of the text exactly as
+/// given, so `block + body == text` always holds. Reading the YAML is the
+/// data layer's (`yaml_front_matter_reader.dart`).
 library;
+
+import 'tag_name.dart';
 
 /// A recognized front-matter block. Every offset is in UTF-16 code units of
 /// the note's text as the editor holds it (ADR-011, section 3), and the
@@ -151,4 +155,70 @@ bool _isDelimiter(String text, _Line line, {required bool dotsAllowed}) {
     }
   }
   return true;
+}
+
+/// What a recognized block says (ADR-019, sections 3 and 4).
+final class FrontMatter {
+  const FrontMatter({
+    required this.block,
+    required this.tags,
+    required this.problems,
+  });
+
+  final FrontMatterBlock block;
+
+  /// The valid tags of the `tags` key, in source order, each once by key.
+  /// Empty for a malformed block.
+  final List<Tag> tags;
+
+  /// What could not be read. Empty for a valid block whose `tags`, if
+  /// any, are all valid.
+  final List<FrontMatterProblem> problems;
+
+  /// No field could be read: the content is not a YAML mapping.
+  bool get malformed => problems.any(
+    (FrontMatterProblem problem) => problem is MalformedFrontMatter,
+  );
+}
+
+/// Something in a block that Plumo reports instead of guessing.
+sealed class FrontMatterProblem {
+  const FrontMatterProblem();
+}
+
+/// The content does not parse, has a duplicate key, or is not a mapping.
+final class MalformedFrontMatter extends FrontMatterProblem {
+  const MalformedFrontMatter(this.reason);
+
+  /// For people, not for code; may come from the YAML parser.
+  final String reason;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MalformedFrontMatter && other.reason == reason;
+
+  @override
+  int get hashCode => reason.hashCode;
+
+  @override
+  String toString() => 'MalformedFrontMatter($reason)';
+}
+
+/// A value of `tags`, or an item of its list, that is not a valid tag
+/// name written as a string.
+final class UnsupportedTagValue extends FrontMatterProblem {
+  const UnsupportedTagValue(this.source);
+
+  /// The value as written in the block, without trailing whitespace.
+  final String source;
+
+  @override
+  bool operator ==(Object other) =>
+      other is UnsupportedTagValue && other.source == source;
+
+  @override
+  int get hashCode => source.hashCode;
+
+  @override
+  String toString() => 'UnsupportedTagValue($source)';
 }

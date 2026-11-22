@@ -102,6 +102,12 @@ Not proposed for M3: a code-highlighting package (code blocks are monospace only
 |---|---|---|---|
 | `unorm_dart` | 0.3.3 | Unicode NFC in the name match key (ADR-011, section 1a) | Pure Dart, MIT, Unicode 18.0; approved by the owner 2026-11-19. Used only for comparisons, never to rewrite names or text. |
 
+### Dependencies added in the metadata milestone
+
+| Package | Version seen | Use | Notes |
+|---|---|---|---|
+| `yaml` | 3.1.4 | Reading front matter (ADR-019, section 3) | dart-lang, MIT, pure Dart; approved by the owner 2026-11-22 for read-only parsing. Was already a transitive dependency. Never used to serialize YAML or rewrite a note. Rejects duplicate mapping keys itself. |
+
 A source editor can remain the standard text field with a controller; do not assume a renderer package also provides a production-quality editor.
 
 ## File access
