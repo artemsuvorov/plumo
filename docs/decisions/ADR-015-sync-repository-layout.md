@@ -4,7 +4,7 @@
 - Date: 2026-11-22
 - Resolves: D-02 in `docs/12-open-decisions.md`.
 - Amends: ADR-007, with a narrow exception for `.plumo/` (section 6).
-- Related: ADR-003 (Git first), ADR-006 (merge engine, no merge without a base), ADR-007 (app storage locations), the M5 plan in `docs/09-milestones.md`, slice 3 of `docs/spikes/M5-git-backend.md` (the evidence), ADR-014 (backend, to come), the conflict-copy ADR (to come)
+- Related: ADR-003 (Git first), ADR-006 (merge engine, no merge without a base), ADR-007 (app storage locations), the M5 plan in `docs/09-milestones.md`, slice 3 of `docs/spikes/M5-git-backend.md` (the evidence), ADR-014 (backend, proposed), ADR-018 (conflict copies, proposed)
 
 ## Context
 

@@ -884,3 +884,36 @@ A killed process loses only what it had not yet handed to the operating system. 
 - **Very large vaults:** more than 5,000 notes, notes over 1 MB, or attachments.
 - **Real kills on Android.**
 - **Power loss** (above).
+
+## Slice 9: decisions
+
+Started 2026-11-22. Both ADRs are proposed for the owner's review; nothing is implemented, and Plumo's dependencies are unchanged.
+
+- **`docs/decisions/ADR-014-git-backend.md`:**
+  - recommends git2dart 0.5.6 with git2dart_binaries 1.14.1 (libgit2 1.9.7), behind Plumo's own ports;
+  - pinned exactly, with a regression gate for upgrades;
+  - two named direct libgit2 calls (status, compare-and-swap of a ref);
+  - one worker isolate per repository;
+  - TLS verification always on, with Android's fixed CA bundle as a known limitation;
+  - an own libgit2 binding as the fallback;
+  - git_dart is not adopted for the first release; its adapters stay here.
+- **`docs/decisions/ADR-018-conflict-copies.md`** finalizes:
+  - when a conflict gets a copy, per case;
+  - deterministic placement, explicitly not resolution;
+  - the conflict ID: SHA-256 of a sorted descriptor over the stable vault ID, the base, and both sides, with content hashed as SHA-256 of bytes instead of the prototype's Git blob IDs;
+  - the copy name;
+  - the immutable synchronized record;
+  - copy and record becoming visible together;
+  - link and index exclusions;
+  - resolution choices;
+  - recovery and retention through sync history;
+  - crash safety;
+  - copy, move, and fork cases.
+
+  It lists what M6 must still test, and asks the owner how the base version is kept (open question 1).
+- **The M7 proposal (ADR-017) is unchanged** and stays separate.
+
+Still to do in slice 9, after the owner's review:
+- move the conflict-handling requirements into `docs/16-conflict-resolution.md`;
+- record the sync-record design for M6;
+- adjust M6's scope and the overall estimate.
