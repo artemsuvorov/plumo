@@ -1,8 +1,8 @@
 # ADR-014: Git backend
 
-- Status: **Proposed** (2026-11-22). The owner approved the decision and answered its open questions on 2026-11-22 (below); the ADR stays Proposed until the owner has reviewed this revision.
+- Status: **Accepted** (2026-11-22, by the owner), including the decision not to file an upstream issue. Proposed and revised the same day. Implementation is M6's.
 - Date: 2026-11-22
-- Resolves (when accepted): D-03 in `docs/12-open-decisions.md`.
+- Resolves: D-03 in `docs/12-open-decisions.md`.
 - Keeps: ADR-003 (Git first). A backend was found, so it is not reopened.
 - Related: ADR-006 (merge engine above the backend), ADR-013 (journal pattern), ADR-015 (layout 2a: bare Git directory, vault attached in memory), ADR-016 (data root), ADR-017 (M7 credentials; kept separate), ADR-018 (conflict copies), and the evidence in `docs/spikes/M5-git-backend.md`, slices 1–8.
 
