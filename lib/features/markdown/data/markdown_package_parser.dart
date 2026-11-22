@@ -2,7 +2,9 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../domain/front_matter.dart';
 import '../domain/markdown_document.dart';
+import '../domain/tag_name.dart';
 import '../domain/wiki_link.dart';
+import 'yaml_front_matter_reader.dart';
 
 /// Parses Markdown source into the app's [MarkdownDocument] using
 /// `package:markdown` (CommonMark plus GitHub tables, strikethrough, task
@@ -24,6 +26,7 @@ MarkdownDocument parseMarkdown(String source) {
     encodeHtml: false,
     inlineSyntaxes: <md.InlineSyntax>[
       _WikiLinkSyntax(),
+      _TagSyntax(),
       // Registering any syntax makes the package step through text one
       // character at a time; this passes whole runs of words (ASCII or
       // not) as text again, stopping before whitespace as its own fast
@@ -34,8 +37,12 @@ MarkdownDocument parseMarkdown(String source) {
       ),
     ],
   );
-  final int bodyStart = splitFrontMatter(source).bodyStart;
-  return MarkdownDocument(_blocks(document.parse(source.substring(bodyStart))));
+  final FrontMatterSplit split = splitFrontMatter(source);
+  final FrontMatterBlock? block = split.block;
+  return MarkdownDocument(
+    _blocks(document.parse(source.substring(split.bodyStart))),
+    frontMatter: block == null ? null : readFrontMatter(source, block),
+  );
 }
 
 const Set<String> _blockTags = <String>{
@@ -167,6 +174,56 @@ class _WikiLinkSyntax extends md.InlineSyntax {
   }
 }
 
+/// Inline `#tags` (ADR-019, section 5): `#` at the start of the inline
+/// text or after whitespace, then a tag name. Code spans, autolinks,
+/// inline HTML, escapes, and wiki links are consumed by their own syntax
+/// before the parser reaches a `#` inside them, so the exclusions match
+/// the locator's. The package compiles a syntax's pattern without
+/// Unicode mode, so matching is done here with one that has it.
+class _TagSyntax extends md.InlineSyntax {
+  _TagSyntax() : super('#', startCharacter: 0x23);
+
+  static final RegExp _run = RegExp(r'[\p{L}\p{M}\p{Nd}_\-/]+', unicode: true);
+  static final RegExp _whitespace = RegExp(r'\s');
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final int start = startMatchPos ?? parser.pos;
+    final String source = parser.source;
+    if (source.codeUnitAt(start) != 0x23 ||
+        (start > 0 && !_whitespace.hasMatch(source[start - 1]))) {
+      return false;
+    }
+    final Match? run = _run.matchAsPrefix(source, start + 1);
+    if (run == null) {
+      return false;
+    }
+    String name = run[0]!;
+    while (name.endsWith('/')) {
+      name = name.substring(0, name.length - 1);
+    }
+    parser.writeText();
+    if (isTagName(name)) {
+      parser.addNode(_TagElement(name));
+      // A trailing slash is text after the tag.
+      parser.consume(1 + name.length);
+    } else {
+      parser.addNode(md.Text('#${run[0]}'));
+      parser.consume(1 + run[0]!.length);
+    }
+    return true;
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) => false;
+}
+
+class _TagElement extends md.Element {
+  _TagElement(this.name) : super('tag', <md.Node>[md.Text('#$name')]);
+
+  final String name;
+}
+
 /// Carries the parsed parts to the adapter; its text is the link as
 /// written, which is what an image's alt text or a Markdown link's text
 /// shows when a wiki link appears inside one.
@@ -196,6 +253,9 @@ List<MarkdownInline> _inlines(List<md.Node>? nodes, {bool inLink = false}) {
       // Inside a Markdown link's text a wiki link is not a link (ADR-011).
       'wikilink' when inLink => TextInline(node.textContent),
       'wikilink' => WikiLinkInline((node as _WikiLinkElement).parts),
+      // Inside a Markdown link's text a tag is that text too.
+      'tag' when inLink => TextInline(node.textContent),
+      'tag' => TagInline(Tag((node as _TagElement).name)),
       'em' => StyledInline(
         InlineStyle.emphasis,
         _inlines(node.children, inLink: inLink),

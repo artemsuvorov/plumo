@@ -3,6 +3,7 @@ import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../domain/backlink.dart';
 import '../domain/search_hit.dart';
+import '../domain/tag_summary.dart';
 import 'vault_indexer.dart';
 
 /// One vault's index as the app uses it, from the UI isolate. The work
@@ -25,6 +26,14 @@ abstract interface class VaultIndex implements NoteCatalog {
   /// index cannot answer. Never answered by scanning the files; ask again
   /// when [busyChanges] reports idle.
   Future<List<SearchHit>?> search(String query);
+
+  /// The vault's tags with their labels and note counts (ADR-019, section
+  /// 10), or null while the index cannot answer.
+  Future<List<TagSummary>?> tags();
+
+  /// The notes with [tag] or a tag nested below it, matched by `nameKey`,
+  /// or null while the index cannot answer.
+  Future<List<VaultPath>?> notesWithTag(String tag);
 
   /// Whether the index is updating; [busyChanges] reports changes.
   bool get busy;

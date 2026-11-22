@@ -9,6 +9,7 @@ import 'package:plumo/features/index/application/vault_indexer.dart';
 import 'package:plumo/features/index/data/sqlite_index_store.dart';
 import 'package:plumo/features/index/domain/indexed_note.dart';
 import 'package:plumo/features/index/domain/search_hit.dart';
+import 'package:plumo/features/index/domain/tag_summary.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/domain/vault_path.dart';
@@ -134,6 +135,10 @@ class _FailingStore implements IndexStore {
   @override
   List<SearchHit> search(String query, {int limit = 100}) =>
       inner.search(query, limit: limit);
+  @override
+  List<TagSummary> tags() => inner.tags();
+  @override
+  List<VaultPath> notesWithTag(String key) => inner.notesWithTag(key);
   @override
   String dump() => inner.dump();
   @override

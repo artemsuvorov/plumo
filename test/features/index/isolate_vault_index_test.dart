@@ -7,6 +7,7 @@ import 'package:plumo/features/index/application/vault_indexer.dart';
 import 'package:plumo/features/index/data/vault_indexes.dart';
 import 'package:plumo/features/index/domain/backlink.dart';
 import 'package:plumo/features/index/domain/search_hit.dart';
+import 'package:plumo/features/index/domain/tag_summary.dart';
 import 'package:plumo/features/notes/application/note_service.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
@@ -86,6 +87,20 @@ void main() {
     expect(timings.fullReconcile, isNotNull);
     expect(timings.integrityCheck, isNotNull);
     expect(await index.notes(), contains(_p('Outside.md')));
+  });
+
+  test('answers tag questions from the isolate', () async {
+    File(p.join(vaultDir.path, 'Work', 'c.md'))
+        .writeAsStringSync('---\ntags: [Plumo]\n---\n#plumo/m1 #\u{1D49C}');
+    final VaultIndex index = await indexes.open(id, vaultDir.path, storage);
+    await index.idle();
+    expect(await index.tags(), <TagSummary>[
+      const TagSummary(label: 'Plumo', key: 'plumo', noteCount: 1),
+      const TagSummary(label: 'plumo/m1', key: 'plumo/m1', noteCount: 1),
+      const TagSummary(label: '\u{1D49C}', key: '\u{1D49C}', noteCount: 1),
+    ]);
+    expect(await index.notesWithTag('PLUMO'), <VaultPath>[_p('Work/c.md')]);
+    await index.close();
   });
 
   test('a rebuild reports its work and keeps answering', () async {

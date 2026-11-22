@@ -15,18 +15,19 @@ FrontMatter readFrontMatter(String text, FrontMatterBlock block) {
     root = loadYamlNode(block.contentOf(text));
   } on FormatException catch (error) {
     // YamlException is one; duplicate keys are rejected this way too.
-    return _malformed(block, error.message);
+    return _malformed(text, block, error.message);
   }
   if (root is YamlScalar && root.value == null) {
     // Empty content, blank lines, or only comments: valid, no fields.
     return FrontMatter(
       block: block,
+      content: block.contentOf(text),
       tags: const <Tag>[],
       problems: const <FrontMatterProblem>[],
     );
   }
   if (root is! YamlMap) {
-    return _malformed(block, 'The properties are not a list of keys.');
+    return _malformed(text, block, 'The properties are not a list of keys.');
   }
   final List<Tag> tags = <Tag>[];
   final List<FrontMatterProblem> problems = <FrontMatterProblem>[];
@@ -61,11 +62,18 @@ FrontMatter readFrontMatter(String text, FrontMatterBlock block) {
         tagFrom(node);
     }
   }
-  return FrontMatter(block: block, tags: tags, problems: problems);
+  return FrontMatter(
+    block: block,
+    content: block.contentOf(text),
+    tags: tags,
+    problems: problems,
+  );
 }
 
-FrontMatter _malformed(FrontMatterBlock block, String reason) => FrontMatter(
-  block: block,
-  tags: const <Tag>[],
-  problems: <FrontMatterProblem>[MalformedFrontMatter(reason)],
-);
+FrontMatter _malformed(String text, FrontMatterBlock block, String reason) =>
+    FrontMatter(
+      block: block,
+      content: block.contentOf(text),
+      tags: const <Tag>[],
+      problems: <FrontMatterProblem>[MalformedFrontMatter(reason)],
+    );

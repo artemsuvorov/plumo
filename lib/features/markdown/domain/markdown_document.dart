@@ -9,14 +9,21 @@
 /// of wiki links, and `source_scanner.dart` those the editor styles.
 library;
 
+import 'front_matter.dart';
+import 'tag_name.dart';
 import 'wiki_link.dart';
 
 final class MarkdownDocument {
-  const MarkdownDocument(this.blocks);
+  const MarkdownDocument(this.blocks, {this.frontMatter});
 
   static const MarkdownDocument empty = MarkdownDocument(<MarkdownBlock>[]);
 
+  /// The body's blocks. A front-matter block is never among them.
   final List<MarkdownBlock> blocks;
+
+  /// The note's front matter as read (ADR-019), or null when it has none.
+  /// An unclosed block is no front matter: it is in [blocks] as Markdown.
+  final FrontMatter? frontMatter;
 }
 
 sealed class MarkdownBlock {
@@ -132,6 +139,14 @@ final class WikiLinkInline extends MarkdownInline {
   final WikiLinkParts parts;
 }
 
+/// An inline `#tag` (ADR-019, section 5). Inside a Markdown link's text it
+/// is that link's text instead, as a wiki link is.
+final class TagInline extends MarkdownInline {
+  const TagInline(this.tag);
+
+  final Tag tag;
+}
+
 final class ImageInline extends MarkdownInline {
   const ImageInline(this.source, this.alt);
 
@@ -157,6 +172,8 @@ String plainTextOf(List<MarkdownInline> inlines) {
         out.write(alt);
       case WikiLinkInline(:final WikiLinkParts parts):
         out.write(parts.text);
+      case TagInline(:final Tag tag):
+        out.write('#${tag.name}');
       case LineBreakInline():
         out.write(' ');
     }
@@ -166,17 +183,34 @@ String plainTextOf(List<MarkdownInline> inlines) {
 
 /// The wiki links of [document] in source order: blocks from top to
 /// bottom, a table's header before its rows, a list item's blocks in order.
-List<WikiLinkInline> wikiLinksOf(MarkdownDocument document) {
-  final List<WikiLinkInline> out = <WikiLinkInline>[];
+List<WikiLinkInline> wikiLinksOf(MarkdownDocument document) => <WikiLinkInline>[
+  for (final MarkdownInline node in _inlinesOf(document))
+    if (node is WikiLinkInline) node,
+];
+
+/// The inline tags of [document] in source order, as [wikiLinksOf].
+List<TagInline> tagsOf(MarkdownDocument document) => <TagInline>[
+  for (final MarkdownInline node in _inlinesOf(document))
+    if (node is TagInline) node,
+];
+
+/// Every inline node of [document] in source order, nested ones after
+/// the node that holds them.
+List<MarkdownInline> _inlinesOf(MarkdownDocument document) {
+  final List<MarkdownInline> out = <MarkdownInline>[];
   void inlines(List<MarkdownInline> nodes) {
     for (final MarkdownInline node in nodes) {
+      out.add(node);
       switch (node) {
-        case WikiLinkInline():
-          out.add(node);
         case StyledInline(:final List<MarkdownInline> children) ||
             LinkInline(:final List<MarkdownInline> children):
           inlines(children);
-        case TextInline() || CodeInline() || ImageInline() || LineBreakInline():
+        case TextInline() ||
+            CodeInline() ||
+            ImageInline() ||
+            WikiLinkInline() ||
+            TagInline() ||
+            LineBreakInline():
           break;
       }
     }

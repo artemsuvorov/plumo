@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../core/serial_task_queue.dart';
+import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
@@ -8,6 +9,7 @@ import '../../vaults/domain/visible_entries.dart';
 import '../domain/backlink.dart';
 import '../domain/indexed_note.dart';
 import '../domain/search_hit.dart';
+import '../domain/tag_summary.dart';
 import 'derive_indexed_note.dart';
 import 'index_store.dart';
 
@@ -212,6 +214,15 @@ final class VaultIndexer {
   /// index cannot answer now. Never answered by scanning the files.
   List<SearchHit>? search(String query) =>
       _query((IndexStore s) => s.search(query));
+
+  /// The vault's tags (ADR-019, section 10), or null when the index cannot
+  /// answer now.
+  List<TagSummary>? tags() => _query((IndexStore s) => s.tags());
+
+  /// The notes with [tag] or a tag nested below it, matched by `nameKey`,
+  /// or null when the index cannot answer now.
+  List<VaultPath>? notesWithTag(String tag) =>
+      _query((IndexStore s) => s.notesWithTag(nameKey(tag)));
 
   /// For tests: the stored index in canonical form, whatever its state.
   String? dump() => _store?.dump();

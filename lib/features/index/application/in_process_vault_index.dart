@@ -3,6 +3,7 @@ import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../domain/backlink.dart';
 import '../domain/search_hit.dart';
+import '../domain/tag_summary.dart';
 import 'vault_index.dart';
 import 'vault_indexer.dart';
 
@@ -30,6 +31,13 @@ final class InProcessVaultIndex implements VaultIndex {
 
   @override
   Future<List<SearchHit>?> search(String query) async => indexer.search(query);
+
+  @override
+  Future<List<TagSummary>?> tags() async => indexer.tags();
+
+  @override
+  Future<List<VaultPath>?> notesWithTag(String tag) async =>
+      indexer.notesWithTag(tag);
 
   @override
   bool get busy => indexer.busy;

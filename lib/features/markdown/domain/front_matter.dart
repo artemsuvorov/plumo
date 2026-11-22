@@ -161,11 +161,15 @@ bool _isDelimiter(String text, _Line line, {required bool dotsAllowed}) {
 final class FrontMatter {
   const FrontMatter({
     required this.block,
+    required this.content,
     required this.tags,
     required this.problems,
   });
 
   final FrontMatterBlock block;
+
+  /// The lines between the delimiters, exactly as written, for showing.
+  final String content;
 
   /// The valid tags of the `tags` key, in source order, each once by key.
   /// Empty for a malformed block.

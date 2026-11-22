@@ -1,6 +1,7 @@
 import '../../vaults/domain/vault_path.dart';
 import '../domain/indexed_note.dart';
 import '../domain/search_hit.dart';
+import '../domain/tag_summary.dart';
 
 /// The stored index cannot be used as it is: damaged, written by another
 /// schema or derivation version, or not a database at all. Its files are
@@ -62,6 +63,12 @@ abstract interface class IndexStore {
   /// source path. Which of them lead to it is decided with [candidates].
   List<StoredLink> linksThatMayName(VaultPath note);
   List<SearchHit> search(String query, {int limit});
+
+  /// Every tag by key, with its label and note count (ADR-019, section 10).
+  List<TagSummary> tags();
+
+  /// The notes with the tag whose key is [key], or one nested below it.
+  List<VaultPath> notesWithTag(String key);
 
   /// Every stored fact in a canonical order, for comparing two indexes.
   String dump();

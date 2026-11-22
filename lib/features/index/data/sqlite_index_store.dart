@@ -8,6 +8,7 @@ import '../../vaults/domain/vault_path.dart';
 import '../application/index_store.dart';
 import '../domain/indexed_note.dart';
 import '../domain/search_hit.dart';
+import '../domain/tag_summary.dart';
 
 /// Whether [error] means the database file itself is damaged, as opposed
 /// to a passing problem such as a full disk or a busy lock.
@@ -26,7 +27,8 @@ const int _sqliteNotADb = 26;
 final class SqliteIndexStore implements IndexStore {
   SqliteIndexStore._(this._db);
 
-  static const int schemaVersion = 2;
+  /// 3: tags (ADR-019).
+  static const int schemaVersion = 3;
 
   final Database _db;
 
@@ -109,6 +111,17 @@ final class SqliteIndexStore implements IndexStore {
       );
       CREATE INDEX links_note ON links(note);
       CREATE INDEX links_target ON links(target_kind, target_key);
+      CREATE TABLE tags(
+        note INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        key TEXT NOT NULL,
+        inline INTEGER NOT NULL,
+        start INTEGER,
+        end INTEGER
+      );
+      CREATE INDEX tags_note ON tags(note);
+      CREATE INDEX tags_key ON tags(key);
       CREATE VIRTUAL TABLE notes_fts USING fts5(
         title, body, tokenize = 'unicode61 remove_diacritics 2'
       );
@@ -271,6 +284,21 @@ final class SqliteIndexStore implements IndexStore {
           l.contextEnd,
         ],
       );
+    }
+    _insertTags(id, note);
+  }
+
+  void _insertTags(int id, IndexedNote note) {
+    for (final (int i, IndexedTag t) in note.tags.indexed) {
+      _db.execute('INSERT INTO tags VALUES (?, ?, ?, ?, ?, ?, ?)', <Object?>[
+        id,
+        i,
+        t.name,
+        t.key,
+        if (t.inline) 1 else 0,
+        t.start,
+        t.end,
+      ]);
     }
   }
 
@@ -465,6 +493,43 @@ final class SqliteIndexStore implements IndexStore {
     );
   }
 
+  /// Every tag of the vault by key, labeled with the spelling of its first
+  /// occurrence (notes by path, then source order), with how many notes
+  /// [notesWithTag] gives for it (ADR-019, sections 7 and 10).
+  @override
+  List<TagSummary> tags() => <TagSummary>[
+    for (final Row row in _db.select(
+      'WITH firsts AS ('
+      '  SELECT t.key, t.name, row_number() OVER ('
+      '    PARTITION BY t.key ORDER BY n.path, t.position) AS rank '
+      '  FROM tags t JOIN notes n ON n.id = t.note) '
+      'SELECT f.key, f.name, ('
+      '  SELECT count(DISTINCT t.note) FROM tags t '
+      "  WHERE t.key = f.key OR substr(t.key, 1, length(f.key) + 1) = f.key || '/'"
+      ') FROM firsts f WHERE f.rank = 1 ORDER BY f.key',
+    ))
+      TagSummary(
+        key: row.columnAt(0) as String,
+        label: row.columnAt(1) as String,
+        noteCount: row.columnAt(2) as int,
+      ),
+  ];
+
+  /// The notes with the tag [key] or a tag nested below it, by path.
+  /// Nesting matches whole levels: `proj` does not find `project`.
+  @override
+  List<VaultPath> notesWithTag(String key) => <VaultPath>[
+    // SQLite's length() counts characters, not UTF-16 units, so the
+    // prefix length is computed there, from the same value.
+    for (final Row row in _db.select(
+      'SELECT DISTINCT n.path FROM tags t JOIN notes n ON n.id = t.note '
+      "WHERE t.key = ?1 OR substr(t.key, 1, length(?1) + 1) = ?1 || '/' "
+      'ORDER BY n.path',
+      <Object>[key],
+    ))
+      VaultPath.parse(row.columnAt(0) as String),
+  ];
+
   /// Every stored fact in a canonical order, without row ids: two indexes
   /// of the same notes give the same text, however they were built.
   @override
@@ -490,6 +555,12 @@ final class SqliteIndexStore implements IndexStore {
       'JOIN notes n ON n.id = l.note ORDER BY n.path, l.position',
     )) {
       out.writeln(<Object?>['l', for (int i = 0; i < 12; i++) r.columnAt(i)]);
+    }
+    for (final Row r in _db.select(
+      'SELECT n.path, t.position, t.name, t.key, t.inline, t.start, t.end '
+      'FROM tags t JOIN notes n ON n.id = t.note ORDER BY n.path, t.position',
+    )) {
+      out.writeln(<Object?>['t', for (int i = 0; i < 7; i++) r.columnAt(i)]);
     }
     final int orphans =
         _db

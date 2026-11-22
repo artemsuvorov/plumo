@@ -66,6 +66,34 @@ final class IndexedLink {
   final int? end;
 }
 
+/// A tag of an indexed note, as written (ADR-019, sections 4, 5, and 7).
+final class IndexedTag {
+  const IndexedTag({
+    required this.name,
+    required this.key,
+    required this.inline,
+    this.start,
+    this.end,
+  });
+
+  /// The spelling as written.
+  final String name;
+
+  /// [nameKey] of [name]: the tag's identity.
+  final String key;
+
+  /// True for an inline `#tag`; false for a value of front matter's
+  /// `tags`.
+  final bool inline;
+
+  /// An inline tag's range, from `#` to the end of the name, in UTF-16
+  /// code units of the note's text. Null for a front-matter tag, and for
+  /// every tag of a note whose tags the locator and the parser read
+  /// differently.
+  final int? start;
+  final int? end;
+}
+
 /// What the index holds for one note. Derived from the file alone, so an
 /// incremental update and a full rebuild produce the same value.
 final class IndexedNote {
@@ -78,6 +106,7 @@ final class IndexedNote {
     required this.text,
     required this.headings,
     required this.links,
+    required this.tags,
   });
 
   /// The note's identity, exactly as stored on disk.
@@ -99,6 +128,10 @@ final class IndexedNote {
   final String text;
   final List<IndexedHeading> headings;
   final List<IndexedLink> links;
+
+  /// Front-matter tags first, then inline tags, each in source order. An
+  /// inline tag that repeats one is kept: every occurrence has a place.
+  final List<IndexedTag> tags;
 
   String get title => noteTitleOf(path);
 

@@ -38,6 +38,8 @@ List<LinkContext> linkContextsOf(MarkdownDocument document, {int room = 80}) {
             text.write(alt);
           case LineBreakInline():
             text.write(' ');
+          case TagInline(:final tag):
+            text.write('#${tag.name}');
           case WikiLinkInline(:final parts):
             final int start = text.length;
             text.write(parts.text);

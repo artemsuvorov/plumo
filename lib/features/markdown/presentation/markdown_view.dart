@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
 import '../domain/markdown_document.dart';
+import '../domain/tag_name.dart';
 import '../domain/wiki_link.dart';
 
 /// A run of text that Reading shows in one piece: a heading, a paragraph,
@@ -79,6 +80,8 @@ String readingTextOf(List<MarkdownInline> inlines) {
           out.write(_imageText(alt));
         case WikiLinkInline(:final WikiLinkParts parts):
           out.write(parts.text);
+        case TagInline(:final Tag tag):
+          out.write('#${tag.name}');
         case LineBreakInline():
           out.write('\n');
       }
@@ -677,6 +680,10 @@ class _InlineTextState extends State<_InlineText> {
             ),
           ),
           WikiLinkInline(:final WikiLinkParts parts) => _wikiLink(parts, link),
+          TagInline(:final Tag tag) => TextSpan(
+            text: '#${tag.name}',
+            recognizer: recognizer,
+          ),
           LineBreakInline() => const TextSpan(text: '\n'),
         },
     ];

@@ -5,6 +5,7 @@ import '../../links/domain/link_context.dart';
 import '../../links/domain/link_target_key.dart';
 import '../../markdown/data/markdown_package_parser.dart';
 import '../../markdown/domain/markdown_document.dart';
+import '../../markdown/domain/tag_name.dart';
 import '../../markdown/domain/wiki_link_locator.dart';
 import '../../notes/domain/note_text_format.dart';
 import '../../vaults/domain/vault_path.dart';
@@ -56,6 +57,7 @@ IndexedNote deriveIndexedNote(
       text: '',
       headings: const <IndexedHeading>[],
       links: const <IndexedLink>[],
+      tags: const <IndexedTag>[],
     );
   }
   final MarkdownDocument document = parseMarkdown(text);
@@ -63,6 +65,12 @@ IndexedNote deriveIndexedNote(
   final ({List<LocatedWikiLink> links, bool agrees}) located =
       locateWikiLinksChecked(text, document);
   final List<LinkContext> contexts = linkContextsOf(document);
+  final List<TagInline> tags = tagsOf(document);
+  final List<LocatedTag> locatedTags = locateTags(text);
+  bool tagsAgree = locatedTags.length == tags.length;
+  for (int i = 0; tagsAgree && i < tags.length; i++) {
+    tagsAgree = locatedTags[i].tag == tags[i].tag;
+  }
   return IndexedNote(
     path: path,
     size: bytes.length,
@@ -79,6 +87,20 @@ IndexedNote deriveIndexedNote(
       // positions, and only when the two agree.
       for (final (int i, WikiLinkInline link) in parsed.indexed)
         _link(link, contexts[i], located.agrees ? located.links[i] : null),
+    ],
+    tags: <IndexedTag>[
+      for (final Tag tag in document.frontMatter?.tags ?? const <Tag>[])
+        IndexedTag(name: tag.name, key: tag.key, inline: false),
+      // As with links, the parser decides what the tags are; the locator
+      // only adds positions, and only when the two agree.
+      for (final (int i, TagInline tag) in tags.indexed)
+        IndexedTag(
+          name: tag.tag.name,
+          key: tag.tag.key,
+          inline: true,
+          start: tagsAgree ? locatedTags[i].start : null,
+          end: tagsAgree ? locatedTags[i].end : null,
+        ),
     ],
   );
 }
