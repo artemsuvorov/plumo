@@ -556,12 +556,12 @@ Neither calls a checkout.
 - edits by other programs during the apply;
 - very large applies (slice 8).
 
-## Slice 7: interruption and recovery (crash points done; journals and offers still open)
+## Slice 7: interruption and recovery
 
 Crash recovery done 2026-11-22, with local repositories only. Code:
 - `spikes/git_backend/lib/sync_recovery.dart`: provider-independent;
 - `lib/sync_repositories.dart`: one adapter per candidate for ADR-015's layout;
-- tests: `test/sync_recovery_test.dart` (30 tests).
+- tests: `test/sync_recovery_test.dart` (32 tests).
 
 ### The sync record
 
@@ -577,6 +577,7 @@ The pattern is ADR-013's (recoverable link updates), applied to a sync step:
 | `commit created` | merge commit created and anchored at `refs/plumo/sync/<id>`, record not yet updated |
 | `committed` | record updated with the commit; branch not moved |
 | `advanced` | branch moved, by compare-and-swap from the sync's start |
+| `recounted` | relocation offers counted again and the report saved; record still there |
 | `done` | record and anchor removed |
 
 - **Provider-independent:** the runner reaches the repository only through `SyncRepository`. Its operations are: where a ref points, stage paths, reset index paths to a commit, create an anchored commit, move a ref by compare-and-swap, delete a ref.
@@ -605,7 +606,7 @@ The test layout matches ADR-015: the Git directory is bare on disk in "app suppo
 
 For **both candidates**:
 - **Uninterrupted step:** completes.
-- **A crash at each of the eleven points** (prepared, applying:0 to applying:4, applied, commit created, committed, advanced, done), followed by recovery on fresh objects ("after a restart"):
+- **A crash at each of the twelve points** (prepared, applying:0 to applying:4, applied, commit created, committed, advanced, recounted, done), followed by recovery on fresh objects ("after a restart"):
   - the end state is the same as an uninterrupted sync: a merge commit with both parents whose tree equals `git merge-tree --write-tree`;
   - the working tree is clean for command-line Git;
   - no record and no anchor are left, and there is no `.git` in the vault.
@@ -628,14 +629,59 @@ For **both candidates**:
   - git_dart: `unstage`.
 - **An anchored commit, not an unreferenced one:** referencing the commit from `refs/plumo/sync/<id>` before the branch moves keeps it reachable, so garbage collection cannot remove it between transitions.
 
+### Link-update journals and relocation offers
+
+Added 2026-11-22 to finish slice 7, as the M5 plan's correctness criteria require. Code:
+- `spikes/git_backend/lib/plumo_sync_hooks.dart`: Plumo's side, through a `SyncHooks` interface, so the runner stays provider-independent;
+- `test/sync_plumo_state_test.dart` (20 tests, 10 per candidate).
+
+The hooks use Plumo's own `FileLinkUpdateJournals`, `FileLinkOfferStore`, and `NoteService`.
+
+**Journals (ADR-013): what blocks a sync.**
+- An **interrupted** journal (`applying` or `undoing`) blocks the sync before any vault or repository change.
+- An **unreadable** one blocks it too: the state is uncertain, so sync fails safe. So does failing to read the journals at all.
+- A **finished** update only waiting to be dismissed does not block: ADR-013's undo checks every note's bytes before restoring it.
+
+**Journals: where the check runs.**
+- A first look before the record is written.
+- Then **inside the exclusive storage step that applies files**, so no link update can begin between the check and the writes.
+- Then again **inside the exclusive step that stages and commits**, together with a check that every touched path still holds what sync wrote. A link update can therefore never be committed half done.
+- **In recovery:** it waits (`SyncWaiting`) while a journal is unfinished, and changes nothing.
+
+**Offers (ADR-011, section 8).**
+- **Recorded with the sync:** the pending relocations are read from the store at prepare time, without counting anything, so reading them changes nothing.
+- **Recounted after the branch advances:** with `NoteService`, from the current files, as on the next start.
+- **Reported, never silent.** The report lists every offer pending before the sync as one of:
+  - `pending:` with its new counts;
+  - `no longer offered, no broken links left`;
+  - `new:`.
+
+  Nothing is accepted or dropped silently. The report is saved atomically before the record is removed.
+- **Crash-safe:** recovery reruns the recount from the recorded list. A crash after the branch moved (`advanced`) or after the recount (`recounted`) gives the same report, and a roll forward after a crash during the apply recounts too.
+- **What stays stored:** Plumo keeps a relocation that breaks no link while an earlier one is still pending (ADR-011, section 8), because the earlier offer's update may have to follow its notes through it. It is reported as no longer offered and stays in the store, as M4 designed.
+
+**Results, both candidates, ADR-015's layout.**
+- **Offers fixture:** device A renames `Plan` to `Roadmap` and `Keep` to `Kept` through Plumo, which records two offers. Device B fixes the link to `Keep` and adds a second broken link to `Plan`.
+- **Offers after a sync:** the Plan offer is reported as still pending with `2 links in 1 notes`, and the Keep offer as no longer offered. The saved report equals the returned one, and the store keeps both relocations.
+- **Offers after a crash:** a crash at `applying:1`, `advanced`, or `recounted`, then recovery, gives the same report. A second recovery finds nothing, and the working tree is clean.
+- **Journals:**
+  - an interrupted journal: not started, with every vault byte, the branch, the index, and the record directory unchanged;
+  - an unreadable journal: not started, nothing changed;
+  - a finished journal: the sync completes;
+  - a journal appearing between the first look and the apply step: caught inside the step, nothing changed;
+  - a link update starting after the apply and rewriting `Index.md`: the sync waits, nothing is committed, and no anchor is left. Recovery waits while the journal is unfinished. Once it is done, the rewritten note is neither the original nor the incoming version, so sync blocks on `Index.md`, rolls back its other writes, and keeps the link update's result. Only ` M Index.md` shows;
+  - a crash during the apply, then an unfinished journal: recovery waits and changes nothing. Once the journal is gone, it completes, with the offer report.
+- The slice-7 crash matrix gains the `recounted` point: 12 crash points per candidate.
+- **Mutation checks:**
+  - without the journal check in the commit step, the "between apply and commit" test fails. The link update's rewrite is then still caught as an external change, so the two checks back each other up;
+  - without the recount in recovery, the report test fails.
+
+**Slice 7 is complete.**
+
 ### Not validated in this slice
 
-- **Pending link-update journals and relocation offers** (M5 plan, correctness criteria):
-  - a sync must not start while a vault has an unfinished link-update journal;
-  - a half-applied link update must never be committed;
-  - pending offers must be counted again after a sync.
-
-  Not covered yet.
+- **Real link-update journals:** the tests write minimal journals with Plumo's own store, not ones left by an interrupted `LinkUpdater` run.
+- **The offer report in the UI** (M6).
 - **Real kills:** process kills and power loss (crashes are simulated at named points, as in ADR-013's tests).
 - **A torn record:** the record's own atomic write being interrupted.
 - **Android:** these tests drive the fixture with command-line Git.
