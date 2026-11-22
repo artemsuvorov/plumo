@@ -263,6 +263,16 @@ The automated tests send text and key events through the test binding. They cann
 - A web link opens in the system browser and an email link in the mail app; a `javascript:` or `file:` link does nothing but explain.
 - A note of about 10,000 lines: opening, scrolling, switching to Reading, and typing.
 
+### Metadata checklist (ADR-019)
+
+`integration_test/metadata_smoke_test.dart` drives the real app through the test binding. It covers front matter in all three modes, a tag chip, an inline tag, and Ctrl+click opening their notes, Find in the properties block, and a BOM and CRLF file that keeps its bytes and its block. Check by hand, on Windows and Android:
+
+- A real mouse: the pointer over a tag and a chip, a click on an inline tag in Reading while text is selected, and Ctrl+click in Live Preview and Source.
+- On Android, tapping a chip and an inline tag with a finger, and Back from the search screen to the note.
+- A screen reader announces a tag as "tag name" and a chip as a button.
+- A note from another editor with front matter (Obsidian, VS Code) opens, reads, and is saved after a body edit with its block unchanged (compare with `git diff` or a hex view).
+- The properties block in the dark theme and at large text sizes.
+
 ### Known performance limit
 
 Typing in a very large note is slow because the framework's text field lays out the whole note on every change: about 32 ms per keystroke at 10,000 lines in profile mode on Windows with no styling (M3.0 spike). M3 does not change that; it only makes sure styling adds little by styling a window of lines. See "Known limitations" in ADR-008.
