@@ -52,7 +52,7 @@ Both candidates ran the same matrices, on the same layout, from the same tests.
 | **Release builds** | Windows x64 and the ARM64-only APK under translation pass: native libraries load on the main isolate and in workers | Both pass; there are no native libraries |
 | **Size** (uncompressed) | Android arm64: libgit2 1.6 MB, libcrypto 4.0, libssl 0.6, libssh2 0.3 (about 6.5 MB per ABI). Windows: about 8.1 MB of DLLs. The plugin ships four Android ABIs, so packaging must exclude the unused ones (slice 4) | No native code |
 | **License** | git2dart and its binaries: MIT. Bundled: libgit2 (GPL-2.0 with the linking exception), OpenSSL 3 (Apache-2.0), libssh2 (BSD-3-Clause). Their notices must ship | Apache-2.0 |
-| **Maintenance** (checked 2026-11-22) | A small project: 20 releases since 2023, the last on 2026-09-04, binaries on 2026-11-01. The core, libgit2, is mature and widely used. The status bug has no upstream issue | One author, five releases since 2026-09-16, about 50 downloads a month. Its defects sit in core paths |
+| **Maintenance** (checked 2026-11-22) | A small project: 20 releases since 2023, the last on 2026-09-04, binaries on 2026-11-01. The core, libgit2, is mature and widely used. The status bug has no upstream report of its cause (#25 was closed without one), and none was filed | One author, five releases since 2026-09-16, about 50 downloads a month. Its defects sit in core paths |
 
 ## Decision
 
@@ -85,7 +85,12 @@ Both use `Repository.pointer`, which git2dart marks as internal. **Accepted by t
 - they have their own regression tests;
 - the dependencies stay pinned (section 2).
 
-**Upstream:** the owner asked for the status bug to be filed upstream. It is likely the cause of [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause after the maintainer asked for a reproducing test. The new issue gives the cause, that test, and the fix. When a release fixes it, the status workaround goes. The compare-and-swap call stays until git2dart offers one.
+**Upstream: no issue was filed** (owner, 2026-11-22). The owner does not publish bug reports under their account. The bug is probably the cause of [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause. Plumo therefore carries the workaround indefinitely:
+- it stays isolated in the adapter;
+- it stays pinned;
+- it stays covered by regression tests.
+
+Each git2dart upgrade checks, through section 2's gate, whether a release has fixed status on its own. Only then does the workaround go. The compare-and-swap call stays until git2dart offers one.
 
 ### 4. One worker isolate per repository
 
@@ -139,7 +144,7 @@ It also:
 ## Consequences
 
 - Plumo gains a native dependency on Windows and Android (about 6.5–8 MB uncompressed per ABI) and bundled cryptography whose updates arrive through a third-party package.
-- **The status path depends on a git2dart internal** until upstream fixes it. Any git2dart upgrade can break it; section 2's gate exists for that.
+- **The status path depends on a git2dart internal** for as long as git2dart is unfixed; no upstream report was made. Any git2dart upgrade can break it; section 2's gate exists for that.
 - **Everything Git runs off the UI isolate.** Fetch and push become cancellable once their callbacks are wired. Whole-vault staging and the first fetch need progress UI.
 - **Android TLS trusts a fixed public-root bundle.** Users behind an enterprise TLS proxy cannot sync on Android in the first release.
 - **The merge stays Plumo's**, so libgit2's merge behavior never reaches users (ADR-006).
@@ -188,6 +193,6 @@ It also:
 
 - **git2dart is selected** as the first Git backend.
 - **The isolated libgit2 workarounds are accepted** (section 3), with pinned dependencies and tests (section 2).
-- **The status bug is to be filed upstream** (section 3). Filing waits for the owner's approval of the issue text.
+- **No upstream issue is filed** (section 3; owner, later on 2026-11-22). The workaround stays isolated, pinned, and covered by regression tests. This does not block accepting this ADR.
 - **The bundled Android CA bundle's limitation is accepted** for the initial release (section 7).
 - **TLS verification is never disabled** (section 7).

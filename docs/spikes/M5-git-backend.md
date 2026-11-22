@@ -894,7 +894,7 @@ Started 2026-11-22. Both ADRs stay Proposed until the owner reviews their final 
 - The two isolated direct libgit2 calls (status, compare-and-swap of a ref) are accepted, with exact pins and regression tests.
 - The bundled Android CA limitation is accepted for the first release, and TLS verification is never disabled.
 - git_dart is not adopted; its adapters stay here.
-- **Upstream status issue:** drafted for the owner's approval before filing. It probably explains [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause.
+- **No upstream issue was filed** (owner, 2026-11-22): the owner does not publish bug reports under their account. The workaround stays isolated, pinned, and covered by regression tests, and this does not block accepting ADR-014. The bug probably explains [DartGit-dev/git2dart#25](https://github.com/DartGit-dev/git2dart/issues/25), which was closed without a root cause.
 
 **`docs/decisions/ADR-018-conflict-copies.md`: revised with the owner's decisions (2026-11-22).**
 - The base is kept as a synchronized, content-addressed object under `.plumo/conflicts/objects/`.
