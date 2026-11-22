@@ -61,7 +61,10 @@ FailureKind classify(String text) {
       t.contains('host lookup') ||
       t.contains('could not be resolved') ||
       t.contains('no address associated') ||
-      t.contains('no such host')) {
+      t.contains('no such host') ||
+      t.contains('connection reset') ||
+      t.contains('connection refused') ||
+      t.contains('failed to connect')) {
     return FailureKind.network;
   }
   if (t.contains('certificate') ||
@@ -76,8 +79,7 @@ FailureKind classify(String text) {
       t.contains('cannot push because a reference that you are trying')) {
     return FailureKind.rejected;
   }
-  if (t.contains('401') ||
-      t.contains('403') ||
+  if (RegExp(r'\b40[13]\b').hasMatch(t) ||
       t.contains('authentication') ||
       t.contains('credentials') ||
       t.contains('too many redirects or authentication replays')) {

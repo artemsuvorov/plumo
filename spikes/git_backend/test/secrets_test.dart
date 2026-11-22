@@ -79,5 +79,23 @@ void main() {
       classify('HandshakeException: Handshake error in client'),
       FailureKind.tls,
     );
+    // Seen on the ARM64 emulator: dropped connections are network
+    // failures, and a port number holding "403" is not an HTTP status.
+    expect(
+      classify(
+        'SocketException: Connection reset by peer (OS Error: Connection '
+        'reset by peer, errno = 104), address = untrusted-root.badssl.com, '
+        'port = 40312',
+      ),
+      FailureKind.network,
+    );
+    expect(
+      classify(
+        'error: git_error_t.GIT_ERROR_OS: failed to connect to '
+        'expired.badssl.com: Connection refused',
+      ),
+      FailureKind.network,
+    );
+    expect(classify('error: port = 54013, code 4011'), isNot(FailureKind.auth));
   });
 }

@@ -194,11 +194,19 @@ Future<void> _run() async {
       'wrong.host.badssl.com',
       'untrusted-root.badssl.com',
     ]) {
-      final RemoteOutcome bad = await git.clone(
-        'https://$host/repo.git',
-        p.join(work.path, '${b.key}-$host'),
-      );
-      log('${b.key} $host: $bad');
+      // badssl.com drops connections now and then (refused, reset). A
+      // network failure says nothing about the certificate, so retry it;
+      // only a TLS refusal passes.
+      RemoteOutcome bad;
+      int attempt = 0;
+      do {
+        attempt++;
+        bad = await git.clone(
+          'https://$host/repo.git',
+          p.join(work.path, '${b.key}-$host-$attempt'),
+        );
+        log('${b.key} $host (attempt $attempt): $bad');
+      } while (bad is Failed && bad.kind == FailureKind.network && attempt < 4);
       expectThat(
         bad is Failed && bad.kind == FailureKind.tls,
         '${b.key}: $host refused',
