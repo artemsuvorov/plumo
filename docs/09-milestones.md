@@ -746,7 +746,26 @@ Estimate: 1–2 weeks (set at the end of M5, 2026-11-22), including the D-07 ADR
 
 **Order (owner, 2026-11-22):** after the metadata milestone and before M6. **A hard prerequisite of M6:** sync integration must not create persistent provider data under the old storage arrangement (`getApplicationSupportDirectory()`, the Roaming folder on Windows).
 
-Status: **specification approved by the owner (2026-11-22).** Not started. Its prerequisites, M5 and the metadata milestone, are complete (2026-11-28), so it is next.
+Status: **specification approved by the owner (2026-11-22); in progress on the `data-root` branch (started 2026-11-28).** Its prerequisites, M5 and the metadata milestone, are complete.
+
+Implementation slices (owner, 2026-11-28), one or more commits each:
+1. Bootstrap and marker model: formats, versions, root ID, move states, atomic writes, torn or newer files refused.
+2. Windows known folders resolved without creating anything; the resolver takes them as inputs.
+3. Instance and root locks, with two-process tests.
+4. Data-root manager and area registration (group, prepare, validate) for the six existing stores; Android registers the same areas over its support directory.
+5. Startup protocol in the composition root, and the startup and recovery states.
+6. Copy and verify: destination checks, SHA-256 manifest before and after, migration leases.
+7. The move state machine, with the read-only verification phase and rollback.
+8. Setup without a bootstrap, reinstall recovery, Browse for existing data folder, and the Roaming migration.
+9. Change data location in Settings, and retired-root cleanup.
+10. Kill-point, power-loss, and two-instance tests; Windows integration tests and the Android suite.
+
+Estimate revised to 2–3 weeks: slices 5, 7, and 10 each carry real crash-safety work.
+
+Decisions for the implementation (owner, 2026-11-28):
+- **Known folders on Windows** are looked up through the shell's known-folder API (`SHGetKnownFolderPath`) over `dart:ffi`, with `package:ffi`, which is already a transitive dependency, and never with a flag that creates the folder. Environment variables are not used: they can be overridden and can disagree with redirected folders.
+- **Area layout in the root:** one folder per area: `vaults/registry.json`, `settings/settings.json`, `workspace/`, `indexes/`, `links/journals/`, and `links/offers/`. Root-to-root moves copy paths unchanged, so the checksum comparison is like for like. Only the one-time migration from the legacy Roaming layout uses a fixed mapping from old paths to new ones.
+- **Read-only verification phase:** a full-screen "Checking moved data" view that opens no editor, so no write is possible by construction, instead of the normal app with every write gated.
 
 Scope:
 - **Windows data-root resolver and fixed bootstrap.**
