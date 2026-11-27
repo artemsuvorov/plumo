@@ -108,6 +108,12 @@ Not proposed for M3: a code-highlighting package (code blocks are monospace only
 |---|---|---|---|
 | `yaml` | 3.1.4 | Reading front matter (ADR-019, section 3) | dart-lang, MIT, pure Dart; approved by the owner 2026-11-22 for read-only parsing. Was already a transitive dependency. Never used to serialize YAML or rewrite a note. Rejects duplicate mapping keys itself. |
 
+### Dependencies added in the data-root milestone
+
+| Package | Version seen | Use | Notes |
+|---|---|---|---|
+| `ffi` | 2.2.0 | Native memory and UTF-16 strings for `SHGetKnownFolderPath` and `CoTaskMemFree` (ADR-016; data-root decisions in `docs/09-milestones.md`) | dart-lang, BSD-3-Clause, pure Dart; approved by the owner 2026-11-28. Was already a transitive dependency. Used only in `win32_known_folders.dart`. |
+
 A source editor can remain the standard text field with a controller; do not assume a renderer package also provides a production-quality editor.
 
 ## File access
