@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,103 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:plumo/features/data_root/data/data_root_locks.dart';
 import 'package:plumo/features/data_root/domain/data_root_records.dart';
 
-/// The Dart SDK that ships with Flutter, which runs the child script.
-String _dart() {
-  final String exe = Platform.isWindows ? 'dart.exe' : 'dart';
-  final String? root = Platform.environment['FLUTTER_ROOT'];
-  final List<String> candidates = <String>[
-    if (root != null) p.join(root, 'bin', 'cache', 'dart-sdk', 'bin', exe),
-    // flutter_tester lives in <flutter>/bin/cache/artifacts/engine/<platform>.
-    p.join(
-      p.dirname(p.dirname(p.dirname(p.dirname(Platform.resolvedExecutable)))),
-      'dart-sdk',
-      'bin',
-      exe,
-    ),
-  ];
-  return candidates.firstWhere(
-    (String path) => File(path).existsSync(),
-    orElse: () => exe,
-  );
-}
-
-/// Another process taking data-root locks (`test/support/
-/// data_root_lock_child.dart`), as another Plumo instance would.
-final class _Child {
-  _Child._(this._process, this._lines);
-
-  final Process _process;
-  final StreamIterator<String> _lines;
-
-  /// The outcome of each step it ran, in order.
-  final List<String> outcomes = <String>[];
-
-  static late String kernel;
-
-  static Future<_Child> start(List<Map<String, Object?>> steps) async {
-    final Process process = await Process.start(_dart(), <String>[
-      kernel,
-      jsonEncode(<String, Object?>{'steps': steps}),
-    ]);
-    unawaited(process.stderr.transform(utf8.decoder).forEach(stderr.write));
-    final _Child child = _Child._(
-      process,
-      StreamIterator<String>(
-        process.stdout.transform(utf8.decoder).transform(const LineSplitter()),
-      ),
-    );
-    while (true) {
-      if (!await child._lines.moveNext()) {
-        throw StateError('the child ended before it was ready');
-      }
-      final Map<String, Object?> line =
-          jsonDecode(child._lines.current) as Map<String, Object?>;
-      if (line['event'] == 'ready') {
-        return child;
-      }
-      child.outcomes.add(line['outcome']! as String);
-    }
-  }
-
-  /// A normal shutdown: releases everything, then exits.
-  Future<void> release() async {
-    _process.stdin.writeln('release');
-    await _process.stdin.flush();
-    expect(await _process.exitCode, 0);
-  }
-
-  /// Exits without releasing: the operating system releases the locks.
-  Future<void> exitWithoutRelease() async {
-    _process.stdin.writeln('exit');
-    await _process.stdin.flush();
-    expect(await _process.exitCode, 0);
-  }
-
-  /// Terminates the process (TerminateProcess on Windows): no unwinding.
-  Future<void> kill() async {
-    _process.kill(ProcessSignal.sigkill);
-    await _process.exitCode;
-  }
-}
-
-Map<String, Object?> _instance(String path) => <String, Object?>{
-  'op': 'instance',
-  'path': path,
-};
-
-Map<String, Object?> _root(String path, {String kind = 'existing'}) =>
-    <String, Object?>{'op': 'root', 'path': path, 'kind': kind};
-
-Map<String, Object?> _migration(
-  String source,
-  String destination, {
-  String kind = 'existing',
-}) => <String, Object?>{
-  'op': 'migration',
-  'source': source,
-  'destination': destination,
-  'kind': kind,
-};
+import '../../../support/lock_child_process.dart';
 
 void main() {
   late Directory temp;
@@ -112,21 +14,7 @@ void main() {
   late String rootA;
   late String rootB;
 
-  setUpAll(() async {
-    final Directory build = Directory.systemTemp.createTempSync(
-      'plumo_lock_child_',
-    );
-    _Child.kernel = p.join(build.path, 'child.dill');
-    final ProcessResult compiled = await Process.run(_dart(), <String>[
-      'compile',
-      'kernel',
-      'test/support/data_root_lock_child.dart',
-      '-o',
-      _Child.kernel,
-    ]);
-    expect(compiled.exitCode, 0, reason: '${compiled.stderr}');
-    addTearDown(() => build.deleteSync(recursive: true));
-  });
+  setUpAll(LockChild.compile);
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('plumo_locks_');
@@ -314,14 +202,14 @@ void main() {
     test(
       'contention: a second instance is busy until the first releases',
       () async {
-        final _Child first = await _Child.start(<Map<String, Object?>>[
-          _instance(instanceLock),
-          _root(rootA),
+        final LockChild first = await LockChild.start(<Map<String, Object?>>[
+          instanceStep(instanceLock),
+          rootStep(rootA),
         ]);
         expect(first.outcomes, <String>['acquired', 'acquired']);
 
-        final _Child second = await _Child.start(<Map<String, Object?>>[
-          _instance(instanceLock),
+        final LockChild second = await LockChild.start(<Map<String, Object?>>[
+          instanceStep(instanceLock),
         ]);
         expect(second.outcomes, <String>['busy']);
         await second.release();
@@ -332,9 +220,9 @@ void main() {
         );
 
         await first.release();
-        final _Child third = await _Child.start(<Map<String, Object?>>[
-          _instance(instanceLock),
-          _root(rootA),
+        final LockChild third = await LockChild.start(<Map<String, Object?>>[
+          instanceStep(instanceLock),
+          rootStep(rootA),
         ]);
         expect(third.outcomes, <String>['acquired', 'acquired']);
         await third.release();
@@ -350,13 +238,13 @@ void main() {
         'i.lock',
       );
       Directory(p.join(temp.path, 'Other')).createSync();
-      final _Child first = await _Child.start(<Map<String, Object?>>[
-        _instance(instanceLock),
-        _root(rootA),
+      final LockChild first = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(instanceLock),
+        rootStep(rootA),
       ]);
-      final _Child other = await _Child.start(<Map<String, Object?>>[
-        _instance(otherInstance),
-        _root(rootA),
+      final LockChild other = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(otherInstance),
+        rootStep(rootA),
       ]);
       expect(other.outcomes, <String>['acquired', 'busy']);
       await other.release();
@@ -364,26 +252,26 @@ void main() {
     });
 
     test('termination releases every lock; the lock files stay', () async {
-      final _Child doomed = await _Child.start(<Map<String, Object?>>[
-        _instance(instanceLock),
-        _root(rootA),
+      final LockChild doomed = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(instanceLock),
+        rootStep(rootA),
       ]);
       expect(doomed.outcomes, <String>['acquired', 'acquired']);
       await doomed.kill();
       expect(File(instanceLock).existsSync(), isTrue);
 
-      final _Child next = await _Child.start(<Map<String, Object?>>[
-        _instance(instanceLock),
-        _root(rootA),
+      final LockChild next = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(instanceLock),
+        rootStep(rootA),
       ]);
       expect(next.outcomes, <String>['acquired', 'acquired']);
       await next.release();
     });
 
     test('an exit without release frees the locks too', () async {
-      final _Child first = await _Child.start(<Map<String, Object?>>[
-        _instance(instanceLock),
-        _root(rootA),
+      final LockChild first = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(instanceLock),
+        rootStep(rootA),
       ]);
       await first.exitWithoutRelease();
       final InstanceLock lock = await takeInstance();
@@ -392,15 +280,15 @@ void main() {
     });
 
     test('concurrent startup: exactly one of several instances wins', () async {
-      final List<_Child> children = await Future.wait(<Future<_Child>>[
+      final List<LockChild> children = await Future.wait(<Future<LockChild>>[
         for (int i = 0; i < 4; i++)
-          _Child.start(<Map<String, Object?>>[
-            _instance(instanceLock),
-            _root(rootA),
+          LockChild.start(<Map<String, Object?>>[
+            instanceStep(instanceLock),
+            rootStep(rootA),
           ]),
       ]);
       final List<List<String>> outcomes = <List<String>>[
-        for (final _Child c in children) c.outcomes,
+        for (final LockChild c in children) c.outcomes,
       ];
       expect(
         outcomes.where((List<String> o) => o.first == 'acquired'),
@@ -416,7 +304,7 @@ void main() {
         hasLength(3),
         reason: 'busy instances stop before any root lock',
       );
-      for (final _Child c in children) {
+      for (final LockChild c in children) {
         await c.release();
       }
     });
@@ -433,22 +321,22 @@ void main() {
       Directory(destination).createSync();
 
       // The moving instance holds both roots, source first.
-      final _Child mover = await _Child.start(<Map<String, Object?>>[
-        _instance(instanceLock),
-        _migration(rootA, destination, kind: 'created'),
+      final LockChild mover = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(instanceLock),
+        migrationStep(rootA, destination, kind: 'created'),
       ]);
       expect(mover.outcomes, <String>['acquired', 'acquired']);
 
       // Neither another instance nor another bootstrap gets in.
-      final _Child sameBootstrap = await _Child.start(<Map<String, Object?>>[
-        _instance(instanceLock),
-      ]);
+      final LockChild sameBootstrap = await LockChild.start(
+        <Map<String, Object?>>[instanceStep(instanceLock)],
+      );
       expect(sameBootstrap.outcomes, <String>['busy']);
       await sameBootstrap.release();
       for (final String root in <String>[rootA, destination]) {
-        final _Child outsider = await _Child.start(<Map<String, Object?>>[
-          _instance(otherInstance),
-          _root(root, kind: 'created'),
+        final LockChild outsider = await LockChild.start(<Map<String, Object?>>[
+          instanceStep(otherInstance),
+          rootStep(root, kind: 'created'),
         ]);
         expect(outsider.outcomes, <String>['acquired', 'busy'], reason: root);
         await outsider.release();
@@ -457,9 +345,9 @@ void main() {
       // The restart: the process ends and every lock goes with it. The
       // next instance takes them again, in the same order, and goes on.
       await mover.exitWithoutRelease();
-      final _Child resumed = await _Child.start(<Map<String, Object?>>[
-        _instance(instanceLock),
-        _migration(rootA, destination, kind: 'created'),
+      final LockChild resumed = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(instanceLock),
+        migrationStep(rootA, destination, kind: 'created'),
       ]);
       expect(resumed.outcomes, <String>['acquired', 'acquired']);
       await resumed.release();
@@ -473,9 +361,9 @@ void main() {
         'i.lock',
       );
       Directory(p.join(temp.path, 'Other')).createSync();
-      final _Child holder = await _Child.start(<Map<String, Object?>>[
-        _instance(otherInstance),
-        _root(rootB),
+      final LockChild holder = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(otherInstance),
+        rootStep(rootB),
       ]);
       final InstanceLock lock = await takeInstance();
       expect(
@@ -483,9 +371,9 @@ void main() {
         isA<LockBusy<MigrationLocks>>(),
       );
       // The source was released when the destination failed.
-      final _Child prober = await _Child.start(<Map<String, Object?>>[
-        _instance(p.join(temp.path, 'Other', 'Plumo', 'j.lock')),
-        _root(rootA),
+      final LockChild prober = await LockChild.start(<Map<String, Object?>>[
+        instanceStep(p.join(temp.path, 'Other', 'Plumo', 'j.lock')),
+        rootStep(rootA),
       ]);
       expect(prober.outcomes, <String>['acquired', 'acquired']);
       await prober.release();

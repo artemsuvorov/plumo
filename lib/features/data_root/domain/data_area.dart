@@ -112,6 +112,16 @@ final class AreaLayout {
   final String indexes;
   final String linkJournals;
   final String linkOffers;
+
+  /// Every area's path in this layout.
+  List<String> get allPaths => <String>[
+    registry,
+    settings,
+    workspace,
+    indexes,
+    linkJournals,
+    linkOffers,
+  ];
 }
 
 /// [relative], an area path with `/` separators, inside [root].

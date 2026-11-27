@@ -131,6 +131,12 @@ final class InstanceLock extends HeldLock {
 
   final List<RootLock> _roots = <RootLock>[];
 
+  /// The root locks taken under it that are still held.
+  List<RootLock> get roots => <RootLock>[
+    for (final RootLock root in _roots)
+      if (root.isHeld) root,
+  ];
+
   /// Releases every root lock taken under it, the latest first, then
   /// itself: what a normal shutdown calls.
   @override
