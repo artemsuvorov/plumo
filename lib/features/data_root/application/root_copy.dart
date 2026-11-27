@@ -43,6 +43,10 @@ import '../data/root_manifest_reader.dart';
 import '../domain/data_root_records.dart';
 import '../domain/root_manifest.dart';
 import 'data_root_manager.dart';
+import 'root_cleanup.dart';
+
+export 'root_cleanup.dart'
+    show DiscardOutcome, Discarded, DiscardRefused, DiscardIncomplete;
 
 /// Why a copy did not finish.
 enum CopyProblem {
@@ -138,42 +142,6 @@ final class CopyNotDone extends CopyOutcome {
       'CopyNotDone($problem, $kind: $detail, cleanedUp: $cleanedUp)';
 }
 
-/// What discarding a copy gave.
-sealed class DiscardOutcome {
-  const DiscardOutcome();
-}
-
-/// The destination holds only its lock file, and neither root holds this
-/// move's lease.
-final class Discarded extends DiscardOutcome {
-  const Discarded();
-
-  @override
-  String toString() => 'Discarded';
-}
-
-/// Nothing was deleted: the destination's content cannot be proven to be
-/// this move's copy.
-final class DiscardRefused extends DiscardOutcome {
-  const DiscardRefused(this.reason);
-
-  final String reason;
-
-  @override
-  String toString() => 'DiscardRefused($reason)';
-}
-
-/// Some of the copy could not be deleted; its lease stays. Try again
-/// later.
-final class DiscardIncomplete extends DiscardOutcome {
-  const DiscardIncomplete(this.leftovers);
-
-  final List<String> leftovers;
-
-  @override
-  String toString() => 'DiscardIncomplete($leftovers)';
-}
-
 /// Called after each named step of a copy, and at the copier's own steps
 /// ([CopyHook]), for tests. Steps: `prepared`, `destinationLease`,
 /// `sourceLease`, `manifest`, `copied`, `sourceRechecked`,
@@ -227,13 +195,21 @@ final class RootCopy {
       final List<String> left = <String>[
         ...?await copier?.removeCreated(),
         if (markerWritten &&
-            !await _delete(destination, DataRootFileNames.marker))
+            !await deleteRootFile(
+              destination,
+              DataRootFileNames.marker,
+              syncDirectory: syncDirectory,
+            ))
           DataRootFileNames.marker,
       ];
       final bool cleanedUp =
           left.isEmpty &&
-          await _removeLease(destination, move.id) &&
-          await _removeLease(source, move.id);
+          await removeMoveLease(
+            destination,
+            move.id,
+            syncDirectory: syncDirectory,
+          ) &&
+          await removeMoveLease(source, move.id, syncDirectory: syncDirectory);
       return CopyNotDone(
         problem,
         detail,
@@ -386,44 +362,19 @@ final class RootCopy {
     }
   }
 
-  /// Discards what a copy of [move] left in its destination, as after a
-  /// crash, holding [locks]: everything but the lock file, never
-  /// following a link, but only if the destination's lease names [move];
-  /// then that lease, then the source's if it names [move]. A destination
-  /// without a lease is accepted only if it holds nothing but its lock
-  /// file. The source's content is never touched.
-  Future<DiscardOutcome> discard(RootMove move, MigrationLocks locks) async {
+  /// Discards what a copy of [move] left, as after a crash, holding
+  /// [locks]; see [discardCopy].
+  Future<DiscardOutcome> discard(RootMove move, MigrationLocks locks) {
     final String? wrongLocks = _wrongLocks(move, locks);
     if (wrongLocks != null) {
-      return DiscardRefused(wrongLocks);
+      return Future<DiscardOutcome>.value(DiscardRefused(wrongLocks));
     }
-    final String destination = move.destination.path;
-    final RecordRead<MigrationLease> lease = await readRecord(
-      File(p.join(destination, DataRootFileNames.lease)),
-      MigrationLease.fromJson,
+    return discardCopy(
+      move,
+      source: locks.source,
+      destination: locks.destination,
+      syncDirectory: syncDirectory,
     );
-    switch (lease) {
-      case RecordFound<MigrationLease>(:final MigrationLease record)
-          when record.moveId == move.id && record.role == LeaseRole.destination:
-        final List<String> left = await _emptyRoot(destination);
-        if (left.isNotEmpty) {
-          return DiscardIncomplete(left);
-        }
-        if (!await _delete(destination, DataRootFileNames.lease)) {
-          return const DiscardIncomplete(<String>[DataRootFileNames.lease]);
-        }
-      case RecordMissing<MigrationLease>():
-        final String? content = await _contentBesideLock(destination);
-        if (content != null) {
-          return DiscardRefused('no lease, but $content is there');
-        }
-      default:
-        return DiscardRefused('the destination lease is $lease');
-    }
-    if (!await _removeLease(move.source.path, move.id)) {
-      return const DiscardIncomplete(<String>['the source lease']);
-    }
-    return const Discarded();
   }
 
   /// Why [move] and [locks] cannot start a copy, or null.
@@ -444,7 +395,7 @@ final class RootCopy {
         marker.record.state != MarkerState.active) {
       return 'the source marker is $marker';
     }
-    final String? content = await _contentBesideLock(move.destination.path);
+    final String? content = await contentBesideLock(move.destination.path);
     if (content != null) {
       return 'the destination holds $content';
     }
@@ -467,92 +418,4 @@ final class RootCopy {
     lease.toJson(),
     syncDirectory: syncDirectory,
   );
-
-  /// Removes [root]'s lease if it names [move]; true if none is left
-  /// that does. A lease of another move is left alone.
-  Future<bool> _removeLease(String root, MoveId move) async {
-    final RecordRead<MigrationLease> lease = await readRecord(
-      File(p.join(root, DataRootFileNames.lease)),
-      MigrationLease.fromJson,
-    );
-    if (lease is RecordMissing<MigrationLease>) {
-      return true;
-    }
-    if (lease is! RecordFound<MigrationLease> || lease.record.moveId != move) {
-      return true;
-    }
-    return _delete(root, DataRootFileNames.lease);
-  }
-
-  /// Deletes the file [name] in [root]; true if it is gone.
-  Future<bool> _delete(String root, String name) async {
-    final File file = File(p.join(root, name));
-    try {
-      if (await file.exists()) {
-        await file.delete();
-      }
-      await syncDirectory?.call(Directory(root));
-      return true;
-    } on FileSystemException {
-      return false;
-    }
-  }
-}
-
-/// Deletes everything in [root] but its lock file and lease, without
-/// following links: a link is removed as a link. Returns what could not
-/// be deleted.
-Future<List<String>> _emptyRoot(String root) async {
-  final List<String> left = <String>[];
-  Future<void> clear(Directory folder, String relative) async {
-    final List<FileSystemEntity> entries;
-    try {
-      entries = await folder.list(followLinks: false).toList();
-    } on FileSystemException {
-      left.add(relative.isEmpty ? '.' : relative);
-      return;
-    }
-    for (final FileSystemEntity entry in entries) {
-      final String name = p.basename(entry.path);
-      final String path = relative.isEmpty ? name : '$relative/$name';
-      if (relative.isEmpty &&
-          (name == DataRootFileNames.rootLock ||
-              name == DataRootFileNames.lease)) {
-        continue;
-      }
-      try {
-        switch (entry) {
-          case Link():
-            await entry.delete();
-          case Directory():
-            await clear(entry, path);
-            await entry.delete();
-          default:
-            await entry.delete();
-        }
-      } on FileSystemException {
-        left.add(path);
-      }
-    }
-  }
-
-  await clear(Directory(root), '');
-  return left;
-}
-
-/// Null if [root] holds nothing but its lock file; otherwise names what
-/// is there.
-Future<String?> _contentBesideLock(String root) async {
-  final List<FileSystemEntity> entries;
-  try {
-    entries = await Directory(root).list(followLinks: false).toList();
-  } on FileSystemException catch (error) {
-    return describeFileFailure(error);
-  }
-  for (final FileSystemEntity entry in entries) {
-    if (p.basename(entry.path) != DataRootFileNames.rootLock) {
-      return p.basename(entry.path);
-    }
-  }
-  return null;
 }
