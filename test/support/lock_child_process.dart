@@ -98,9 +98,32 @@ final class LockChild {
   }
 
   /// Terminates the process (TerminateProcess on Windows): no unwinding.
-  Future<void> kill() async {
+  /// Terminates the child, then waits until each of [released] can be
+  /// locked again. Windows releases a terminated process's locks after a
+  /// delay that "depends upon available system resources" (LockFileEx),
+  /// so a busy machine may report them held for a moment longer.
+  Future<void> kill({List<String> released = const <String>[]}) async {
     _process.kill(ProcessSignal.sigkill);
     await _process.exitCode;
+    for (final String lockFile in released) {
+      final DateTime giveUp = DateTime.now().add(const Duration(seconds: 5));
+      while (true) {
+        final RandomAccessFile handle = await File(lockFile)
+            .open(mode: FileMode.append);
+        try {
+          await handle.lock(FileLock.exclusive);
+          await handle.unlock();
+          break;
+        } on FileSystemException {
+          if (DateTime.now().isAfter(giveUp)) {
+            rethrow;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        } finally {
+          await handle.close();
+        }
+      }
+    }
   }
 }
 

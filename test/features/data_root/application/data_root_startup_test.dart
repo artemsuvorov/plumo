@@ -535,7 +535,12 @@ void main() {
         instanceStep(at.instanceLockFile),
         rootStep(at.defaultRoot),
       ]);
-      await doomed.kill();
+      await doomed.kill(
+        released: <String>[
+          at.instanceLockFile,
+          p.join(at.defaultRoot, DataRootFileNames.rootLock),
+        ],
+      );
       expect(await startup().run(), isA<StartupReady>());
     });
   });

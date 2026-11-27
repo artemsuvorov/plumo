@@ -257,7 +257,12 @@ void main() {
         rootStep(rootA),
       ]);
       expect(doomed.outcomes, <String>['acquired', 'acquired']);
-      await doomed.kill();
+      await doomed.kill(
+        released: <String>[
+          instanceLock,
+          p.join(rootA, DataRootFileNames.rootLock),
+        ],
+      );
       expect(File(instanceLock).existsSync(), isTrue);
 
       final LockChild next = await LockChild.start(<Map<String, Object?>>[
