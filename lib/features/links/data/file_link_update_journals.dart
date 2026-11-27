@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/atomic_file.dart';
 import '../../../core/directory_sync.dart';
+import '../../../core/write_gate.dart';
 import '../application/link_update_journals.dart';
 import '../domain/link_update.dart';
 
@@ -40,6 +41,47 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
   final Future<void> Function(File file) _deleteFile;
 
   static Future<void> _delete(File file) => file.delete();
+
+  final WriteGate _gate = WriteGate();
+
+  /// Stops new writes and waits for those in flight, for a data-root move
+  /// (ADR-016). A write after it throws [StoreClosedForMove]; sweeps are
+  /// skipped.
+  Future<void> closeForMove() => _gate.close();
+
+  /// The journals in [root] that cannot be read, as `<vault>/<file>`, with
+  /// why. Reads only: unlike [list], it removes no leftover temporary
+  /// file, and quarantined records, kept as they are, are not checked.
+  static Future<Map<String, String>> problemsIn(Directory root) async {
+    final Map<String, String> problems = <String, String>{};
+    if (!await root.exists()) {
+      return problems;
+    }
+    await for (final FileSystemEntity folder in root.list()) {
+      if (folder is! Directory) {
+        continue;
+      }
+      final String vault = p.basename(folder.path);
+      await for (final FileSystemEntity entry in folder.list()) {
+        final String name = p.basename(entry.path);
+        if (entry is! File || !name.endsWith(_extension)) {
+          continue;
+        }
+        final String id = name.substring(0, name.length - _extension.length);
+        try {
+          final LinkUpdateJournal journal = LinkUpdateJournal.decode(
+            await entry.readAsString(),
+          );
+          if (journal.id != id || journal.vault != vault) {
+            problems['$vault/$name'] = 'it belongs to another update';
+          }
+        } on Object catch (error) {
+          problems['$vault/$name'] = '$error';
+        }
+      }
+    }
+    return problems;
+  }
 
   static const String _extension = '.json';
 
@@ -112,7 +154,10 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
   /// written. Any failure throws [JournalWriteFailed], which stops the
   /// update before its notes.
   @override
-  Future<void> save(LinkUpdateJournal journal) async {
+  Future<void> save(LinkUpdateJournal journal) =>
+      _gate.run(() => _save(journal));
+
+  Future<void> _save(LinkUpdateJournal journal) async {
     final File file = _fileOf(journal.vault, journal.id);
     final bool existed = file.existsSync();
     try {
@@ -161,7 +206,10 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
   }
 
   @override
-  Future<void> delete(String vault, String id) async {
+  Future<void> delete(String vault, String id) =>
+      _gate.run(() => _deleteJournal(vault, id));
+
+  Future<void> _deleteJournal(String vault, String id) async {
     final File file = _fileOf(vault, id);
     try {
       if (file.existsSync()) {
@@ -188,7 +236,10 @@ final class FileLinkUpdateJournals implements LinkUpdateJournals {
   /// original is removed. If any step fails, the original stays where it
   /// was, still active, and this throws [JournalWriteFailed].
   @override
-  Future<String> quarantine(String vault, String id) async {
+  Future<String> quarantine(String vault, String id) =>
+      _gate.run(() => _quarantine(vault, id));
+
+  Future<String> _quarantine(String vault, String id) async {
     final File original = _fileOf(vault, id);
     final File copy;
     try {

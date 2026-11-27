@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/atomic_file.dart';
 import '../../../core/directory_sync.dart';
+import '../../../core/write_gate.dart';
 import '../../vaults/domain/vault.dart';
 import '../application/link_offer_store.dart';
 
@@ -22,6 +23,36 @@ final class FileLinkOfferStore implements LinkOfferStore {
   final Directory _root;
   final DirectorySync? _sync;
   final DateTime Function() _now;
+  final WriteGate _gate = WriteGate();
+
+  /// Stops new writes and waits for those in flight, for a data-root move
+  /// (ADR-016). A write after it throws [StoreClosedForMove]; sweeps are
+  /// skipped.
+  Future<void> closeForMove() => _gate.close();
+
+  /// The pending-relocation records in [folder] that cannot be read, by
+  /// file name, with why. Reads only; [load] would move a damaged record
+  /// aside. Records already moved aside are not records.
+  static Future<Map<String, String>> problemsIn(Directory folder) async {
+    final Map<String, String> problems = <String, String>{};
+    if (!await folder.exists()) {
+      return problems;
+    }
+    await for (final FileSystemEntity entry in folder.list()) {
+      final String name = p.basename(entry.path);
+      if (entry is! File || !_recordName.hasMatch(name)) {
+        continue;
+      }
+      try {
+        decodePendingRelocations(await entry.readAsString());
+      } on Exception catch (error) {
+        problems[name] = '$error';
+      }
+    }
+    return problems;
+  }
+
+  static final RegExp _recordName = RegExp(r'^[0-9a-f]{32}\.json$');
 
   File _fileOf(String vault) => File(p.join(_root.path, '$vault.json'));
 
@@ -82,7 +113,10 @@ final class FileLinkOfferStore implements LinkOfferStore {
   }
 
   @override
-  Future<void> save(String vault, List<PendingRelocation> pending) async {
+  Future<void> save(String vault, List<PendingRelocation> pending) =>
+      _gate.run(() => _save(vault, pending));
+
+  Future<void> _save(String vault, List<PendingRelocation> pending) async {
     final File file = _fileOf(vault);
     try {
       if (file.existsSync() && !_readable(file)) {
@@ -122,7 +156,9 @@ final class FileLinkOfferStore implements LinkOfferStore {
 
   /// Deletes what is kept for [vault], when the vault is removed: pending
   /// relocations hold no note content, and their notes are not changed.
-  void forget(VaultId vault) {
+  void forget(VaultId vault) => _gate.runSyncIfOpen(() => _forget(vault));
+
+  void _forget(VaultId vault) {
     if (!_root.existsSync()) {
       return;
     }
@@ -138,7 +174,9 @@ final class FileLinkOfferStore implements LinkOfferStore {
 
   /// Deletes what is kept for vaults not in [known], left behind when the
   /// app stopped between removing a vault and deleting its data.
-  void sweep(Set<VaultId> known) {
+  void sweep(Set<VaultId> known) => _gate.runSyncIfOpen(() => _sweep(known));
+
+  void _sweep(Set<VaultId> known) {
     if (!_root.existsSync()) {
       return;
     }

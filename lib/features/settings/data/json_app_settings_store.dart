@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../core/atomic_file.dart';
+import '../../../core/write_gate.dart';
 import '../../notes/domain/editor_mode.dart';
 import '../domain/app_settings.dart';
 
@@ -22,6 +23,39 @@ class JsonAppSettingsStore implements AppSettingsStore {
   final File _file;
   final DateTime Function() _clock;
   bool _readOnly = false;
+  final WriteGate _gate = WriteGate();
+
+  /// Stops new saves and waits for one in flight, for a data-root move
+  /// (ADR-016). A save after it throws [StoreClosedForMove].
+  Future<void> closeForMove() => _gate.close();
+
+  /// What is wrong with the settings in [file], or null when they can be
+  /// used: missing (defaults), readable, or from a newer Plumo (kept as
+  /// they are). Reads only; [load] would set a damaged file aside.
+  static Future<String?> problemIn(File file) async {
+    final String text;
+    try {
+      if (!await file.exists()) {
+        return null;
+      }
+      text = await file.readAsString();
+    } on FileSystemException catch (error) {
+      return 'cannot be read: ${error.message}';
+    } on FormatException {
+      return 'is not UTF-8 text';
+    }
+    try {
+      final Map<String, Object?> json =
+          jsonDecode(text)! as Map<String, Object?>;
+      final int version = json['version']! as int;
+      if (version <= formatVersion) {
+        _decode(json);
+      }
+      return null;
+    } on Object catch (error) {
+      return 'is damaged: $error';
+    }
+  }
 
   @override
   Future<SettingsLoad> load() async {
@@ -65,7 +99,9 @@ class JsonAppSettingsStore implements AppSettingsStore {
   }
 
   @override
-  Future<void> save(AppSettings settings) async {
+  Future<void> save(AppSettings settings) => _gate.run(() => _save(settings));
+
+  Future<void> _save(AppSettings settings) async {
     if (_readOnly) {
       throw const SettingsNotSaved(
         'the stored settings file is kept unchanged in this session',

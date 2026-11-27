@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../core/atomic_file.dart';
+import '../../../core/write_gate.dart';
 import '../domain/vault.dart';
 import '../domain/vault_registry.dart';
 
@@ -12,6 +13,11 @@ class JsonVaultRegistry implements VaultRegistry {
   static const int formatVersion = 1;
 
   final File _file;
+  final WriteGate _gate = WriteGate();
+
+  /// Stops new saves and waits for one in flight, for a data-root move
+  /// (ADR-016). A save after it throws [StoreClosedForMove].
+  Future<void> closeForMove() => _gate.close();
 
   @override
   Future<List<Vault>> load() async {
@@ -35,7 +41,9 @@ class JsonVaultRegistry implements VaultRegistry {
   }
 
   @override
-  Future<void> save(List<Vault> vaults) async {
+  Future<void> save(List<Vault> vaults) => _gate.run(() => _save(vaults));
+
+  Future<void> _save(List<Vault> vaults) async {
     await _file.parent.create(recursive: true);
     final String text = const JsonEncoder.withIndent('  ')
         .convert(<String, Object>{

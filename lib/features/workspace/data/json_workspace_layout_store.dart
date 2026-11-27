@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../../core/atomic_file.dart';
+import '../../../core/write_gate.dart';
 import '../../notes/domain/editor_mode.dart';
 import '../../vaults/domain/vault.dart';
 import '../../vaults/domain/vault_path.dart';
@@ -28,13 +29,50 @@ class JsonWorkspaceLayoutStore implements WorkspaceLayoutStore {
 
   /// Vaults whose file must not be written this session.
   final Set<String> _keep = <String>{};
+  final WriteGate _gate = WriteGate();
+
+  /// Stops new writes and waits for those in flight, for a data-root move
+  /// (ADR-016). A write after it throws [StoreClosedForMove]; sweeps are
+  /// skipped.
+  Future<void> closeForMove() => _gate.close();
+
+  /// The saved layouts in [folder] that cannot be used, by file name, with
+  /// why. Reads only; [load] would set a damaged file aside. A layout from
+  /// a newer Plumo is kept as it is, and copies already set aside are not
+  /// layouts.
+  static Future<Map<String, String>> problemsIn(Directory folder) async {
+    final Map<String, String> problems = <String, String>{};
+    if (!await folder.exists()) {
+      return problems;
+    }
+    await for (final FileSystemEntity entry in folder.list()) {
+      final String name = p.basename(entry.path);
+      if (entry is! File || !_layoutName.hasMatch(name)) {
+        continue;
+      }
+      try {
+        final Map<String, Object?> json =
+            jsonDecode(await entry.readAsString())! as Map<String, Object?>;
+        if ((json['version']! as int) <= formatVersion) {
+          _decode(json);
+        }
+      } on Object catch (error) {
+        problems[name] = '$error';
+      }
+    }
+    return problems;
+  }
+
+  static final RegExp _layoutName = RegExp(r'^[0-9a-f]{32}\.json$');
 
   File _fileOf(VaultId vault) =>
       File(p.join(_folder.path, '${vault.value}.json'));
 
   /// Deletes the saved layout of [vault] (and any unreadable copy set
   /// aside), for a vault being removed.
-  Future<void> forget(VaultId vault) async {
+  Future<void> forget(VaultId vault) => _gate.run(() => _forget(vault));
+
+  Future<void> _forget(VaultId vault) async {
     if (!await _folder.exists()) {
       return;
     }
@@ -48,7 +86,9 @@ class JsonWorkspaceLayoutStore implements WorkspaceLayoutStore {
   }
 
   /// Deletes the saved layouts of vaults not in [known]. Best effort.
-  void sweep(Set<VaultId> known) {
+  void sweep(Set<VaultId> known) => _gate.runSyncIfOpen(() => _sweep(known));
+
+  void _sweep(Set<VaultId> known) {
     if (!_folder.existsSync()) {
       return;
     }
@@ -100,7 +140,10 @@ class JsonWorkspaceLayoutStore implements WorkspaceLayoutStore {
   }
 
   @override
-  Future<void> save(VaultId vault, WorkspaceSnapshot snapshot) async {
+  Future<void> save(VaultId vault, WorkspaceSnapshot snapshot) =>
+      _gate.run(() => _save(vault, snapshot));
+
+  Future<void> _save(VaultId vault, WorkspaceSnapshot snapshot) async {
     if (_keep.contains(vault.value)) {
       throw const LayoutNotSaved(
         'the saved layout is kept unchanged in this session',

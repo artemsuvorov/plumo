@@ -3,6 +3,8 @@
 /// holds, and what valid means for it, stay with its subsystem.
 library;
 
+import 'package:path/path.dart' as p;
+
 /// How an area may be treated when its data cannot be used.
 enum AreaGroup {
   /// Never discarded automatically: registry, settings, workspace state,
@@ -110,4 +112,23 @@ final class AreaLayout {
   final String indexes;
   final String linkJournals;
   final String linkOffers;
+}
+
+/// [relative], an area path with `/` separators, inside [root].
+String resolveAreaPath(String root, String relative) =>
+    p.joinAll(<String>[root, ...p.posix.split(relative)]);
+
+/// Turns a subsystem's read-only check, its problems by file, into a
+/// validation result of [group].
+AreaValidation validationOf(Map<String, String> problems, AreaGroup group) {
+  if (problems.isEmpty) {
+    return const AreaValid();
+  }
+  final String reason = <String>[
+    for (final MapEntry<String, String> e in problems.entries)
+      '${e.key}: ${e.value}',
+  ].join('; ');
+  return group == AreaGroup.durable
+      ? AreaInvalid(reason)
+      : AreaRebuildable(reason);
 }

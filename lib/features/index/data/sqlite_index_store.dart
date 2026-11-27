@@ -150,8 +150,18 @@ final class SqliteIndexStore implements IndexStore {
     }
   }
 
+  /// Closes the database as one complete file: the write-ahead log is
+  /// checkpointed into it and truncated first, so a copy of the folder,
+  /// as a data-root move makes, holds the whole index (ADR-016).
   @override
-  void close() => _db.close();
+  void close() {
+    try {
+      _db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    } on SqliteException {
+      // Closing still checkpoints what it can; the index is rebuildable.
+    }
+    _db.close();
+  }
 
   /// False while a rebuild has not finished, also after a crash in one.
   @override
