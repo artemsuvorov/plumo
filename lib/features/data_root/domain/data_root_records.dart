@@ -118,7 +118,13 @@ enum RootMode {
   standard('default'),
 
   /// A folder the user chose, by its absolute path.
-  custom('custom');
+  custom('custom'),
+
+  /// The Roaming folder of an installation before ADR-016, in its legacy
+  /// layout. Recorded only while a move from it is copying or rolling
+  /// back; before that move and after it is undone there is no bootstrap
+  /// (ADR-016, section 8).
+  legacy('legacy');
 
   const RootMode(this.json);
 
@@ -184,6 +190,7 @@ final class RootMove {
     required this.source,
     required this.destination,
     required this.startedAt,
+    this.legacySource = false,
   }) {
     if (source.rootId == destination.rootId) {
       throw ArgumentError('a move needs a new root ID for its destination');
@@ -201,6 +208,11 @@ final class RootMove {
   /// In UTC.
   final DateTime startedAt;
 
+  /// Whether the source is the Roaming folder of an installation before
+  /// ADR-016: it has no marker, its layout is the legacy one, and its ID
+  /// exists only in this move's records.
+  final bool legacySource;
+
   /// The same move, one state further.
   RootMove withState(MoveState next) => RootMove(
     id: id,
@@ -208,6 +220,7 @@ final class RootMove {
     source: source,
     destination: destination,
     startedAt: startedAt,
+    legacySource: legacySource,
   );
 
   @override
@@ -217,10 +230,12 @@ final class RootMove {
       other.state == state &&
       other.source == source &&
       other.destination == destination &&
-      other.startedAt == startedAt;
+      other.startedAt == startedAt &&
+      other.legacySource == legacySource;
 
   @override
-  int get hashCode => Object.hash(id, state, source, destination, startedAt);
+  int get hashCode =>
+      Object.hash(id, state, source, destination, startedAt, legacySource);
 }
 
 /// `bootstrap.json` (ADR-016, section 3): only what finds the root, and the
@@ -239,6 +254,14 @@ final class Bootstrap {
       throw ArgumentError.value(customPath, 'customPath', 'empty');
     }
     final RootMove? move = this.move;
+    final bool legacyInUse =
+        move != null && move.legacySource && !move.state.usesDestination;
+    if ((mode == RootMode.legacy) != legacyInUse) {
+      throw ArgumentError(
+        'the legacy mode, and only it, records a move from the legacy '
+        'folder that still uses it',
+      );
+    }
     if (move != null) {
       final RootId inUse = move.state.usesDestination
           ? move.destination.rootId
@@ -306,6 +329,7 @@ Map<String, Object?> _moveToJson(RootMove move) => <String, Object?>{
   'source': _locationToJson(move.source),
   'destination': _locationToJson(move.destination),
   'startedAt': move.startedAt.toUtc().toIso8601String(),
+  if (move.legacySource) 'sourceLayout': 'legacy',
 };
 
 RootMove _moveFromJson(Map<String, Object?> json) => RootMove(
@@ -314,6 +338,11 @@ RootMove _moveFromJson(Map<String, Object?> json) => RootMove(
   source: _locationFromJson(_object(json['source'], 'source')),
   destination: _locationFromJson(_object(json['destination'], 'destination')),
   startedAt: _time(json, 'startedAt'),
+  legacySource: switch (json['sourceLayout']) {
+    null => false,
+    'legacy' => true,
+    _ => throw const DataRootRecordUnreadable('unknown source layout'),
+  },
 );
 
 Map<String, Object?> _locationToJson(RootLocation location) =>
