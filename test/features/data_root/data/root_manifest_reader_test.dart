@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:plumo/features/data_root/data/file_failures.dart';
 import 'package:plumo/features/data_root/data/root_manifest_reader.dart';
+import 'package:plumo/features/data_root/domain/data_area.dart';
 import 'package:plumo/features/data_root/domain/root_manifest.dart';
 
 /// SHA-256 of "abc" (FIPS 180-2, appendix B.1).
@@ -127,6 +128,62 @@ void main() {
       ),
     );
   }, skip: Platform.isWindows ? false : 'POSIX locks are advisory');
+
+  group('mapped', () {
+    const ManifestFile f = ManifestFile(size: 1, sha256: 'x');
+
+    test('moves paths and adds the folders they need', () {
+      final RootManifest legacy = RootManifest(
+        files: <String, ManifestFile>{
+          'vault_registry.json': f,
+          'link_updates/v/j.json': f,
+          'other.txt': f,
+        },
+        folders: <String>{'link_updates', 'link_updates/v', 'workspace'},
+      );
+      final RootManifest moved = legacy.mapped(legacyToDataRoot);
+      expect(moved.files.keys.toSet(), <String>{
+        'vaults/registry.json',
+        'links/journals/v/j.json',
+        'other.txt',
+      });
+      expect(moved.folders, <String>{
+        'vaults',
+        'links',
+        'links/journals',
+        'links/journals/v',
+        'workspace',
+      });
+    });
+
+    test('refuses two entries on one path, or a file on a folder', () {
+      expect(
+        () => RootManifest(
+          files: <String, ManifestFile>{'a': f, 'b': f},
+          folders: <String>{},
+        ).mapped((String _) => 'c'),
+        throwsArgumentError,
+      );
+      expect(
+        () => RootManifest(
+          files: <String, ManifestFile>{'vaults': f, 'vault_registry.json': f},
+          folders: <String>{},
+        ).mapped(legacyToDataRoot),
+        throwsArgumentError,
+      );
+    });
+
+    test('the legacy mapping covers every area and nothing else', () {
+      for (int i = 0; i < AreaLayout.legacy.allPaths.length; i++) {
+        expect(
+          legacyToDataRoot(AreaLayout.legacy.allPaths[i]),
+          AreaLayout.dataRoot.allPaths[i],
+        );
+      }
+      expect(legacyToDataRoot('link_updatesX/a'), 'link_updatesX/a');
+      expect(legacyToDataRoot('settings.json.bak'), 'settings.json.bak');
+    });
+  });
 
   group('differences', () {
     RootManifest manifest(Map<String, String> files, Set<String> folders) =>

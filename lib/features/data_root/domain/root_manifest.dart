@@ -54,6 +54,41 @@ final class RootManifest {
     (int longest, String path) => path.length > longest ? path.length : longest,
   );
 
+  /// This manifest with every path moved by [map], as a copy under [map]
+  /// must hold it: each folder a mapped path needs is included. Throws
+  /// [ArgumentError] if two entries would land on one path, or a file on a
+  /// folder's path.
+  RootManifest mapped(String Function(String path) map) {
+    final Map<String, ManifestFile> mappedFiles = <String, ManifestFile>{};
+    final Set<String> mappedFolders = <String>{};
+    void addParents(String path) {
+      final List<String> parts = path.split('/');
+      for (int i = 1; i < parts.length; i++) {
+        mappedFolders.add(parts.take(i).join('/'));
+      }
+    }
+
+    for (final String folder in folders) {
+      final String to = map(folder);
+      mappedFolders.add(to);
+      addParents(to);
+    }
+    for (final MapEntry<String, ManifestFile> e in files.entries) {
+      final String to = map(e.key);
+      if (mappedFiles.containsKey(to)) {
+        throw ArgumentError('two files map to $to');
+      }
+      mappedFiles[to] = e.value;
+      addParents(to);
+    }
+    for (final String file in mappedFiles.keys) {
+      if (mappedFolders.contains(file)) {
+        throw ArgumentError('$file is mapped to both a file and a folder');
+      }
+    }
+    return RootManifest(files: mappedFiles, folders: mappedFolders);
+  }
+
   /// Every way [other] differs from this manifest, as readable lines for
   /// diagnostics; empty when they hold the same.
   List<String> differencesFrom(RootManifest other) {

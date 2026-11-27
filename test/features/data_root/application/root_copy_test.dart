@@ -210,6 +210,49 @@ void main() {
     },
   );
 
+  test('a legacy layout is copied onto the data-root layout and validated '
+      'there', () async {
+    // The Roaming folder's layout before ADR-016.
+    for (final String path in <String>[
+      'vaults',
+      'settings',
+      'workspace',
+      'indexes',
+      'links',
+    ]) {
+      Directory(at(source, path)).deleteSync(recursive: true);
+    }
+    write(source, 'vault_registry.json', utf8.encode('{"version":1}'));
+    write(source, 'settings.json', utf8.encode('{}'));
+    write(source, 'workspace/v.json', utf8.encode('{}'));
+    write(source, 'indexes/v/index.sqlite', <int>[1, 2, 3]);
+    write(source, 'link_updates/v/j.json', utf8.encode('{}'));
+    write(source, 'link_offers/v.json', utf8.encode('[]'));
+    write(source, 'unknown.bin', <int>[9]);
+    original = await readRootManifest(source);
+    final _Area target = _Area('vaults', AreaGroup.durable, <String>[
+      'vaults/registry.json',
+    ]);
+    final CopyOutcome outcome = await RootCopy(
+      manager: DataRootManager(<DataArea>[indexes, registry]),
+      destinationAreas: DataRootManager(<DataArea>[target]),
+      map: legacyToDataRoot,
+    ).copy(move, locks);
+    expect(outcome, isA<CopyVerified>());
+    expect(target.validated, <String>[destination]);
+    expect(registry.validated, isEmpty, reason: 'its layout is the source');
+    expect((await readRootManifest(destination)).files.keys.toSet(), <String>{
+      'vaults/registry.json',
+      'settings/settings.json',
+      'workspace/v.json',
+      'indexes/v/index.sqlite',
+      'links/journals/v/j.json',
+      'links/offers/v.json',
+      'unknown.bin',
+    });
+    await expectSourceUntouched();
+  });
+
   group('stops before writing anything', () {
     Future<void> expectNothingWritten(
       CopyOutcome outcome,

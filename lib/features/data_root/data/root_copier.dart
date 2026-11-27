@@ -72,21 +72,29 @@ final class RootCopier {
     required this.destination,
     required this.manifest,
     this.hook,
-  });
+    String Function(String path)? map,
+  }) : map = map ?? _same;
 
   final String source;
   final String destination;
   final RootManifest manifest;
   final CopyHook? hook;
 
-  /// What this copier created, oldest first, as relative paths.
+  /// Where each of the source's relative paths goes in the destination;
+  /// the same path unless the layouts differ.
+  final String Function(String path) map;
+
+  static String _same(String path) => path;
+
+  /// What this copier created, oldest first, as relative paths in the
+  /// destination.
   List<String> get created => List<String>.unmodifiable(_created);
   final List<String> _created = <String>[];
 
   /// Copies every folder, parents first, then every file. Throws
   /// [CopyException]; what was created until then stays, for [removeCreated].
   Future<void> copy() async {
-    final List<String> folders = manifest.folders.toList()..sort();
+    final List<String> folders = manifest.mapped(map).folders.toList()..sort();
     for (final String folder in folders) {
       await _guard(folder, () async {
         await hook?.call('folder:$folder');
@@ -104,14 +112,15 @@ final class RootCopier {
   }
 
   Future<void> _copyFile(String path, ManifestFile expected) async {
-    await _guard(path, () async {
+    final String to = map(path);
+    await _guard(to, () async {
       await hook?.call('file:$path');
-      final File target = File(_in(destination, path));
-      await _mustBeFree(path, target.path);
+      final File target = File(_in(destination, to));
+      await _mustBeFree(to, target.path);
       final RandomAccessFile input = await File(_in(source, path)).open();
       try {
         await target.create(exclusive: true);
-        _created.add(path);
+        _created.add(to);
         final RandomAccessFile output = await target.open(
           mode: FileMode.writeOnlyAppend,
         );

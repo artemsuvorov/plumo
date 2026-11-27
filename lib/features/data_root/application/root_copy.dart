@@ -153,6 +153,8 @@ typedef StepHook = CopyHook;
 final class RootCopy {
   RootCopy({
     required this.manager,
+    this.destinationAreas,
+    this.map,
     this.syncDirectory,
     this.hook,
     DateTime Function()? now,
@@ -160,6 +162,14 @@ final class RootCopy {
 
   /// The areas of the source, opened only to be prepared.
   final DataRootManager manager;
+
+  /// The areas as they are laid out in the destination, which validate
+  /// it; [manager]'s when both roots have one layout.
+  final DataRootManager? destinationAreas;
+
+  /// Where each of the source's paths goes in the destination, for the
+  /// one-time move from the legacy layout; the same path otherwise.
+  final String Function(String path)? map;
   final DirectorySync? syncDirectory;
   final StepHook? hook;
   final DateTime Function() _now;
@@ -256,11 +266,18 @@ final class RootCopy {
       await hook?.call('manifest');
 
       // 5. The copy.
+      final RootManifest expected;
+      try {
+        expected = map == null ? before : before.mapped(map!);
+      } on ArgumentError catch (error) {
+        return await stop(CopyProblem.copyFailed, '${error.message}');
+      }
       copier = RootCopier(
         source: source,
         destination: destination,
         manifest: before,
         hook: hook,
+        map: map,
       );
       await copier.copy();
       await hook?.call('copied');
@@ -281,7 +298,7 @@ final class RootCopy {
       } on ManifestException catch (error) {
         return await stop(CopyProblem.copyMismatch, 'the copy: $error');
       }
-      final List<String> different = before.differencesFrom(copied);
+      final List<String> different = expected.differencesFrom(copied);
       if (different.isNotEmpty) {
         return await stop(CopyProblem.copyMismatch, different.join('; '));
       }
@@ -317,14 +334,15 @@ final class RootCopy {
       await hook?.call('marker');
 
       // 9. Each area's own check of the copied data.
-      final RootValidation validation = await manager.validate(destination);
+      final DataRootManager areas = destinationAreas ?? manager;
+      final RootValidation validation = await areas.validate(destination);
       if (!validation.allowsSwitch) {
         return await stop(
           CopyProblem.destinationInvalid,
           'invalid: ${validation.blocking.join(', ')} ($validation)',
         );
       }
-      final List<String> discarded = await manager.discardRebuildable(
+      final List<String> discarded = await areas.discardRebuildable(
         destination,
         validation,
       );

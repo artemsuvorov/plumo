@@ -124,6 +124,26 @@ final class AreaLayout {
   ];
 }
 
+/// Where [path], relative to a root in the [AreaLayout.legacy] layout,
+/// goes in a root in the [AreaLayout.dataRoot] layout: each area's path
+/// to its new one, with everything below it; anything that belongs to no
+/// area keeps its path. The one-time move from the Roaming folder uses it
+/// (owner, 2026-11-28).
+String legacyToDataRoot(String path) {
+  const AreaLayout from = AreaLayout.legacy;
+  const AreaLayout to = AreaLayout.dataRoot;
+  for (int i = 0; i < from.allPaths.length; i++) {
+    final String old = from.allPaths[i];
+    if (path == old) {
+      return to.allPaths[i];
+    }
+    if (path.startsWith('$old/')) {
+      return '${to.allPaths[i]}${path.substring(old.length)}';
+    }
+  }
+  return path;
+}
+
 /// [relative], an area path with `/` separators, inside [root].
 String resolveAreaPath(String root, String relative) =>
     p.joinAll(<String>[root, ...p.posix.split(relative)]);
