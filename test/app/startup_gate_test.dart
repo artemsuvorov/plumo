@@ -11,12 +11,20 @@ import 'package:plumo/features/data_root/domain/data_root_records.dart';
 
 /// A startup that answers with the states it is given, in order.
 final class _ScriptedStartup implements AppStartup {
-  _ScriptedStartup(this.runs, {this.afterSetUp});
+  _ScriptedStartup(this.runs, {this.afterSetUp, this.afterVerification});
 
   final List<StartupState> runs;
   final StartupState? afterSetUp;
+  final StartupState Function(bool passed)? afterVerification;
   int ran = 0;
   int setUps = 0;
+  final List<bool> verified = <bool>[];
+
+  @override
+  Future<StartupState> finishVerification({required bool passed}) async {
+    verified.add(passed);
+    return afterVerification!(passed);
+  }
 
   @override
   Future<StartupState> run() async {
@@ -190,18 +198,32 @@ void main() {
       ),
     );
 
+    late _ScriptedStartup startup;
+
     /// Mounts the gate on a verifying start; the check reads real files,
-    /// so it runs in real time.
+    /// so it runs in real time. A passed check completes the move, a
+    /// failed one undoes it.
     Future<void> mount(
       WidgetTester tester,
       Future<AppStores> Function(String root, AreaLayout layout) stores,
     ) async {
+      startup = _ScriptedStartup(
+        <StartupState>[verifying()],
+        afterVerification: (bool passed) => StartupReady(
+          root: passed ? root.path : 'S',
+          layout: AreaLayout.dataRoot,
+          notice: passed ? null : MoveNotice.undone,
+        ),
+      );
       await tester.pumpWidget(
         StartupGate(
-          startup: _ScriptedStartup(<StartupState>[verifying()]),
+          startup: startup,
           appFor: (StartupReady ready) {
             built.add(ready);
-            return const SizedBox();
+            return const Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text('The app'),
+            );
           },
           readOnlyStores: stores,
         ),
@@ -231,10 +253,16 @@ void main() {
         return s;
       });
       expect(find.text('Checking moved data'), findsOne);
-      await untilShown(tester, 'The moved data passed every check.');
-      expect(built, isEmpty, reason: 'the app is not built');
+      expect(
+        startup.verified,
+        isEmpty,
+        reason: 'nothing ends before the check',
+      );
+      await untilShown(tester, 'The app');
       expect(opened, hasLength(1));
       expect(opened.single.manager.prepared, isTrue, reason: 'all closed');
+      expect(startup.verified, <bool>[true]);
+      expect(built.single.root, root.path);
     });
 
     testWidgets('damaged moved data does not pass, and nothing is changed', (
@@ -244,14 +272,25 @@ void main() {
       File(p.join(root.path, 'vaults', 'registry.json'))
           .writeAsStringSync('{"vers');
       await mount(tester, AppStores.readOnly);
-      await untilShown(
-        tester,
-        'The moved data did not pass every check. Nothing was changed.',
-      );
+      await untilShown(tester, 'Moving Plumo data was undone');
+      expect(startup.verified, <bool>[false]);
+      expect(built, isEmpty, reason: 'the user is told first');
       expect(
         File(p.join(root.path, 'vaults', 'registry.json')).readAsStringSync(),
         '{"vers',
       );
+      await tester.tap(find.text('Continue'));
+      await tester.pump();
+      expect(built.single.root, 'S');
+    });
+
+    testWidgets('a check that cannot run does not pass', (tester) async {
+      await mount(
+        tester,
+        (String r, AreaLayout l) async => throw StateError('x'),
+      );
+      await untilShown(tester, 'Moving Plumo data was undone');
+      expect(startup.verified, <bool>[false]);
     });
   });
 }

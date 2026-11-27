@@ -406,30 +406,47 @@ void main() {
       mode: state.usesDestination ? RootMode.custom : RootMode.standard,
       customPath: state.usesDestination ? destinationPath : null,
       rootId: state.usesDestination ? destination : source,
-      move: move(state),
+      move: state == MoveState.complete ? null : move(state),
     );
 
-    test('goes to migration recovery, opening neither root', () async {
+    Future<void> leaseDestination() => writeRecord(
+      File(p.join(destinationPath, DataRootFileNames.lease)),
+      MigrationLease(
+        moveId: move(MoveState.switched).id,
+        role: LeaseRole.destination,
+        otherRootId: source,
+        startedAt: _t,
+      ).toJson(),
+    );
+
+    test('copying or rolling back is undone before anything opens', () async {
       for (final MoveState state in <MoveState>[
         MoveState.copying,
-        MoveState.complete,
         MoveState.rollingBack,
       ]) {
         await writeBootstrap(bootstrapIn(state));
         final DataRootStartup s = startup();
         expect(
           await s.run(),
-          isA<StartupMigrationRecovery>(),
+          isA<StartupReady>()
+              .having((StartupReady r) => r.root, 'root', at.defaultRoot)
+              .having(
+                (StartupReady r) => r.notice,
+                'notice',
+                MoveNotice.undone,
+              ),
+          reason: state.json,
+        );
+        final RecordRead<Bootstrap> after = await readRecord(
+          File(at.bootstrapFile),
+          Bootstrap.fromJson,
+        );
+        expect(
+          (after as RecordFound<Bootstrap>).record.move,
+          isNull,
           reason: state.json,
         );
         await s.release();
-        for (final String root in <String>[at.defaultRoot, destinationPath]) {
-          expect(
-            File(p.join(root, DataRootFileNames.rootLock)).existsSync(),
-            isFalse,
-            reason: '${state.json}: $root was not opened',
-          );
-        }
       }
     });
 
@@ -437,6 +454,7 @@ void main() {
       'once switched, the destination is verified, with both roots locked',
       () async {
         await writeBootstrap(bootstrapIn(MoveState.switched));
+        await leaseDestination();
         final StartupState state = await startup().run();
         expect(
           state,
@@ -463,10 +481,25 @@ void main() {
       },
     );
 
-    test('a switched move to the wrong destination stops', () async {
+    test('a switched move whose destination is not the copy is undone, '
+        'and the destination is left as it is', () async {
       await writeBootstrap(bootstrapIn(MoveState.switched));
-      await makeRoot(destinationPath, id: RootId.generate());
-      expect(await startup().run(), isA<StartupWrongRoot>());
+      final RootId other = await makeRoot(
+        destinationPath,
+        id: RootId.generate(),
+      );
+      final StartupState state = await startup().run();
+      expect(
+        state,
+        isA<StartupReady>()
+            .having((StartupReady r) => r.root, 'root', at.defaultRoot)
+            .having((StartupReady r) => r.notice, 'notice', MoveNotice.undone),
+      );
+      final RecordRead<DataRootMarker> marker = await readRecord(
+        File(p.join(destinationPath, DataRootFileNames.marker)),
+        DataRootMarker.fromJson,
+      );
+      expect((marker as RecordFound<DataRootMarker>).record.rootId, other);
     });
   });
 

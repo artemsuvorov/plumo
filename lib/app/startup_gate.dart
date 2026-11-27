@@ -7,6 +7,7 @@ import '../design/design.dart';
 import '../features/data_root/application/data_root_manager.dart';
 import '../features/data_root/application/data_root_startup.dart';
 import '../features/data_root/domain/data_area.dart';
+import '../features/data_root/domain/data_root_records.dart';
 import 'app_stores.dart';
 
 /// Runs the startup protocol before anything else, then shows the app for
@@ -54,7 +55,7 @@ class _StartupGateState extends State<StartupGate> {
     setState(() {
       _state = state;
       _working = false;
-      if (state is StartupReady) {
+      if (state is StartupReady && state.notice != MoveNotice.undone) {
         _app = widget.appFor(state);
       }
     });
@@ -80,6 +81,11 @@ class _StartupGateState extends State<StartupGate> {
           state: state,
           readOnlyStores: (String root) =>
               widget.readOnlyStores(root, state.layout),
+          onChecked: (bool passed) =>
+              _do(() => widget.startup.finishVerification(passed: passed)),
+        ),
+        StartupReady(notice: MoveNotice.undone) => MoveUndoneScreen(
+          onContinue: () => setState(() => _app = widget.appFor(state)),
         ),
         _ => StartupScreen(
           state: state,
@@ -192,12 +198,13 @@ class _Waiting extends StatelessWidget {
         'opened until the move is finished.',
     path: root,
   ),
-  StartupMigrationRecovery() => (
+  StartupMigrationRecovery(:final RootMove move) => (
     title: 'Plumo is finishing moving its data',
     body:
-        'Moving Plumo data was interrupted. Finishing it is not part of this '
-        'version yet; nothing has been opened or changed.',
-    path: null,
+        'Moving Plumo data did not finish, and Plumo cannot put its data '
+        'back in place yet. Nothing has been opened. If another program '
+        'is using these folders, close it, then try again.',
+    path: move.source.path,
   ),
   StartupReady() ||
   StartupVerifying() => (title: 'Plumo', body: '', path: null),
@@ -288,10 +295,15 @@ class VerificationScreen extends StatefulWidget {
     super.key,
     required this.state,
     required this.readOnlyStores,
+    this.onChecked,
   });
 
   final StartupVerifying state;
   final Future<AppStores> Function(String root) readOnlyStores;
+
+  /// Told once whether every area passed, to complete the move or roll
+  /// it back. A check that could not run did not pass.
+  final void Function(bool passed)? onChecked;
 
   @override
   State<VerificationScreen> createState() => _VerificationScreenState();
@@ -315,10 +327,12 @@ class _VerificationScreenState extends State<VerificationScreen> {
       );
       if (mounted) {
         setState(() => _result = result);
+        widget.onChecked?.call(result.allowsSwitch);
       }
     } on Object catch (error) {
       if (mounted) {
         setState(() => _failure = error);
+        widget.onChecked?.call(false);
       }
     }
   }
@@ -331,11 +345,13 @@ class _VerificationScreenState extends State<VerificationScreen> {
         'Plumo is checking its moved data. Nothing is changed '
             'while it checks.',
       (_, final Object _) =>
-        'The moved data could not be checked. Nothing '
-            'was changed.',
+        'The moved data could not be checked. Plumo is moving back to its '
+            'data as it was.',
       (final RootValidation r, _) when r.allowsSwitch =>
         'The moved data passed every check.',
-      _ => 'The moved data did not pass every check. Nothing was changed.',
+      _ =>
+        'The moved data did not pass every check. Plumo is moving back to '
+            'its data as it was.',
     };
     return Scaffold(
       body: Center(
@@ -367,4 +383,47 @@ class _VerificationScreenState extends State<VerificationScreen> {
       ),
     );
   }
+}
+
+/// After a move was undone: the data is where it was, unchanged, and the
+/// user says when to go on (ADR-016, section 7: "the move was undone").
+class MoveUndoneScreen extends StatelessWidget {
+  const MoveUndoneScreen({super.key, required this.onContinue});
+
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Semantics(
+                header: true,
+                child: Text(
+                  'Moving Plumo data was undone',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              const SizedBox(height: Space.m),
+              const Text(
+                'Plumo keeps using its data where it was, unchanged. '
+                'Nothing you did was lost.',
+              ),
+              const SizedBox(height: Space.l),
+              FilledButton(
+                onPressed: onContinue,
+                child: const Text('Continue'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

@@ -28,6 +28,8 @@ import '../data/data_root_locks.dart';
 import '../domain/data_area.dart';
 import '../domain/data_root_records.dart';
 import '../domain/known_folders.dart';
+import 'root_copy.dart' show StepHook;
+import 'root_move.dart';
 
 // --- States -----------------------------------------------------------------
 
@@ -44,6 +46,7 @@ final class StartupReady extends StartupState {
     required this.layout,
     this.instance,
     this.legacy = false,
+    this.notice,
   });
 
   final String root;
@@ -56,8 +59,23 @@ final class StartupReady extends StartupState {
   /// until its data is moved (ADR-016, section 8).
   final bool legacy;
 
+  /// What a root change that just ended means for the user, if anything.
+  final MoveNotice? notice;
+
   @override
-  String toString() => 'StartupReady($root${legacy ? ', legacy' : ''})';
+  String toString() =>
+      'StartupReady($root${legacy ? ', legacy' : ''}'
+      '${notice == null ? '' : ', $notice'})';
+}
+
+/// What startup tells the user about a root change it finished.
+enum MoveNotice {
+  /// The move was undone: the original data folder is in use, unchanged.
+  undone,
+
+  /// The new data folder is in use; the old one is not deleted yet and
+  /// will be at a later start.
+  cleanupPending,
 }
 
 /// A root change switched to [root] and it is in the read-only
@@ -69,6 +87,7 @@ final class StartupVerifying extends StartupState {
     required this.layout,
     required this.move,
     this.instance,
+    this.locks,
   });
 
   final String root;
@@ -77,6 +96,9 @@ final class StartupVerifying extends StartupState {
 
   /// The instance lock, with both roots' locks under it.
   final InstanceLock? instance;
+
+  /// The source's and the destination's root locks.
+  final MigrationLocks? locks;
 
   @override
   String toString() => 'StartupVerifying($root)';
@@ -191,13 +213,20 @@ final class StartupRootMidMove extends StartupState {
   final String root;
 }
 
-/// The bootstrap records a root change that is not finished and is not
-/// in its verification phase. Migration recovery resumes, rolls back, or
-/// cleans up; nothing is opened normally until it has.
+/// The bootstrap records a root change that recovery could not finish
+/// yet: rolling it back needs a root that is busy, missing, or not as the
+/// move left it, or what is left of the copy cannot be deleted yet.
+/// Nothing is opened normally; Try again goes on.
 final class StartupMigrationRecovery extends StartupState {
-  const StartupMigrationRecovery(this.move);
+  const StartupMigrationRecovery(this.move, [this.reason = '']);
 
   final RootMove move;
+
+  /// Why recovery could not finish, for diagnostics.
+  final String reason;
+
+  @override
+  String toString() => 'StartupMigrationRecovery(${move.state.json}: $reason)';
 }
 
 // --- The protocol -----------------------------------------------------------
@@ -210,6 +239,11 @@ abstract interface class AppStartup {
   /// Sets up a new, empty data root at the default location, as the user
   /// explicitly chose, then runs again.
   Future<StartupState> setUpDefaultRoot();
+
+  /// Ends the read-only verification phase of the last [StartupVerifying]:
+  /// completes the move if every area [passed], and rolls it back to the
+  /// original otherwise; then runs again.
+  Future<StartupState> finishVerification({required bool passed});
 }
 
 final class DataRootStartup implements AppStartup {
@@ -220,11 +254,13 @@ final class DataRootStartup implements AppStartup {
     DirectorySync? syncDirectory,
     Random? randomSource,
     DateTime Function()? now,
+    StepHook? moveHook,
   }) : _folders = knownFolders,
        _support = null,
        _sync = syncDirectory,
        _random = randomSource,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _movesHook = moveHook;
 
   /// Android: the app's support directory, as it is.
   DataRootStartup.android({required Future<String> Function() supportDirectory})
@@ -232,16 +268,33 @@ final class DataRootStartup implements AppStartup {
       _support = supportDirectory,
       _sync = null,
       _random = null,
-      _now = DateTime.now;
+      _now = DateTime.now,
+      _movesHook = null;
 
   final KnownFolders? _folders;
   final Future<String> Function()? _support;
   final DirectorySync? _sync;
   final Random? _random;
   final DateTime Function() _now;
+  final StepHook? _movesHook;
 
   /// Held from the first successful attempt until [release].
   InstanceLock? _instance;
+
+  /// The last verifying state, which [finishVerification] ends.
+  StartupVerifying? _verifying;
+
+  /// Shown with the next ready state.
+  MoveNotice? _notice;
+
+  RootMover _mover(WindowsDataRootLocations at) => RootMover(
+    bootstrapFile: at.bootstrapFile,
+    defaultRoot: at.defaultRoot,
+    syncDirectory: _sync,
+    hook: _movesHook,
+    random: _random,
+    now: _now,
+  );
 
   /// Releases every lock, as a normal shutdown does.
   Future<void> release() async {
@@ -283,6 +336,7 @@ final class DataRootStartup implements AppStartup {
     final InstanceLock instance = _instance!;
     // Root locks from an earlier attempt are not kept across attempts.
     await _releaseRoots(instance);
+    _verifying = null;
 
     // 2. The bootstrap.
     switch (await readRecord(File(at.bootstrapFile), Bootstrap.fromJson)) {
@@ -331,35 +385,12 @@ final class DataRootStartup implements AppStartup {
   ) async {
     final RootMove? move = bootstrap.move;
     if (move != null) {
-      if (move.state != MoveState.switched) {
-        // Copying, rolling back, or cleaning up: migration recovery's
-        // (slice 7). Nothing is opened normally.
-        return StartupMigrationRecovery(move);
-      }
-      // 3. Both roots, source first, for the verification phase.
-      final LockAttempt<MigrationLocks> locks = await acquireMigrationLocks(
-        instance,
-        source: move.source.path,
-        destination: move.destination.path,
-      );
-      if (locks is! LockAcquired<MigrationLocks>) {
-        return _rootLockFailure(locks);
-      }
-      final StartupState? problem = await _checkRoot(
-        move.destination.path,
-        move.destination.rootId,
-        expectedMove: move.id,
-      );
-      if (problem != null) {
-        await locks.lock.release();
-        return problem;
-      }
-      return StartupVerifying(
-        root: move.destination.path,
-        layout: AreaLayout.dataRoot,
-        move: move,
-        instance: instance,
-      );
+      return switch (move.state) {
+        MoveState.copying ||
+        MoveState.rollingBack => _rollBack(at, instance, move),
+        MoveState.switched => _verify(at, instance, move),
+        MoveState.complete => _completed(at, instance, move),
+      };
     }
 
     final String root = bootstrap.customPath ?? at.defaultRoot;
@@ -374,11 +405,188 @@ final class DataRootStartup implements AppStartup {
       await lock.lock.release();
       return problem;
     }
+    final MoveNotice? notice = _notice;
+    _notice = null;
     return StartupReady(
       root: root,
       layout: AreaLayout.dataRoot,
       instance: instance,
+      notice: notice,
     );
+  }
+
+  /// A switched move: both roots locked, the source first, and the
+  /// destination checked, for the read-only verification phase. A
+  /// destination that is gone, or that is not provably the move's copy,
+  /// cannot be verified, so the move is rolled back to the untouched
+  /// source instead.
+  Future<StartupState> _verify(
+    WindowsDataRootLocations at,
+    InstanceLock instance,
+    RootMove move,
+  ) async {
+    final LockAttempt<RootLock> source = await acquireRootLock(
+      instance,
+      move.source.path,
+    );
+    if (source is! LockAcquired<RootLock>) {
+      return _rootLockFailure(source);
+    }
+    final LockAttempt<RootLock> destination = await acquireRootLock(
+      instance,
+      move.destination.path,
+      kind: RootKind.created,
+    );
+    switch (destination) {
+      case LockAcquired<RootLock>():
+        break;
+      case LockUnavailable<RootLock>():
+        return _rollBack(at, instance, move);
+      default:
+        await _releaseRoots(instance);
+        return _rootLockFailure(destination);
+    }
+    final StartupState? problem = await _checkRoot(
+      move.destination.path,
+      move.destination.rootId,
+      expectedMove: move.id,
+    );
+    if (problem is StartupNeedsNewerPlumo || problem is StartupRootMidMove) {
+      await _releaseRoots(instance);
+      return problem!;
+    }
+    if (problem != null || !await _leaseNames(move.destination.path, move)) {
+      return _rollBack(at, instance, move);
+    }
+    final StartupVerifying verifying = StartupVerifying(
+      root: move.destination.path,
+      layout: AreaLayout.dataRoot,
+      move: move,
+      instance: instance,
+      locks: MigrationLocks(source.lock, destination.lock),
+    );
+    _verifying = verifying;
+    return verifying;
+  }
+
+  /// A completed move: the destination is used normally, and the retired
+  /// source is cleaned up first, as far as it can be now.
+  Future<StartupState> _completed(
+    WindowsDataRootLocations at,
+    InstanceLock instance,
+    RootMove move,
+  ) async {
+    final String root = move.destination.path;
+    final LockAttempt<RootLock> lock = await acquireRootLock(instance, root);
+    if (lock is! LockAcquired<RootLock>) {
+      return _rootLockFailure(lock);
+    }
+    final StartupState? problem = await _checkRoot(
+      root,
+      move.destination.rootId,
+      expectedMove: move.id,
+    );
+    if (problem != null) {
+      await _releaseRoots(instance);
+      return problem;
+    }
+    final MoveFinish finish = await _mover(at)
+        .complete(move, instance: instance, destination: lock.lock);
+    _notice = null;
+    return StartupReady(
+      root: root,
+      layout: AreaLayout.dataRoot,
+      instance: instance,
+      notice: finish is MoveFinished ? null : MoveNotice.cleanupPending,
+    );
+  }
+
+  /// A move that did not get past its copy, or whose verification failed
+  /// or cannot run: back to the source, which was never written after the
+  /// copy; then startup goes on from the bootstrap as it now is.
+  Future<StartupState> _rollBack(
+    WindowsDataRootLocations at,
+    InstanceLock instance,
+    RootMove move,
+  ) async {
+    await _releaseRoots(instance);
+    final LockAttempt<RootLock> source = await acquireRootLock(
+      instance,
+      move.source.path,
+    );
+    if (source is! LockAcquired<RootLock>) {
+      return _rootLockFailure(source);
+    }
+    RootLock? destination;
+    if (await FileSystemEntity.type(move.destination.path) !=
+        FileSystemEntityType.notFound) {
+      final LockAttempt<RootLock> taken = await acquireRootLock(
+        instance,
+        move.destination.path,
+        kind: RootKind.created,
+      );
+      switch (taken) {
+        case LockAcquired<RootLock>(:final RootLock lock):
+          destination = lock;
+        case LockUnavailable<RootLock>():
+          break;
+        default:
+          await _releaseRoots(instance);
+          return _rootLockFailure(taken);
+      }
+    }
+    final MoveFinish finish = await _mover(at)
+        .rollBack(move, source: source.lock, destination: destination);
+    await _releaseRoots(instance);
+    if (finish is! MoveFinished) {
+      return StartupMigrationRecovery(move, '$finish');
+    }
+    _notice = MoveNotice.undone;
+    return run();
+  }
+
+  /// Whether [root] holds the destination lease of [move].
+  static Future<bool> _leaseNames(String root, RootMove move) async {
+    final RecordRead<MigrationLease> lease = await readRecord(
+      File(p.join(root, DataRootFileNames.lease)),
+      MigrationLease.fromJson,
+    );
+    return lease is RecordFound<MigrationLease> &&
+        lease.record.moveId == move.id &&
+        lease.record.role == LeaseRole.destination;
+  }
+
+  @override
+  Future<StartupState> finishVerification({required bool passed}) async {
+    final StartupVerifying? verifying = _verifying;
+    final MigrationLocks? locks = verifying?.locks;
+    final InstanceLock? instance = _instance;
+    final KnownFolders? folders = _folders;
+    final WindowsDataRootLocations? at = folders == null
+        ? null
+        : WindowsDataRootLocations.resolve(folders).locations;
+    if (verifying == null || locks == null || instance == null || at == null) {
+      return run();
+    }
+    _verifying = null;
+    final RootMover mover = _mover(at);
+    if (passed) {
+      final MoveFinish finish = await mover.complete(
+        verifying.move,
+        instance: instance,
+        destination: locks.destination,
+        source: locks.source,
+      );
+      _notice = finish is MoveFinished ? null : MoveNotice.cleanupPending;
+    } else {
+      final MoveFinish finish = await mover.rollBack(
+        verifying.move,
+        source: locks.source,
+        destination: locks.destination,
+      );
+      _notice = finish is MoveFinished ? MoveNotice.undone : null;
+    }
+    return run();
   }
 
   StartupState _rootLockFailure<T>(LockAttempt<T> failure) => switch (failure) {
