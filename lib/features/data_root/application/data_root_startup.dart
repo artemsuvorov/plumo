@@ -68,13 +68,15 @@ final class StartupVerifying extends StartupState {
     required this.root,
     required this.layout,
     required this.move,
-    required this.instance,
+    this.instance,
   });
 
   final String root;
   final AreaLayout layout;
   final RootMove move;
-  final InstanceLock instance;
+
+  /// The instance lock, with both roots' locks under it.
+  final InstanceLock? instance;
 
   @override
   String toString() => 'StartupVerifying($root)';
