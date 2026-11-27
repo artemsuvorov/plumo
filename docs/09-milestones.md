@@ -767,6 +767,15 @@ Decisions for the implementation (owner, 2026-11-28):
 - **Area layout in the root:** one folder per area: `vaults/registry.json`, `settings/settings.json`, `workspace/`, `indexes/`, `links/journals/`, and `links/offers/`. Root-to-root moves copy paths unchanged, so the checksum comparison is like for like. Only the one-time migration from the legacy Roaming layout uses a fixed mapping from old paths to new ones.
 - **Read-only verification phase:** a full-screen "Checking moved data" view that opens no editor, so no write is possible by construction, instead of the normal app with every write gated.
 
+Clarifications found while building slice 6, copy and verify (2026-11-28):
+- **Links refuse the move.** A symbolic link or junction anywhere in the source stops the copy rather than being skipped or followed. Plumo never creates one, and following it could copy, or later delete, data outside the root.
+- **The default root is the one folder allowed inside the bootstrap's folder.** Any other destination inside `%LOCALAPPDATA%\Plumo`, the folder itself, or a folder holding it is refused (ADR-016, section 3).
+- **Path length.** The destination is refused if any copied path, plus room for names subsystems add later (SQLite's `-journal`, an atomic write's temporary suffix), would reach Windows' `MAX_PATH`. `dart:io` handles long paths, but native code such as SQLite may not.
+- **Empty destination.** A folder that holds only an empty `plumo.lock` counts as empty, because lock files are never deleted and a move that was given up leaves one.
+- **Comparisons see through junctions.** The destination is compared with the source, vaults, the program folder, and the bootstrap folder both as given and resolved, case-insensitively.
+- **The leases are proof for cleanup.** The destination's lease is written before anything else in it and removed only after everything else, so a destination holding any part of a copy always names its move. A failed copy removes only what it created, then the destination's lease, then the source's. If anything cannot be removed, both leases stay and neither root is opened normally until a later discard finishes. After a crash, discard deletes the destination's content only when its lease names the move.
+- **Locked files.** On Windows, `File.openRead` on a range another handle has locked neither fails nor ends, so manifests and copies read through `RandomAccessFile`, whose reads fail with the lock violation.
+
 Scope:
 - **Windows data-root resolver and fixed bootstrap.**
   - `%LOCALAPPDATA%\Plumo\bootstrap.json` holds only what ADR-016, section 3, allows, and is never part of a data root.
