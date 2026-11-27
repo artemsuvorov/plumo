@@ -273,6 +273,15 @@ The automated tests send text and key events through the test binding. They cann
 - A note from another editor with front matter (Obsidian, VS Code) opens, reads, and is saved after a body edit with its block unchanged (compare with `git diff` or a hex view).
 - The properties block in the dark theme and at large text sizes.
 
+Verification status (milestone accepted 2026-11-28):
+- **Automated, run:** analyzer, the full unit and widget suite, and Windows and Android release builds, on the accepted commit. `metadata_smoke_test.dart`, `markdown_modes_test.dart`, `find_in_note_test.dart`, `search_test.dart`, `index_test.dart`, and `wiki_links_test.dart` passed on Windows desktop (2026-11-23).
+- **Automated, not run:** the integration tests on an Android device or emulator, because none was connected. CI's emulator job covers them on the next push.
+- **By hand:** the owner approved the Windows and Android builds for now (2026-11-28). That covers the mouse, touch, Back, and files-from-other-editors items above.
+- **Outstanding (accessibility):** not yet checked by anyone. Record a finding for each before the first release (M8):
+  - a screen reader (Narrator on Windows, TalkBack on Android) on inline tags, chips, and the properties block;
+  - large text sizes and contrast of the properties block, in both themes.
+  The semantics labels themselves are covered by widget tests; how a screen reader speaks them is not.
+
 ### Known performance limit
 
 Typing in a very large note is slow because the framework's text field lays out the whole note on every change: about 32 ms per keystroke at 10,000 lines in profile mode on Windows with no styling (M3.0 spike). M3 does not change that; it only makes sure styling adds little by styling a window of lines. See "Known limitations" in ADR-008.

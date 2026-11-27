@@ -1,6 +1,7 @@
 # ADR-011: Wiki links, note identity, and link updates
 
 - Status: Accepted (2026-11-19, by the owner, with ADR-012). Path normalization (section 1a) and recoverable link updates (section 8) were added at acceptance, at the owner's request. ADR-013 specifies the recovery of link updates and adds an undo (section 8).
+- Amended by ADR-019 (accepted 2026-11-28): in section 2, a front-matter block is not Markdown, so a wiki link written inside it is not a link. It is not a backlink, not followed, and never rewritten by a link update. An unclosed block is still ordinary Markdown.
 - Date: 2026-11-19
 - Decides: D-08 (note identity and link rename semantics)
 - Related: `docs/05-domain-and-filesystem.md` ("Wiki-link policy"), `docs/09-milestones.md` (M4), ADR-012 (index and search)

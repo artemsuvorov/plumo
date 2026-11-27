@@ -704,6 +704,23 @@ Estimate: 2–4 weeks initially, with ongoing polish afterward.
 
 **Goal:** decide and implement how notes carry metadata, without making any metadata required. Split out of M4 by the owner (2026-11-21). Tags are P1 (FR-13), so it comes before the first release. Order (owner, 2026-11-22): after M5, before the data-root milestone, which precedes M6.
 
+Status: **complete; accepted by the owner (2026-11-28) on Windows and Android.** ADR-019 decides D-07 and is accepted. Built on the `metadata-front-matter-tags` branch:
+- seven slices: splitting the block, reading `tags`, inline tags, the new reading, the tag index, presentation, finding by tag;
+- three review fixes: no tag colored inside HTML, Ctrl+click on tags in the editor, Find in the properties block.
+
+The front-matter merge rule is recorded in doc 16 and implemented in M6. Verification is in `docs/10-testing-quality.md`, "Metadata checklist", including the accessibility checks that are still outstanding.
+
+Acceptance as validated:
+- Notes without metadata: unchanged reading, covered by the existing suite. A `#word` at a line start is now a tag, as decided.
+- Round trip: notes with front matter, a BOM and CRLF, malformed and front-matter-only blocks are never written by showing them in any mode. A body edit keeps the block byte for byte, in widget tests and in `integration_test/metadata_smoke_test.dart` on Windows. Malformed front matter is shown raw with a note.
+- Headings, backlinks, search, and link updates: before/after tests pin each change from the old reading. Every range is in UTF-16 code units, with supplementary-character and decomposed-accent cases.
+
+Known limitations:
+- There is no file watcher (M4): the index sees a note changed outside Plumo when the vault opens or the app resumes.
+- A `[[link]]` in front matter is not updated by a rename (ADR-019, section 6).
+- Tags open with Ctrl+click in the editor on desktop only. On Android they open from Reading.
+- Live Preview shows the block's text and no problem notes.
+
 Deliverables:
 - **D-07 decided first, in an ADR:** front matter (delimiters `---` and `...`, YAML subset, a byte-order mark and CRLF, malformed blocks), inline tags, or both; title and tag precedence; date format; unknown fields preserved byte for byte.
 - **Interpretation:** a front-matter block is no longer read as Markdown. Today it shows as a rule and a heading, and that heading counts for heading anchors and search. Decide whether links inside it count as links (today they do, ADR-011, section 2), and what that means for backlinks and link updates.
@@ -717,7 +734,7 @@ Acceptance:
 - Front matter round-trips unchanged unless the user edits it; malformed front matter is shown, never lost.
 - Heading anchors, backlinks, search, and link updates follow the decided rules; tests cover the change from today's reading.
 
-Known limitation until then: a front-matter block shows as a rule plus a heading, and that heading counts for heading links and search.
+Before this milestone, a front-matter block showed as a rule plus a heading, and that heading counted for heading links and search.
 
 Estimate: 1–2 weeks (set at the end of M5, 2026-11-22), including the D-07 ADR.
 
@@ -727,7 +744,7 @@ Estimate: 1–2 weeks (set at the end of M5, 2026-11-22), including the D-07 ADR
 
 **Order (owner, 2026-11-22):** after the metadata milestone and before M6. **A hard prerequisite of M6:** sync integration must not create persistent provider data under the old storage arrangement (`getApplicationSupportDirectory()`, the Roaming folder on Windows).
 
-Status: **specification approved by the owner (2026-11-22).** Not started: implementation waits until M5 and the metadata milestone are complete.
+Status: **specification approved by the owner (2026-11-22).** Not started. Its prerequisites, M5 and the metadata milestone, are complete (2026-11-28), so it is next.
 
 Scope:
 - **Windows data-root resolver and fixed bootstrap.**

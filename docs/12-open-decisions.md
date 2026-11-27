@@ -71,13 +71,13 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-07 — Metadata convention
 
-**Status: proposed (2026-11-22) in `docs/decisions/ADR-019-front-matter-and-tags.md`, awaiting the owner's review.** Proposed: YAML front matter (read with `package:yaml`, approved for read-only parsing) and inline tags, with only `tags` interpreted and front matter never written by Plumo. The original question is kept below for context.
+**Status: decided (2026-11-28), recorded in `docs/decisions/ADR-019-front-matter-and-tags.md`, accepted by the owner.** YAML front matter (read with `package:yaml`, approved for read-only parsing) and inline tags. Only `tags` is interpreted, and Plumo never writes front matter. The original question is kept below for context.
 
 **Question:** YAML front matter, inline tags, or both?
 
 **Provisional direction:** allow plain Markdown without metadata; support front matter if useful; preserve unknown fields. Decide title/tag precedence and date format.
 
-**Timing:** decided at the start of the metadata milestone (`docs/09-milestones.md`), which the owner split out of M4 on 2026-11-21. Until then front matter is ordinary Markdown (ADR-011, section 2).
+**Timing:** decided in the metadata milestone (`docs/09-milestones.md`), which the owner split out of M4 on 2026-11-21. Before it, front matter was ordinary Markdown (ADR-011, section 2, now amended by ADR-019).
 
 ## D-08 — Note identity and link rename semantics
 

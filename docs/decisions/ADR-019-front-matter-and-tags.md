@@ -1,7 +1,13 @@
 # ADR-019: Front matter and tags
 
-- Status: **Proposed** (2026-11-22), for the owner's review. Nothing in Plumo implements this yet.
-- Date: 2026-11-22
+- Status: **Accepted** (2026-11-28, by the owner, with the metadata milestone). Proposed 2026-11-22 and implemented on the `metadata-front-matter-tags` branch. Implementation refined it in five places, all recorded below:
+  - a tag needs a letter (section 5);
+  - the parser decides what the tags are, the locator only places them (section 7, as for links);
+  - the derivation and schema versions both change (section 10);
+  - `#` queries in search (section 10);
+  - Find, Ctrl+click, and HTML-safe styling in the editor (section 9).
+  The merge rule (section 11) is implemented in M6.
+- Date: 2026-11-22; accepted 2026-11-28
 - Decides: D-07 (`docs/12-open-decisions.md`), the first deliverable of the metadata milestone (`docs/09-milestones.md`).
 - Amends: ADR-011, section 2. Its last parsing rule ("Front matter is not interpreted in M4") is replaced by section 6 below.
 - Related:
@@ -130,7 +136,7 @@ A later feature that writes metadata needs its own decision. It must change only
 ### 9. Presentation
 
 - **Reading:** a muted, read-only properties block replaces the front matter at the top. Tags show as tag chips. Other keys show with their raw source text, not a re-rendering of parsed YAML. A malformed block shows its raw content with a short note that the properties couldn't be read. Unsupported `tags` values are named in the block. Inline tags are styled as tags in the body. Tag chips and inline tags open the tag view. Find in note searches the block's content as written, before the body, and each match maps to its offset in the source. A current match there stays current when switching to an editing mode. Tag chips and problem notes repeat or describe the content, so they are not searched.
-- **Live Preview:** the block stays editable text, styled muted and monospace, with the same problem notes. Inline tags are styled, never inside HTML, and syntax markers fade as elsewhere. Ctrl+click opens a tag on desktop, as it follows a wiki link; what counts as a tag comes from the locator, not from the styling.
+- **Live Preview:** the block stays editable text, styled muted and monospace. Problem notes are shown in Reading only: in Live Preview the block is the text being edited, and nothing is drawn into it. Inline tags are styled, never inside HTML, and syntax markers fade as elsewhere. Ctrl+click opens a tag on desktop, as it follows a wiki link; what counts as a tag comes from the locator, not from the styling.
 - **Source:** unchanged. Every character stays plain to see.
 
 An unclosed block shows as today, as ordinary Markdown.
