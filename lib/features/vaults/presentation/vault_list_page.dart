@@ -219,6 +219,7 @@ class _VaultListPageState extends State<VaultListPage> {
               title: summary.vault.name,
               notes: value,
               directory: VaultPath.root,
+              vault: summary.vault.id,
               onSwitchVault: () =>
                   navigator.popUntil((Route<dynamic> r) => r == listRoute),
             ),

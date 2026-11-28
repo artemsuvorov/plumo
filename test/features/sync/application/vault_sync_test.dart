@@ -30,6 +30,8 @@ void main() {
       bindings: a.bindings,
       records: a.records,
       step: a.step,
+      storage: a.storage,
+      hooks: a.hooks,
     );
   });
 

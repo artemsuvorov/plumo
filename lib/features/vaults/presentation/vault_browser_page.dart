@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../links/application/link_updater.dart';
 import '../../links/presentation/link_update_views.dart';
+import '../../sync/presentation/sync_panel.dart';
 import '../../../design/design.dart';
 import '../../notes/application/note_service.dart';
 import '../../notes/presentation/note_editor_page.dart';
 import '../../index/application/vault_index.dart';
 import '../../search/presentation/search_page.dart';
+import '../domain/vault.dart';
 import '../domain/vault_path.dart';
 import '../../notes/domain/entry_name.dart';
 import '../domain/vault_storage.dart';
@@ -24,6 +26,7 @@ class VaultBrowserPage extends StatefulWidget {
     required this.notes,
     required this.directory,
     this.onSwitchVault,
+    this.vault,
   });
 
   final String title;
@@ -33,6 +36,10 @@ class VaultBrowserPage extends StatefulWidget {
   /// Offered by tapping the title at the vault root, to choose another
   /// vault.
   final VoidCallback? onSwitchVault;
+
+  /// The vault shown, for its sync status at the root; null in tests that
+  /// do not need it.
+  final VaultId? vault;
 
   @override
   State<VaultBrowserPage> createState() => _VaultBrowserPageState();
@@ -66,6 +73,7 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           title: folder.path.name,
           notes: widget.notes,
           directory: folder.path,
+          vault: widget.vault,
         ),
       ),
     );
@@ -230,6 +238,10 @@ class _VaultBrowserPageState extends State<VaultBrowserPage> {
           ),
           body: Column(
             children: <Widget>[
+              // Sync status and actions of a bound vault, at its root.
+              if (widget.directory.isRoot)
+                if (widget.vault case final VaultId vault)
+                  SyncPanel(vault: vault),
               // Link updates waiting for a decision (ADR-013), at the top
               // of the vault.
               if (widget.directory.isRoot)

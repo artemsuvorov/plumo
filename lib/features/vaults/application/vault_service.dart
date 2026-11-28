@@ -205,6 +205,15 @@ class VaultService {
     return storage;
   }
 
+  /// The one serialized storage of a registered [vault], the same that
+  /// [openVault] hands out, without checking access or recording the
+  /// opening: for sync's identity checks (ADR-015), whose writes must queue
+  /// with the app's own.
+  SerializedVaultStorage storageOf(Vault vault) => _opened.putIfAbsent(
+    vault.id,
+    () => SerializedVaultStorage(_locations.storageFor(vault.location)),
+  );
+
   /// Remembers that the vault was opened now, for the recent-first order.
   Future<void> _recordOpened(VaultId id) {
     return _registryChanges.run(() async {

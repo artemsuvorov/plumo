@@ -58,6 +58,20 @@ typedef NoteCatalogOpener = Future<NoteCatalog> Function(
   SerializedVaultStorage storage,
 );
 
+/// Called once a vault's notes are open, for what else runs over them,
+/// such as sync.
+typedef VaultOpened = Future<void> Function(
+  VaultId vault,
+  SerializedVaultStorage storage,
+  NoteService notes,
+);
+
+/// Why a path of a vault may not be renamed, moved, or deleted now.
+typedef RelocationGuard = Future<String?> Function(
+  SerializedVaultStorage storage,
+  VaultPath path,
+);
+
 class VaultListViewModel extends ChangeNotifier {
   VaultListViewModel(
     this._service, {
@@ -65,6 +79,8 @@ class VaultListViewModel extends ChangeNotifier {
     this._linkJournals,
     this._linkOffers,
     this._scannerFor,
+    this._onOpened,
+    this._relocationGuard,
   });
 
   final VaultService _service;
@@ -83,6 +99,12 @@ class VaultListViewModel extends ChangeNotifier {
   /// Reads a vault for link updates, given its folder on this device.
   /// Without it, on the calling isolate.
   final VaultScannerFactory? _scannerFor;
+
+  /// Runs once for each vault whose notes open.
+  final VaultOpened? _onOpened;
+
+  /// Refuses renames, moves, and deletions where sync says so.
+  final RelocationGuard? _relocationGuard;
   final Expando<NoteService> _noteServices = Expando<NoteService>();
 
   VaultListState _state = const VaultListLoading();
@@ -140,6 +162,10 @@ class VaultListViewModel extends ChangeNotifier {
         linkOffers: _linkOffers,
         // Renames and moves read the whole vault; off the UI isolate in
         // the app.
+        relocationGuard: switch (_relocationGuard) {
+          final RelocationGuard guard => (VaultPath p) => guard(storage, p),
+          null => null,
+        },
         linkScanner: switch ((_scannerFor, await _service.vaultWithId(id))) {
           (final VaultScannerFactory make, final Vault vault) => make(
             _service.describeEntry(vault, VaultPath.root),
@@ -150,6 +176,7 @@ class VaultListViewModel extends ChangeNotifier {
       // Renames and moves whose links were not decided on before the app
       // last closed (ADR-011, section 8).
       await notes.loadLinkOffers();
+      await _onOpened?.call(id, storage, notes);
       return notes;
     }, reload: false);
   }

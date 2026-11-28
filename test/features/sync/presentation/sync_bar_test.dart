@@ -1,0 +1,269 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plumo/features/sync/application/sync_step.dart';
+import 'package:plumo/features/sync/application/vault_sync.dart';
+import 'package:plumo/features/sync/domain/mass_deletion.dart';
+import 'package:plumo/features/sync/domain/remote_transport.dart';
+import 'package:plumo/features/sync/domain/sync_record.dart';
+import 'package:plumo/features/sync/presentation/sync_bar.dart';
+import 'package:plumo/features/sync/presentation/sync_status.dart';
+
+import '../../../support/plumo_test_theme.dart';
+
+final class _FakeSync implements SyncControls {
+  final StreamController<SyncActivity> _changes =
+      StreamController<SyncActivity>.broadcast(sync: true);
+  SyncActivity _activity = const SyncIdle();
+  final List<bool> syncs = <bool>[];
+  int cancels = 0;
+  int retries = 0;
+  SyncOutcome next = const SyncDone();
+
+  void set(SyncActivity a) {
+    _activity = a;
+    _changes.add(a);
+  }
+
+  @override
+  SyncActivity get activity => _activity;
+
+  @override
+  Stream<SyncActivity> get changes => _changes.stream;
+
+  @override
+  Future<SyncOutcome> sync({bool massDeletionConfirmed = false}) async {
+    syncs.add(massDeletionConfirmed);
+    final SyncOutcome outcome = massDeletionConfirmed ? const SyncDone() : next;
+    set(SyncIdle(last: outcome));
+    return outcome;
+  }
+
+  @override
+  bool cancel() {
+    cancels++;
+    return true;
+  }
+
+  @override
+  Future<void> retryBlocked() async => retries++;
+}
+
+SyncReport _report({
+  List<String> added = const <String>[],
+  List<String> conflicts = const <String>[],
+  bool afterInterruption = false,
+}) => SyncReport(
+  stepId: 's',
+  added: added,
+  changed: const <String>[],
+  deleted: const <String>[],
+  offers: const <String, String>{},
+  conflicts: conflicts,
+  completedAfterInterruption: afterInterruption,
+);
+
+/// The sync status and its actions (M6, slice 11): every outcome in words,
+/// the six failure kinds told apart, and Cancel unavailable, with the
+/// reason, once sending has started (owner, 2026-11-25).
+void main() {
+  group('the words', () {
+    test('the six failure kinds are told apart', () {
+      final Set<String> texts = <String>{
+        for (final TransportFailureKind k in <TransportFailureKind>[
+          TransportFailureKind.offline,
+          TransportFailureKind.connection,
+          TransportFailureKind.authentication,
+          TransportFailureKind.tls,
+          TransportFailureKind.disk,
+        ])
+          syncStatusText(
+            SyncIdle(last: SyncTransportFailed(TransportFailure(k, 'x'))),
+          ).detail!,
+        syncStatusText(
+          const SyncIdle(last: SyncDone(push: PushRefused('moved'))),
+        ).headline,
+      };
+      expect(texts, hasLength(6));
+    });
+
+    test('a push that started cannot be cancelled, and says so', () {
+      final SyncStatusText t = syncStatusText(
+        const SyncRunning(pushStarted: true),
+      );
+      expect(t.detail, pushNotCancellable);
+      expect(const SyncRunning(pushStarted: true).canCancel, isFalse);
+      expect(const SyncRunning().canCancel, isTrue);
+    });
+
+    test('committed locally, not yet synced, whatever the last outcome', () {
+      expect(
+        syncStatusText(const SyncIdle(last: SyncCancelled(), unpublished: true))
+            .headline,
+        'Committed locally, not yet synced',
+      );
+    });
+
+    test('an interrupted sync that was completed is reported', () {
+      final SyncStatusText t = syncStatusText(
+        SyncIdle(
+          last: RecoveryCompleted(
+            _report(added: <String>['A.md'], afterInterruption: true),
+          ),
+        ),
+      );
+      expect(t.headline, 'Synced: 1 file added');
+      expect(t.detail, contains('An interrupted sync was completed.'));
+    });
+
+    test('a taken copy name says which file to rename', () {
+      final SyncStatusText t = syncStatusText(
+        const SyncIdle(
+          last: SyncBlocked(<String>[
+            'Plan (conflict 0123456789ab).md',
+          ], reason: BlockReason.copyNameTaken),
+        ),
+      );
+      expect(t.problem, isTrue);
+      expect(t.detail, contains('Plan (conflict 0123456789ab).md'));
+      expect(t.detail, contains('Retry'));
+    });
+
+    test('an uncertain push is checked first, never resent blindly', () {
+      expect(
+        syncStatusText(
+          const SyncIdle(
+            last: SyncDone(
+              push: PushUncertain(
+                TransportFailure(TransportFailureKind.connection, 'reset'),
+              ),
+            ),
+          ),
+        ).detail,
+        contains('checks first'),
+      );
+    });
+  });
+
+  group('the bar', () {
+    late _FakeSync fake;
+    late SyncStatusController status;
+
+    setUp(() {
+      fake = _FakeSync();
+      status = SyncStatusController(fake);
+    });
+
+    tearDown(() => status.dispose());
+
+    Future<void> pump(WidgetTester tester, {int conflicts = 0}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: plumoTestTheme,
+          home: Scaffold(
+            body: SyncBar(
+              status: status,
+              conflicts: conflicts,
+              onOpenConflicts: () {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('Sync runs a step', (WidgetTester tester) async {
+      await pump(tester);
+      await tester.tap(find.text('Sync'));
+      await tester.pumpAndSettle();
+
+      expect(fake.syncs, <bool>[false]);
+      expect(find.text('Up to date'), findsOneWidget);
+    });
+
+    testWidgets('while fetching, Cancel works', (WidgetTester tester) async {
+      await pump(tester);
+      fake.set(const SyncRunning());
+      await tester.pump();
+
+      expect(find.text('Sync'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      expect(fake.cancels, 1);
+    });
+
+    testWidgets('once sending started, Cancel is shown unavailable with '
+        'the reason', (WidgetTester tester) async {
+      await pump(tester);
+      fake.set(const SyncRunning(pushStarted: true));
+      await tester.pump();
+
+      final TextButton cancel = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Cancel'),
+      );
+      expect(cancel.onPressed, isNull);
+      final Tooltip why = tester.widget<Tooltip>(
+        find.ancestor(
+          of: find.widgetWithText(TextButton, 'Cancel'),
+          matching: find.byType(Tooltip),
+        ),
+      );
+      expect(why.message, pushNotCancellable);
+      expect(find.text('Sending changes...'), findsOneWidget);
+    });
+
+    testWidgets('a blocked step offers Retry', (WidgetTester tester) async {
+      fake.next = const SyncBlocked(<String>[
+        'x.md',
+      ], reason: BlockReason.copyNameTaken);
+      await pump(tester);
+      await tester.tap(find.text('Sync'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('could not be created'), findsWidgets);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(fake.retries, 1);
+      expect(fake.syncs, <bool>[false, false]);
+    });
+
+    testWidgets('a mass deletion asks first; keeping is the default', (
+      WidgetTester tester,
+    ) async {
+      fake.next = const SyncNeedsConfirmation(
+        MassDeletion(deleted: <String>['a.md', 'b.md'], tracked: 3),
+      );
+      await pump(tester);
+      await tester.tap(find.text('Sync'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('delete 2 of 3 notes'), findsOneWidget);
+
+      await tester.tap(find.text('Keep the notes'));
+      await tester.pumpAndSettle();
+      expect(fake.syncs, <bool>[false]);
+
+      await tester.tap(find.text('Sync'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete them'));
+      await tester.pumpAndSettle();
+      expect(fake.syncs, <bool>[false, false, true]);
+    });
+
+    testWidgets('conflicts that need a choice are shown', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, conflicts: 2);
+      expect(find.text('2 conflicts'), findsOneWidget);
+    });
+  });
+
+  test('a report with conflicts says they need a choice', () {
+    expect(
+      syncStatusText(
+        SyncIdle(
+          last: SyncDone(report: _report(conflicts: <String>['c'])),
+        ),
+      ).detail,
+      contains('1 conflict need a choice'),
+    );
+  });
+}

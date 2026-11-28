@@ -1,0 +1,268 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../application/sync_safety.dart';
+import '../application/sync_step.dart';
+import '../application/vault_sync.dart';
+import '../domain/remote_transport.dart';
+import '../domain/sync_record.dart';
+
+/// What the sync status shows: a short line, and what it means.
+final class SyncStatusText {
+  const SyncStatusText(this.headline, {this.detail, this.problem = false});
+
+  final String headline;
+  final String? detail;
+
+  /// Shown as a problem the user should look at.
+  final bool problem;
+}
+
+/// Why Cancel is unavailable once a push has started (owner, 2026-11-25).
+const String pushNotCancellable =
+    'Sending has started and cannot be cancelled. It finishes on its own.';
+
+/// The words for the six failure kinds (M6, "Manual Sync and its
+/// states"): offline, connection, authentication, TLS, refused push, disk;
+/// and anything else.
+String transportFailureText(TransportFailure f) => switch (f.kind) {
+  TransportFailureKind.offline =>
+    'You seem to be offline. Your notes are safe on this device; sync '
+        'again when you are connected.',
+  TransportFailureKind.connection =>
+    'The connection to the sync server failed or timed out. Try again '
+        'later.',
+  TransportFailureKind.authentication =>
+    'The sync server did not accept this device\'s sign-in.',
+  TransportFailureKind.tls =>
+    'The sync server\'s certificate could not be verified, so nothing was '
+        'sent or received.',
+  TransportFailureKind.notFound =>
+    'The synced copy of this vault was not found on the server.',
+  TransportFailureKind.disk =>
+    'A file on this device could not be read or written.',
+  TransportFailureKind.other => 'Sync failed: ${f.message}',
+};
+
+String _count(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
+
+/// What a finished step's report says, in a line.
+String reportText(SyncReport r) {
+  final List<String> parts = <String>[
+    if (r.added.isNotEmpty) '${_count(r.added.length, 'file')} added',
+    if (r.changed.isNotEmpty) '${_count(r.changed.length, 'file')} changed',
+    if (r.deleted.isNotEmpty) '${_count(r.deleted.length, 'file')} deleted',
+  ];
+  return parts.isEmpty ? 'Up to date' : 'Synced: ${parts.join(', ')}';
+}
+
+String? _reportDetail(SyncReport r) {
+  final List<String> lines = <String>[
+    if (r.completedAfterInterruption) 'An interrupted sync was completed.',
+    if (r.conflicts.isNotEmpty)
+      '${_count(r.conflicts.length, 'conflict')} need a choice.',
+    if (r.copiesBlocked.isNotEmpty)
+      'The conflict copy could not be created for '
+          '${_count(r.copiesBlocked.length, 'conflict')}.',
+    for (final String offer in r.offers.values) 'Links: $offer',
+  ];
+  return lines.isEmpty ? null : lines.join('\n');
+}
+
+String _readinessText(Object? detail) => switch (detail) {
+  BindingFolderMissing() =>
+    'The vault\'s folder cannot be found on this device.',
+  BindingNotTheVault() =>
+    'This folder is not the synced vault: its sync identity is missing or '
+        'different.',
+  BindingDuplicated(:final List<Object> vaults) =>
+    '${vaults.length} folders on this device carry this vault\'s sync '
+        'identity, so none of them is synced until one is made an '
+        'independent copy.',
+  _ => 'Sync is not ready for this vault.',
+};
+
+/// What [a] shows.
+SyncStatusText syncStatusText(SyncActivity a) => switch (a) {
+  SyncRunning(pushStarted: true) => const SyncStatusText(
+    'Sending changes...',
+    detail: pushNotCancellable,
+  ),
+  SyncRunning(cancelRequested: true) => const SyncStatusText('Cancelling...'),
+  SyncRunning() => const SyncStatusText('Syncing...'),
+  SyncIdle(:final SyncOutcome? last, :final bool unpublished) => _idleText(
+    last,
+    unpublished,
+  ),
+};
+
+SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
+  const String notYet = 'Committed locally, not yet synced';
+  SyncStatusText withPending(SyncStatusText t) => unpublished
+      ? SyncStatusText(
+          notYet,
+          detail: <String>[t.headline, ?t.detail].join('\n'),
+          problem: t.problem,
+        )
+      : t;
+  return switch (last) {
+    null =>
+      unpublished
+          ? const SyncStatusText(notYet)
+          : const SyncStatusText('Not synced yet'),
+    SyncDone(:final SyncReport? report, :final PushOutcome? push) =>
+      withPending(switch (push) {
+        PushRefused() => const SyncStatusText(
+          'The server kept receiving newer changes',
+          detail: 'Your changes are kept on this device. Sync again later.',
+          problem: true,
+        ),
+        PushUncertain(:final TransportFailure failure) => SyncStatusText(
+          'Not sure the changes arrived',
+          detail:
+              '${transportFailureText(failure)} The next sync checks '
+              'first, and sends them only if they are missing.',
+          problem: true,
+        ),
+        PushNotStarted(failure: final TransportFailure failure) =>
+          SyncStatusText(
+            'Changes could not be sent',
+            detail: transportFailureText(failure),
+            problem: true,
+          ),
+        _ => SyncStatusText(
+          report == null ? 'Up to date' : reportText(report),
+          detail: report == null ? null : _reportDetail(report),
+        ),
+      }),
+    RecoveryCompleted(:final SyncReport report) => SyncStatusText(
+      reportText(report),
+      detail: _reportDetail(report),
+    ),
+    NothingToRecover() => withPending(const SyncStatusText('Not synced yet')),
+    SyncTransportFailed(:final TransportFailure failure) => withPending(
+      SyncStatusText(
+        'Sync failed',
+        detail: transportFailureText(failure),
+        problem: true,
+      ),
+    ),
+    SyncCancelled() => withPending(
+      const SyncStatusText(
+        'Sync was cancelled',
+        detail: 'Nothing on this device was changed by it.',
+      ),
+    ),
+    SyncNeedsConfirmation() => const SyncStatusText(
+      'Sync is waiting for your confirmation',
+      problem: true,
+    ),
+    SyncWaiting(:final String reason) => SyncStatusText(
+      'Sync is waiting',
+      detail: reason,
+      problem: true,
+    ),
+    SyncBlocked(:final List<String> paths, reason: BlockReason.copyNameTaken) =>
+      SyncStatusText(
+        'A conflict copy could not be created',
+        detail:
+            'Another file already has its name: ${paths.join(', ')}. '
+            'Rename or move that file, then choose Retry. Nothing was '
+            'changed, and every version is kept.',
+        problem: true,
+      ),
+    SyncBlocked(:final List<String> paths) => SyncStatusText(
+      'Sync stopped: files were changed by another program',
+      detail:
+          '${paths.join(', ')}\nSync\'s own changes were undone and both '
+          'versions are kept. Choose Retry to sync from the files as they '
+          'are now.',
+      problem: true,
+    ),
+    SyncInconsistent(:final String reason) => SyncStatusText(
+      'Sync stopped: the sync history changed unexpectedly',
+      detail: reason,
+      problem: true,
+    ),
+    SyncRecoveryFailed(:final String reason) => SyncStatusText(
+      'An interrupted sync could not be recovered automatically',
+      detail: '$reason\nYour notes are left as they are.',
+      problem: true,
+    ),
+    SyncNotStarted(:final SyncStopReason reason, :final Object? detail) =>
+      switch (reason) {
+        SyncStopReason.notReady => SyncStatusText(
+          'Sync is not ready',
+          detail: _readinessText(detail),
+          problem: true,
+        ),
+        SyncStopReason.historyNotIntact ||
+        SyncStopReason.noCommonHistory => const SyncStatusText(
+          'Sync history on this device was reset',
+          detail:
+              'Reconnect sync to compare this vault with the synced copy. '
+              'Nothing is deleted or overwritten without asking.',
+          problem: true,
+        ),
+        SyncStopReason.noHistory => const SyncStatusText(
+          'The synced copy has nothing yet',
+          problem: true,
+        ),
+        SyncStopReason.changedOnBothSides ||
+        SyncStopReason.changedMeanwhile => const SyncStatusText(
+          'Files changed while syncing',
+          detail: 'Nothing was lost. Sync again.',
+        ),
+      },
+  };
+}
+
+/// The sync status of one vault for its views, and its actions.
+class SyncStatusController extends ChangeNotifier {
+  SyncStatusController(this.sync) {
+    _subscription = sync.changes.listen((_) => notifyListeners());
+  }
+
+  final SyncControls sync;
+  late final StreamSubscription<SyncActivity> _subscription;
+
+  SyncActivity get activity => sync.activity;
+  SyncStatusText get text => syncStatusText(activity);
+
+  bool get running => activity is SyncRunning;
+
+  /// Whether Cancel can take effect now; false once the push started.
+  bool get canCancel => switch (activity) {
+    final SyncRunning r => r.canCancel,
+    SyncIdle() => false,
+  };
+
+  /// Whether the last step left a blocked record to retry.
+  bool get canRetry => switch (activity) {
+    SyncIdle(last: SyncBlocked()) => true,
+    _ => false,
+  };
+
+  /// The deletion awaiting the user's yes, if the last step asked.
+  SyncNeedsConfirmation? get confirmation => switch (activity) {
+    SyncIdle(last: final SyncNeedsConfirmation c) => c,
+    _ => null,
+  };
+
+  Future<SyncOutcome> syncNow({bool massDeletionConfirmed = false}) =>
+      sync.sync(massDeletionConfirmed: massDeletionConfirmed);
+
+  bool cancel() => sync.cancel();
+
+  Future<SyncOutcome> retry() async {
+    await sync.retryBlocked();
+    return sync.sync();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription.cancel());
+    super.dispose();
+  }
+}

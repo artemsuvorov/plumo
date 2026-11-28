@@ -10,6 +10,7 @@ import 'app/app_stores.dart';
 import 'app/data_location.dart';
 import 'app/native_library_licenses.dart';
 import 'app/plumo_app.dart';
+import 'app/registry_vault_locator.dart';
 import 'app/startup_gate.dart';
 import 'core/directory_sync.dart';
 import 'design/font_licenses.dart';
@@ -18,6 +19,8 @@ import 'features/data_root/data/win32_known_folders.dart';
 import 'features/data_root/domain/data_area.dart';
 import 'features/links/data/isolate_vault_scanner.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
+import 'features/sync/application/sync_services.dart';
+import 'features/sync/data/git/git_sync_backends.dart';
 import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/local_vault_locations.dart';
 import 'features/vaults/data/windows_explorer.dart';
@@ -126,6 +129,22 @@ Widget _appOver(
     },
   );
 
+  // Sync of the vaults bound on this device (M6). Bindings come only from
+  // test fixtures until M7 (M6, decision 1); without one, nothing runs.
+  // TLS to hosted remotes on Android needs a CA bundle, which M7 adds with
+  // its provider; M6 syncs with local bare remotes.
+  final RegistryVaultLocator located = RegistryVaultLocator(
+    stores.registry,
+    vaultService,
+  );
+  final SyncServices sync = SyncServices(
+    bindings: stores.syncBindings,
+    records: stores.syncRecords,
+    backends: GitSyncBackends(stores.syncBindings, folderOf: located.folderOf),
+    vaults: located,
+  );
+  stores.stopSync = sync.stopAll;
+
   // Data of vaults removed while the app could not delete it.
   unawaited(() async {
     try {
@@ -159,6 +178,7 @@ Widget _appOver(
       // Renames and moves read the whole vault, off the UI isolate.
       linkScanner: IsolateVaultScanner.new,
       dataLocation: location,
+      sync: sync,
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '

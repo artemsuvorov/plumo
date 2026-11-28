@@ -74,6 +74,10 @@ final class AppStores {
   final JsonSyncBindings syncBindings;
   final JsonSyncRecords syncRecords;
 
+  /// Stops sync before its area is prepared for a move (ADR-016); set by
+  /// the composition root once sync exists.
+  Future<void> Function()? stopSync;
+
   /// The registered areas over these stores (slice 4).
   late final DataRootManager manager = DataRootManager(
     dataAreas(
@@ -86,6 +90,7 @@ final class AppStores {
       registry: registry,
       sync: syncBindings,
       syncRecords: syncRecords,
+      stopSync: () async => stopSync?.call(),
     ),
   );
 }

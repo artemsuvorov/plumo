@@ -10,6 +10,9 @@ import '../features/markdown/presentation/external_links.dart';
 import '../features/notes/presentation/default_editor_mode.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/domain/app_settings.dart';
+import '../features/sync/application/note_sync_hooks.dart';
+import '../features/sync/application/sync_services.dart';
+import '../features/sync/presentation/sync_panel.dart';
 import '../features/vaults/application/vault_service.dart';
 import '../features/vaults/presentation/vault_list_page.dart';
 import '../features/vaults/presentation/vault_list_view_model.dart';
@@ -51,6 +54,7 @@ class PlumoApp extends StatefulWidget {
     this.linkOffers,
     this.linkScanner,
     this.dataLocation,
+    this.sync,
   });
 
   final VaultService vaultService;
@@ -90,6 +94,9 @@ class PlumoApp extends StatefulWidget {
   /// it cannot be changed.
   final DataLocation? dataLocation;
 
+  /// Sync of the vaults bound on this device (M6); null without sync.
+  final SyncServices? sync;
+
   @override
   State<PlumoApp> createState() => _PlumoAppState();
 }
@@ -101,6 +108,27 @@ class _PlumoAppState extends State<PlumoApp> {
     linkJournals: widget.linkJournals,
     linkOffers: widget.linkOffers,
     scannerFor: widget.linkScanner,
+    onOpened: switch (widget.sync) {
+      final SyncServices sync => (vault, storage, notes) async {
+        try {
+          await sync.attach(
+            vault,
+            storage,
+            NoteSyncHooks(
+              notes: notes,
+              journals: widget.linkJournals,
+              vault: vault.value,
+            ),
+          );
+        } on Object catch (error) {
+          // The vault opens either way; its sync shows nothing.
+          debugPrint('Sync could not start for $vault: $error');
+        }
+      },
+      null => null,
+    },
+    // Every vault refuses relocating an unresolved conflict's files.
+    relocationGuard: SyncServices.relocationReason,
   );
 
   late final SettingsController _settings = SettingsController(
@@ -173,9 +201,13 @@ class _PlumoAppState extends State<PlumoApp> {
       },
     );
     final DataLocation? location = widget.dataLocation;
-    final Widget scoped = location == null
+    final SyncServices? sync = widget.sync;
+    final Widget synced = sync == null
         ? app
-        : DataLocationScope(location: location, child: app);
+        : SyncScope(services: sync, child: app);
+    final Widget scoped = location == null
+        ? synced
+        : DataLocationScope(location: location, child: synced);
     return openExternalLink == null
         ? scoped
         : ExternalLinks(open: openExternalLink, child: scoped);

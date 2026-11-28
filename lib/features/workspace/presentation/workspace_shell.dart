@@ -8,6 +8,7 @@ import '../../links/application/link_updater.dart';
 import '../../links/presentation/link_update_views.dart';
 import '../../../app/layout_mode.dart';
 import '../../../app/settings_page.dart';
+import '../../sync/presentation/sync_panel.dart';
 import '../../../design/design.dart';
 import '../../commands/presentation/command.dart';
 import '../../index/application/vault_index.dart';
@@ -1340,6 +1341,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     canReveal: _vaults.canReveal,
                   ),
           ),
+          // Sync status and actions of a bound vault (M6).
+          if (_vault case final VaultSummary v) SyncPanel(vault: v.vault.id),
           // Same strip as the note's status bar beside it; the whole strip
           // is the Settings button.
           BarStrip(

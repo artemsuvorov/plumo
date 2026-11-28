@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../../vaults/application/serialized_vault_storage.dart';
+import '../../vaults/domain/vault_path.dart';
+import '../../vaults/domain/vault_storage.dart';
 import '../domain/conflict_resolution.dart';
+import '../domain/sync_hooks.dart';
+import 'conflict_state.dart';
 import '../domain/remote_transport.dart';
 import '../domain/sync_binding.dart';
 import '../domain/sync_record.dart';
@@ -42,16 +47,31 @@ final class SyncRunning extends SyncActivity {
   bool get canCancel => !pushStarted && !cancelRequested;
 }
 
+/// What the sync status view drives: the activity and the user's actions.
+abstract interface class SyncControls {
+  SyncActivity get activity;
+  Stream<SyncActivity> get changes;
+  Future<SyncOutcome> sync({bool massDeletionConfirmed});
+  bool cancel();
+  Future<void> retryBlocked();
+}
+
 /// The sync of one bound vault on this device: one step at a time, its
 /// activity for the UI, and cancellation (doc 18). Every vault write goes
 /// through the step, and so through the vault's serialized storage.
-final class VaultSync {
+final class VaultSync implements SyncControls {
   VaultSync({
     required this.vault,
     required this.bindings,
     required this.records,
     required this._step,
+    required this.storage,
+    required this.hooks,
   });
+
+  /// The vault's storage, the same its notes use.
+  final SerializedVaultStorage storage;
+  final SyncHooks hooks;
 
   final VaultId vault;
   final SyncBindingStore bindings;
@@ -67,7 +87,9 @@ final class VaultSync {
   Future<SyncOutcome>? _running;
   bool _closed = false;
 
+  @override
   SyncActivity get activity => _activity;
+  @override
   Stream<SyncActivity> get changes => _changes.stream;
 
   void _set(SyncActivity a) {
@@ -94,6 +116,32 @@ final class VaultSync {
     return b == null ? null : records.lastReport(b.bindingId);
   }
 
+  /// The vault's conflict data now (ADR-018).
+  Future<ConflictState> conflicts() => readConflictState(storage);
+
+  /// This device's own version of each conflict its last report recorded,
+  /// for labels by origin (owner, 2026-11-28).
+  Future<Map<String, String>> localVersions() async =>
+      (await lastReport())?.localVersions ?? const <String, String>{};
+
+  /// A conflict object's bytes, checked against its hash, or null.
+  Future<Uint8List?> conflictObject(String hash) =>
+      readConflictObject(storage, hash);
+
+  /// A vault file's bytes, or null when there is no such file.
+  Future<Uint8List?> fileBytes(String path) async {
+    final VaultPath p = VaultPath.parse(path);
+    final VaultEntry? e = await storage.stat(p);
+    return e == null || e.isDirectory ? null : storage.readBytes(p);
+  }
+
+  /// Writes a removed version back (ADR-018, section 8): as a new note at
+  /// [path], or over the note there. Open notes there look again.
+  Future<void> restore(String path, Uint8List bytes) async {
+    await storage.writeBytes(VaultPath.parse(path), bytes);
+    await hooks.filesChanged(<String>[path]);
+  }
+
   /// One work item at a time, in order.
   /// Work queued after [close] does not run: a data-root move may be
   /// under way, and nothing of sync may touch its area (ADR-016).
@@ -110,6 +158,7 @@ final class VaultSync {
 
   /// Runs one sync, or joins the one running. [massDeletionConfirmed] is
   /// the user's yes to the [SyncNeedsConfirmation] just shown.
+  @override
   Future<SyncOutcome> sync({bool massDeletionConfirmed = false}) {
     final Future<SyncOutcome>? running = _running;
     if (running != null) {
@@ -137,6 +186,7 @@ final class VaultSync {
 
   /// Asks the running step to stop. False when nothing can be cancelled
   /// now: no step runs, or its push has started.
+  @override
   bool cancel() {
     final TransferCancellation? c = _cancellation;
     if (c == null || _activity is! SyncRunning || !c.cancel()) {
@@ -158,6 +208,7 @@ final class VaultSync {
   });
 
   /// Drops a blocked record so the next sync plans again (doc 18).
+  @override
   Future<void> retryBlocked() => _serial(() async {
     final SyncBinding? b = await binding();
     if (b != null) {

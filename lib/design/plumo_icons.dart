@@ -58,6 +58,10 @@ abstract final class PlumoIcons {
   static const IconData splitDown = Icons.horizontal_split_outlined;
   static const IconData splitRight = Icons.vertical_split_outlined;
   static const IconData settings = Icons.settings_outlined;
+  static const IconData sync = Icons.cloud_sync_outlined;
+
+  /// A file that sync leaves on this device (attachments until M10).
+  static const IconData notSynced = Icons.cloud_off_outlined;
   static const IconData taskDone = Icons.check_box_outlined;
   static const IconData taskOpen = Icons.check_box_outline_blank;
   static const IconData vault = Icons.book_outlined;
