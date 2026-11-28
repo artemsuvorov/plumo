@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:plumo/features/data_root/application/data_root_startup.dart';
+import 'package:plumo/features/data_root/application/destination_check.dart';
 import 'package:plumo/features/data_root/data/data_root_files.dart';
 import 'package:plumo/features/data_root/data/data_root_locks.dart';
 import 'package:plumo/features/data_root/domain/data_area.dart';
@@ -146,17 +147,33 @@ void main() {
     test('a default folder with other content is not taken over', () async {
       Directory(at.defaultRoot).createSync(recursive: true);
       File(p.join(at.defaultRoot, 'mine.txt')).writeAsStringSync('x');
-      expect(await startup().setUpDefaultRoot(), isA<StartupNotADataRoot>());
+      expect(
+        await startup().setUpDefaultRoot(),
+        isA<StartupSetupNeeded>().having(
+          (StartupSetupNeeded s) => s.problem?.destination,
+          'problem',
+          DestinationProblem.notEmpty,
+        ),
+      );
       expect(tree(at.defaultRoot), <String>['mine.txt']);
       expect(File(at.bootstrapFile).existsSync(), isFalse);
     });
 
-    test('Roaming data of an earlier version is used as it is', () async {
+    test('Roaming data of an earlier version is offered to move, or used '
+        'as it is for now', () async {
       final String legacy = at.legacyRoot;
       Directory(p.join(legacy, 'indexes')).createSync(recursive: true);
       File(p.join(legacy, 'vault_registry.json')).writeAsStringSync('{}');
       final List<String> before = tree(legacy);
-      final StartupState state = await startup().run();
+      expect(
+        await startup().run(),
+        isA<StartupSetupNeeded>().having(
+          (StartupSetupNeeded s) => s.legacyRoot,
+          'legacy',
+          legacy,
+        ),
+      );
+      final StartupState state = await startup().useLegacyForNow();
       expect(
         state,
         isA<StartupReady>()

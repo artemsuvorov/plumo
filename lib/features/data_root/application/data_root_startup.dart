@@ -28,6 +28,11 @@ import '../data/data_root_locks.dart';
 import '../domain/data_area.dart';
 import '../domain/data_root_records.dart';
 import '../domain/known_folders.dart';
+import '../domain/root_manifest.dart';
+import '../domain/volume_facts.dart';
+import '../data/win32_volume_inspector.dart';
+import 'data_root_manager.dart';
+import 'destination_check.dart';
 import 'root_copy.dart' show StepHook;
 import 'root_move.dart';
 
@@ -85,14 +90,22 @@ final class StartupVerifying extends StartupState {
   const StartupVerifying({
     required this.root,
     required this.layout,
-    required this.move,
+    this.move,
+    this.adopting,
     this.instance,
     this.locks,
   });
 
   final String root;
   final AreaLayout layout;
-  final RootMove move;
+
+  /// The move whose destination [root] is; null when adopting.
+  final RootMove? move;
+
+  /// The ID of an existing root the user chose to use, which no bootstrap
+  /// names until it passes (ADR-016, section 7, "Pointing at an existing
+  /// root"); null for a move.
+  final RootId? adopting;
 
   /// The instance lock, with both roots' locks under it.
   final InstanceLock? instance;
@@ -111,14 +124,88 @@ final class StartupSetupNeeded extends StartupState {
   const StartupSetupNeeded({
     required this.defaultRoot,
     required this.defaultRootFound,
+    this.legacyRoot,
+    this.problem,
+    this.notice,
   });
 
   final String defaultRoot;
   final bool defaultRootFound;
 
+  /// The Roaming folder, when it holds data of an earlier version.
+  final String? legacyRoot;
+
+  /// Why the user's last choice could not be carried out.
+  final SetupProblem? problem;
+
+  /// A move from the Roaming folder that was just undone.
+  final MoveNotice? notice;
+
   @override
   String toString() =>
-      'StartupSetupNeeded($defaultRoot, found: $defaultRootFound)';
+      'StartupSetupNeeded($defaultRoot, found: $defaultRootFound'
+      '${legacyRoot == null ? '' : ', legacy'}'
+      '${problem == null ? '' : ', $problem'})';
+}
+
+/// Why a setup choice could not be carried out. Nothing was changed.
+enum SetupProblemKind {
+  /// The folder or its drive is not there.
+  unavailable,
+
+  /// A file or link is in the folder's place.
+  notAFolder,
+
+  /// The folder holds no Plumo data, or its marker cannot be read.
+  notADataRoot,
+
+  /// The folder was replaced by a move and is no longer used.
+  retired,
+
+  /// The folder is in the middle of a move.
+  midMove,
+
+  /// Another Plumo uses the folder.
+  busy,
+
+  /// The folder cannot be written.
+  inaccessible,
+
+  /// The folder's data is from a newer Plumo.
+  newerPlumo,
+
+  /// A network share, or a drive that is not a local disk.
+  notLocal,
+
+  /// Plumo's own program or settings folder, or a folder holding one.
+  reservedFolder,
+
+  /// The folder's data did not pass every check.
+  failedChecks,
+
+  /// A new data folder cannot be put there; see [SetupProblem.destination].
+  destinationRefused,
+
+  /// Moving the earlier version's data did not succeed.
+  moveFailed,
+}
+
+final class SetupProblem {
+  const SetupProblem(this.kind, this.path, {this.destination, this.detail});
+
+  final SetupProblemKind kind;
+
+  /// The folder the choice was about.
+  final String path;
+
+  /// For [SetupProblemKind.destinationRefused], why.
+  final DestinationProblem? destination;
+
+  /// For diagnostics, not for the user.
+  final String? detail;
+
+  @override
+  String toString() => 'SetupProblem($kind, $path, $destination, $detail)';
 }
 
 /// Another Plumo holds the instance lock.
@@ -236,9 +323,21 @@ abstract interface class AppStartup {
   /// Runs the startup protocol again from where it is.
   Future<StartupState> run();
 
-  /// Sets up a new, empty data root at the default location, as the user
-  /// explicitly chose, then runs again.
-  Future<StartupState> setUpDefaultRoot();
+  /// Sets up a new, empty data root at [path], or at the default location
+  /// when it is null, as the user explicitly chose, then runs again.
+  Future<StartupState> setUpNewRoot([String? path]);
+
+  /// Uses the existing data root at [path], found or browsed for, after
+  /// it passes the checks and the read-only verification phase.
+  Future<StartupState> useExistingRoot(String path);
+
+  /// Moves the earlier version's data from the Roaming folder to the
+  /// default root, verified, as any move (ADR-016, section 8).
+  Future<StartupState> moveLegacyData();
+
+  /// Uses the earlier version's data in the Roaming folder as it is, for
+  /// this run only (ADR-016, section 8).
+  Future<StartupState> useLegacyForNow();
 
   /// Ends the read-only verification phase of the last [StartupVerifying]:
   /// completes the move if every area [passed], and rolls it back to the
@@ -255,12 +354,18 @@ final class DataRootStartup implements AppStartup {
     Random? randomSource,
     DateTime Function()? now,
     StepHook? moveHook,
+    VolumeInspector volumes = const Win32VolumeInspector(),
+    String? programFolder,
+    DataRootManager Function(String root, AreaLayout layout)? areasOver,
   }) : _folders = knownFolders,
        _support = null,
        _sync = syncDirectory,
        _random = randomSource,
        _now = now ?? DateTime.now,
-       _movesHook = moveHook;
+       _movesHook = moveHook,
+       _volumeFacts = volumes,
+       _programFolder = programFolder ?? p.dirname(Platform.resolvedExecutable),
+       _areaFactory = areasOver;
 
   /// Android: the app's support directory, as it is.
   DataRootStartup.android({required Future<String> Function() supportDirectory})
@@ -269,7 +374,10 @@ final class DataRootStartup implements AppStartup {
       _sync = null,
       _random = null,
       _now = DateTime.now,
-      _movesHook = null;
+      _movesHook = null,
+      _volumeFacts = const Win32VolumeInspector(),
+      _programFolder = '',
+      _areaFactory = null;
 
   final KnownFolders? _folders;
   final Future<String> Function()? _support;
@@ -277,6 +385,15 @@ final class DataRootStartup implements AppStartup {
   final Random? _random;
   final DateTime Function() _now;
   final StepHook? _movesHook;
+  final VolumeInspector _volumeFacts;
+  final String _programFolder;
+
+  /// The registered areas over a root in a layout, for a move from the
+  /// Roaming folder; without it, that move is not offered.
+  final DataRootManager Function(String root, AreaLayout layout)? _areaFactory;
+
+  /// Shown with the next setup state.
+  SetupProblem? _problem;
 
   /// Held from the first successful attempt until [release].
   InstanceLock? _instance;
@@ -359,22 +476,32 @@ final class DataRootStartup implements AppStartup {
     }
   }
 
-  /// No bootstrap: look, create nothing, and let the user choose. A
-  /// Roaming folder of an earlier version keeps being used as it is
-  /// until its data is moved (ADR-016, section 8).
+  /// No bootstrap: a fresh installation, a reinstall, or an upgrade. Look,
+  /// create nothing, and let the user choose (ADR-016, sections 5 and 8):
+  /// a marked root at the default place is offered to use, data of an
+  /// earlier version in the Roaming folder to move. A Roaming folder that
+  /// holds a lease is in the middle of a move whose record is lost, and
+  /// is not offered.
   Future<StartupState> _withoutBootstrap(WindowsDataRootLocations at) async {
     final bool defaultFound = await _isMarkedRoot(at.defaultRoot);
-    if (!defaultFound && await _hasLegacyData(at.legacyRoot)) {
-      return StartupReady(
-        root: at.legacyRoot,
-        layout: AreaLayout.legacy,
-        instance: _instance,
-        legacy: true,
-      );
+    final bool legacyFound = await _hasLegacyData(at.legacyRoot);
+    if (legacyFound &&
+        await FileSystemEntity.type(
+              p.join(at.legacyRoot, DataRootFileNames.lease),
+            ) !=
+            FileSystemEntityType.notFound) {
+      return StartupRootMidMove(at.legacyRoot);
     }
+    final SetupProblem? problem = _problem;
+    final MoveNotice? notice = _notice;
+    _problem = null;
+    _notice = null;
     return StartupSetupNeeded(
       defaultRoot: at.defaultRoot,
       defaultRootFound: defaultFound,
+      legacyRoot: legacyFound ? at.legacyRoot : null,
+      problem: problem,
+      notice: notice,
     );
   }
 
@@ -428,6 +555,7 @@ final class DataRootStartup implements AppStartup {
     final LockAttempt<RootLock> source = await acquireRootLock(
       instance,
       move.source.path,
+      kind: move.legacySource ? RootKind.created : RootKind.existing,
     );
     if (source is! LockAcquired<RootLock>) {
       return _rootLockFailure(source);
@@ -513,6 +641,7 @@ final class DataRootStartup implements AppStartup {
     final LockAttempt<RootLock> source = await acquireRootLock(
       instance,
       move.source.path,
+      kind: move.legacySource ? RootKind.created : RootKind.existing,
     );
     if (source is! LockAcquired<RootLock>) {
       return _rootLockFailure(source);
@@ -565,6 +694,9 @@ final class DataRootStartup implements AppStartup {
     final WindowsDataRootLocations? at = folders == null
         ? null
         : WindowsDataRootLocations.resolve(folders).locations;
+    if (verifying != null && verifying.adopting != null && at != null) {
+      return _finishAdopting(at, verifying, passed: passed);
+    }
     if (verifying == null || locks == null || instance == null || at == null) {
       return run();
     }
@@ -572,7 +704,7 @@ final class DataRootStartup implements AppStartup {
     final RootMover mover = _mover(at);
     if (passed) {
       final MoveFinish finish = await mover.complete(
-        verifying.move,
+        verifying.move!,
         instance: instance,
         destination: locks.destination,
         source: locks.source,
@@ -580,7 +712,7 @@ final class DataRootStartup implements AppStartup {
       _notice = finish is MoveFinished ? null : MoveNotice.cleanupPending;
     } else {
       final MoveFinish finish = await mover.rollBack(
-        verifying.move,
+        verifying.move!,
         source: locks.source,
         destination: locks.destination,
       );
@@ -661,36 +793,338 @@ final class DataRootStartup implements AppStartup {
     return false;
   }
 
-  @override
-  Future<StartupState> setUpDefaultRoot() async {
-    final StartupState current = await run();
-    if (current is! StartupSetupNeeded || current.defaultRootFound) {
-      // Only from setup, and never over a root that is already there.
-      return current;
+  // --- Setup without a bootstrap -------------------------------------------
+
+  /// The locations and the instance lock, if startup is in setup: there
+  /// is no bootstrap. Otherwise null, and nothing is done.
+  Future<(WindowsDataRootLocations, InstanceLock)?> _inSetup() async {
+    if (await run() is! StartupSetupNeeded) {
+      return null;
     }
-    final Directory root = Directory(current.defaultRoot);
-    if (await root.exists() && !await root.list().isEmpty) {
-      // Something else is in the default folder: it is not used.
-      return StartupNotADataRoot(root.path);
+    final KnownFolders? folders = _folders;
+    if (folders == null) {
+      return null;
+    }
+    final WindowsDataRootLocations at = WindowsDataRootLocations.resolve(
+      folders,
+    ).locations!;
+    return (at, _instance!);
+  }
+
+  /// Sets up the default root; see [setUpNewRoot].
+  Future<StartupState> setUpDefaultRoot() => setUpNewRoot();
+
+  @override
+  Future<StartupState> setUpNewRoot([String? path]) async {
+    final (WindowsDataRootLocations, InstanceLock)? setup = await _inSetup();
+    if (setup == null) {
+      return run();
+    }
+    final (WindowsDataRootLocations at, InstanceLock _) = setup;
+    final String root = path ?? at.defaultRoot;
+    // The checks of any new root: empty or new, local, not reserved,
+    // writable. Nothing is created before they pass.
+    final DestinationCheck check = await checkDestination(
+      root,
+      rules: DestinationRules(
+        bootstrapFolder: at.bootstrapFolder,
+        programFolder: _programFolder,
+        defaultRoot: at.defaultRoot,
+      ),
+      manifest: RootManifest(
+        files: const <String, ManifestFile>{},
+        folders: const <String>{},
+      ),
+      volumes: _volumeFacts,
+    );
+    if (check is DestinationRefused) {
+      _problem = SetupProblem(
+        SetupProblemKind.destinationRefused,
+        root,
+        destination: check.problem,
+        detail: check.detail,
+      );
+      return run();
+    }
+    final DestinationCreation created = await createDestination(
+      root,
+      check as DestinationAccepted,
+      random: _random,
+    );
+    if (created is DestinationNotWritable) {
+      _problem = SetupProblem(
+        SetupProblemKind.destinationRefused,
+        root,
+        destination: DestinationProblem.notWritable,
+        detail: '$created',
+      );
+      return run();
     }
     final RootId id = RootId.generate(_random);
     try {
-      await root.create();
-      await _sync?.call(root.parent);
+      await _sync?.call(Directory(root).parent);
       await writeRecord(
-        File(p.join(root.path, DataRootFileNames.marker)),
+        File(p.join(root, DataRootFileNames.marker)),
         DataRootMarker(rootId: id, createdAt: _now().toUtc()).toJson(),
         syncDirectory: _sync,
       );
       // The bootstrap last: until it exists, no start uses the new root.
       await writeRecord(
-        File(p.join(root.parent.path, DataRootFileNames.bootstrap)),
-        Bootstrap(mode: RootMode.standard, rootId: id).toJson(),
+        File(at.bootstrapFile),
+        _bootstrapAt(at, root, id).toJson(),
         syncDirectory: _sync,
       );
     } on FileSystemException catch (error) {
-      return StartupRootInaccessible(root.path, error.message);
+      _problem = SetupProblem(
+        SetupProblemKind.inaccessible,
+        root,
+        detail: error.message,
+      );
     }
     return run();
+  }
+
+  @override
+  Future<StartupState> useExistingRoot(String path) async {
+    final (WindowsDataRootLocations, InstanceLock)? setup = await _inSetup();
+    if (setup == null) {
+      return run();
+    }
+    final (WindowsDataRootLocations at, InstanceLock instance) = setup;
+    final String root = p.normalize(path);
+    SetupProblem problem(SetupProblemKind kind, [String? detail]) =>
+        SetupProblem(kind, root, detail: detail);
+
+    // Where it is: a local folder, not one of Plumo's own.
+    final SetupProblem? place = await _placeProblem(at, root);
+    if (place != null) {
+      _problem = place;
+      return run();
+    }
+    // Its records, read only: a folder that cannot be used gets nothing
+    // written into it, not even a lock file.
+    final SetupProblem? unfit = await _recordsProblem(root);
+    if (unfit != null) {
+      _problem = unfit;
+      return run();
+    }
+    // Locked, so no other Plumo uses it while it is checked; then its
+    // records again, as they are under the lock.
+    final LockAttempt<RootLock> lock = await acquireRootLock(instance, root);
+    switch (lock) {
+      case LockAcquired<RootLock>():
+        break;
+      case LockBusy<RootLock>():
+        _problem = problem(SetupProblemKind.busy);
+        return run();
+      case LockUnavailable<RootLock>(:final String reason):
+        _problem = problem(SetupProblemKind.unavailable, reason);
+        return run();
+      case LockInaccessible<RootLock>(:final String reason):
+        _problem = problem(SetupProblemKind.inaccessible, reason);
+        return run();
+      case LockNotADataRoot<RootLock>():
+        _problem = problem(SetupProblemKind.notADataRoot);
+        return run();
+    }
+    // Its marker, state, and lease.
+    final SetupProblem? records = await _recordsProblem(root);
+    if (records != null) {
+      await _releaseRoots(instance);
+      _problem = records;
+      return run();
+    }
+    final RecordRead<DataRootMarker> marker = await readRecord(
+      File(p.join(root, DataRootFileNames.marker)),
+      DataRootMarker.fromJson,
+    );
+    // Then its contents, read-only, before any bootstrap names it.
+    final StartupVerifying verifying = StartupVerifying(
+      root: root,
+      layout: AreaLayout.dataRoot,
+      adopting: (marker as RecordFound<DataRootMarker>).record.rootId,
+      instance: instance,
+    );
+    _verifying = verifying;
+    return verifying;
+  }
+
+  /// Why [root] cannot be used where it is, or null.
+  Future<SetupProblem?> _placeProblem(
+    WindowsDataRootLocations at,
+    String root,
+  ) async {
+    SetupProblem problem(SetupProblemKind kind, [String? detail]) =>
+        SetupProblem(kind, root, detail: detail);
+    if (root.startsWith(r'\\') || !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(root)) {
+      return problem(SetupProblemKind.notLocal, 'not on a drive letter');
+    }
+    switch (await FileSystemEntity.type(root, followLinks: false)) {
+      case FileSystemEntityType.notFound:
+        return problem(SetupProblemKind.unavailable);
+      case FileSystemEntityType.directory:
+        break;
+      default:
+        return problem(SetupProblemKind.notAFolder);
+    }
+    final bool isDefault = p.equals(root, at.defaultRoot);
+    if (p.equals(root, at.bootstrapFolder) ||
+        p.isWithin(root, at.bootstrapFolder) ||
+        (!isDefault && p.isWithin(at.bootstrapFolder, root)) ||
+        p.equals(root, _programFolder) ||
+        p.isWithin(root, _programFolder) ||
+        p.isWithin(_programFolder, root)) {
+      return problem(SetupProblemKind.reservedFolder);
+    }
+    final VolumeFacts facts = await _volumeFacts.inspect(root);
+    if (facts.kind != DriveKind.fixed &&
+        facts.kind != DriveKind.removable &&
+        facts.kind != DriveKind.ramDisk) {
+      return problem(SetupProblemKind.notLocal, '$facts');
+    }
+    return null;
+  }
+
+  /// Why the records in [root] do not let it be used, or null: its marker
+  /// must be readable, current, and active, and no lease may be in it.
+  static Future<SetupProblem?> _recordsProblem(String root) async {
+    final RecordRead<DataRootMarker> marker = await readRecord(
+      File(p.join(root, DataRootFileNames.marker)),
+      DataRootMarker.fromJson,
+    );
+    switch (marker) {
+      case RecordMissing<DataRootMarker>() ||
+          RecordUnreadable<DataRootMarker>():
+        return SetupProblem(
+          SetupProblemKind.notADataRoot,
+          root,
+          detail: '$marker',
+        );
+      case RecordFromNewerVersion<DataRootMarker>():
+        return SetupProblem(SetupProblemKind.newerPlumo, root);
+      case RecordFound<DataRootMarker>(record: final DataRootMarker found)
+          when found.state == MarkerState.retired:
+        return SetupProblem(SetupProblemKind.retired, root);
+      case RecordFound<DataRootMarker>():
+        break;
+    }
+    if (await FileSystemEntity.type(p.join(root, DataRootFileNames.lease)) !=
+        FileSystemEntityType.notFound) {
+      return SetupProblem(SetupProblemKind.midMove, root);
+    }
+    return null;
+  }
+
+  /// Ends the verification of a root the user chose to use: if it passed,
+  /// and its records are still as they were checked, the bootstrap is
+  /// written to name it; otherwise nothing is written.
+  Future<StartupState> _finishAdopting(
+    WindowsDataRootLocations at,
+    StartupVerifying verifying, {
+    required bool passed,
+  }) async {
+    _verifying = null;
+    final String root = verifying.root;
+    if (!passed) {
+      _problem = SetupProblem(SetupProblemKind.failedChecks, root);
+      return run();
+    }
+    final SetupProblem? records = await _recordsProblem(root);
+    if (records != null) {
+      _problem = records;
+      return run();
+    }
+    if (await readRecord(File(at.bootstrapFile), Bootstrap.fromJson)
+        is! RecordMissing<Bootstrap>) {
+      // Something wrote a bootstrap meanwhile: it is not replaced.
+      return run();
+    }
+    try {
+      await writeRecord(
+        File(at.bootstrapFile),
+        _bootstrapAt(at, root, verifying.adopting!).toJson(),
+        syncDirectory: _sync,
+      );
+    } on FileSystemException catch (error) {
+      _problem = SetupProblem(
+        SetupProblemKind.inaccessible,
+        at.bootstrapFile,
+        detail: error.message,
+      );
+    }
+    return run();
+  }
+
+  static Bootstrap _bootstrapAt(
+    WindowsDataRootLocations at,
+    String root,
+    RootId id,
+  ) => p.equals(root, at.defaultRoot)
+      ? Bootstrap(mode: RootMode.standard, rootId: id)
+      : Bootstrap(mode: RootMode.custom, customPath: root, rootId: id);
+
+  @override
+  Future<StartupState> moveLegacyData() async {
+    final (WindowsDataRootLocations, InstanceLock)? setup = await _inSetup();
+    final DataRootManager Function(String root, AreaLayout layout)? areas =
+        _areaFactory;
+    if (setup == null ||
+        areas == null ||
+        !await _hasLegacyData(setup.$1.legacyRoot)) {
+      return run();
+    }
+    final (WindowsDataRootLocations at, InstanceLock instance) = setup;
+    final MoveStart started = await _mover(at).startFromLegacy(
+      instance: instance,
+      legacyRoot: at.legacyRoot,
+      destination: at.defaultRoot,
+      rules: DestinationRules(
+        source: at.legacyRoot,
+        bootstrapFolder: at.bootstrapFolder,
+        programFolder: _programFolder,
+        defaultRoot: at.defaultRoot,
+      ),
+      volumes: _volumeFacts,
+      sourceAreas: areas(at.legacyRoot, AreaLayout.legacy),
+      destinationAreas: areas(at.defaultRoot, AreaLayout.dataRoot),
+    );
+    switch (started) {
+      case MoveSwitched():
+        // The restart into the read-only verification phase.
+        return run();
+      case MoveDestinationRefused(:final DestinationRefused refusal):
+        _problem = SetupProblem(
+          SetupProblemKind.destinationRefused,
+          at.defaultRoot,
+          destination: refusal.problem,
+          detail: refusal.detail,
+        );
+      case MoveNotDone(recorded: true):
+        // Recorded: the next run rolls it back.
+        break;
+      case MoveNotDone(:final String reason):
+        _problem = SetupProblem(
+          SetupProblemKind.moveFailed,
+          at.legacyRoot,
+          detail: reason,
+        );
+    }
+    return run();
+  }
+
+  @override
+  Future<StartupState> useLegacyForNow() async {
+    final StartupState current = await run();
+    if (current is! StartupSetupNeeded || current.legacyRoot == null) {
+      return current;
+    }
+    // As before ADR-016, for this run only: nothing is written, and the
+    // next start offers the move again.
+    return StartupReady(
+      root: current.legacyRoot!,
+      layout: AreaLayout.legacy,
+      instance: _instance,
+      legacy: true,
+    );
   }
 }

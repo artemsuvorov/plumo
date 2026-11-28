@@ -91,7 +91,7 @@ class _StartupGateState extends State<StartupGate> {
           state: state,
           working: _working,
           onTryAgain: () => _do(widget.startup.run),
-          onSetUp: () => _do(widget.startup.setUpDefaultRoot),
+          onSetUp: () => _do(widget.startup.setUpNewRoot),
         ),
       },
     );

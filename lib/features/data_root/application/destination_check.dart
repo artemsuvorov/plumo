@@ -109,15 +109,15 @@ final class DestinationAccepted extends DestinationCheck {
 /// The folders a destination must keep away from.
 final class DestinationRules {
   const DestinationRules({
-    required this.source,
+    this.source,
     required this.bootstrapFolder,
     required this.programFolder,
     required this.defaultRoot,
     this.vaultFolders = const <String>[],
   });
 
-  /// The data root being moved.
-  final String source;
+  /// The data root being moved; null for a new, empty root.
+  final String? source;
 
   /// `%LOCALAPPDATA%\Plumo`, which holds the bootstrap and instance lock.
   final String bootstrapFolder;
@@ -216,8 +216,9 @@ Future<DestinationCheck> checkDestination(
     return false;
   }
 
-  if (await near(rules.source)) {
-    return refuse(DestinationProblem.sourceFolder, rules.source);
+  final String? source = rules.source;
+  if (source != null && await near(source)) {
+    return refuse(DestinationProblem.sourceFolder, source);
   }
   for (final String vault in rules.vaultFolders) {
     if (await near(vault)) {

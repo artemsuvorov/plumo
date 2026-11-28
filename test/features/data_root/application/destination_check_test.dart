@@ -255,7 +255,7 @@ void main() {
         programFolder: rules.programFolder,
         defaultRoot: rules.defaultRoot,
       );
-      Directory(rules.source).createSync(recursive: true);
+      Directory(rules.source!).createSync(recursive: true);
       expect(
         await check(at('elsewhere/inner')),
         refused(DestinationProblem.sourceFolder),

@@ -34,9 +34,35 @@ final class _ScriptedStartup implements AppStartup {
   }
 
   @override
-  Future<StartupState> setUpDefaultRoot() async {
+  Future<StartupState> setUpNewRoot([String? path]) async {
     setUps++;
+    setUpAt.add(path);
     return afterSetUp!;
+  }
+
+  final List<String?> setUpAt = <String?>[];
+  final List<String> used = <String>[];
+  int legacyMoves = 0;
+  int legacyKept = 0;
+  StartupState Function(String path)? afterUse;
+  StartupState? afterLegacy;
+
+  @override
+  Future<StartupState> useExistingRoot(String path) async {
+    used.add(path);
+    return afterUse!(path);
+  }
+
+  @override
+  Future<StartupState> moveLegacyData() async {
+    legacyMoves++;
+    return afterLegacy!;
+  }
+
+  @override
+  Future<StartupState> useLegacyForNow() async {
+    legacyKept++;
+    return afterLegacy!;
   }
 }
 

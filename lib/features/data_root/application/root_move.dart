@@ -33,6 +33,7 @@ import '../../../core/directory_sync.dart';
 import '../data/data_root_files.dart';
 import '../data/data_root_locks.dart';
 import '../data/root_manifest_reader.dart';
+import '../domain/data_area.dart';
 import '../domain/data_root_records.dart';
 import '../domain/root_manifest.dart';
 import '../domain/volume_facts.dart';
@@ -168,8 +169,13 @@ final class RootMover {
   final Random? random;
   final DateTime Function() _now;
 
-  /// The bootstrap that records [root] in use, with [move].
+  /// The bootstrap that records [root] in use, with [move]. The legacy
+  /// Roaming folder, as the source of a move that still uses it, is
+  /// recorded in the legacy mode.
   Bootstrap bootstrapFor(RootLocation root, RootMove? move) {
+    if (move != null && move.legacySource && root == move.source) {
+      return Bootstrap(mode: RootMode.legacy, rootId: root.rootId, move: move);
+    }
     final bool standard = p.equals(root.path, defaultRoot);
     return Bootstrap(
       mode: standard ? RootMode.standard : RootMode.custom,
@@ -205,13 +211,103 @@ final class RootMover {
     if (onDisk is! RecordFound<Bootstrap> || onDisk.record != bootstrap) {
       return MoveNotDone('the bootstrap on disk is $onDisk');
     }
+    return _start(
+      instance: instance,
+      sourceLock: sourceLock,
+      source: RootLocation(path: source, rootId: bootstrap.rootId),
+      before: bootstrap,
+      destination: destination,
+      rules: rules,
+      volumes: volumes,
+      manager: manager,
+    );
+  }
+
+  /// Starts moving the Roaming folder of an installation before ADR-016,
+  /// [legacyRoot], to [destination] (ADR-016, section 8), as far as the
+  /// switch: the same move as [start], copied onto the data-root layout
+  /// with [legacyToDataRoot]. There is no bootstrap yet; the move writes
+  /// the first one. [sourceAreas] are the stores over the Roaming folder,
+  /// opened only to be prepared; [destinationAreas] validate the copy in
+  /// its own layout.
+  Future<MoveStart> startFromLegacy({
+    required InstanceLock instance,
+    required String legacyRoot,
+    required String destination,
+    required DestinationRules rules,
+    required VolumeInspector volumes,
+    required DataRootManager sourceAreas,
+    required DataRootManager destinationAreas,
+  }) async {
+    if (await _read() is! RecordMissing<Bootstrap>) {
+      return const MoveNotDone('a bootstrap exists');
+    }
+    for (final String record in <String>[
+      DataRootFileNames.marker,
+      DataRootFileNames.lease,
+    ]) {
+      if (await FileSystemEntity.type(p.join(legacyRoot, record)) !=
+          FileSystemEntityType.notFound) {
+        return MoveNotDone('the legacy folder holds $record');
+      }
+    }
+    // The Roaming folder has no marker, so its lock is taken as for a
+    // folder without one; the lock file is the only thing added to it.
+    final LockAttempt<RootLock> taken = await acquireRootLock(
+      instance,
+      legacyRoot,
+      kind: RootKind.created,
+    );
+    if (taken is! LockAcquired<RootLock>) {
+      return MoveNotDone('the legacy folder cannot be locked: $taken');
+    }
+    final MoveStart started = await _start(
+      instance: instance,
+      sourceLock: taken.lock,
+      source: RootLocation(path: legacyRoot, rootId: RootId.generate(random)),
+      before: null,
+      destination: destination,
+      rules: rules,
+      volumes: volumes,
+      manager: sourceAreas,
+      destinationAreas: destinationAreas,
+    );
+    if (started is! MoveSwitched) {
+      await taken.lock.release();
+    }
+    return started;
+  }
+
+  /// [start]'s and [startFromLegacy]'s work. [before] is the bootstrap
+  /// to restore if the copy fails; null for a legacy source, which had
+  /// none.
+  Future<MoveStart> _start({
+    required InstanceLock instance,
+    required RootLock sourceLock,
+    required RootLocation source,
+    required Bootstrap? before,
+    required String destination,
+    required DestinationRules rules,
+    required VolumeInspector volumes,
+    required DataRootManager manager,
+    DataRootManager? destinationAreas,
+  }) async {
+    final bool legacy = before == null;
 
     // 0. The destination: checked, then created and probed.
-    final RootManifest manifest;
+    RootManifest manifest;
     try {
-      manifest = await readRootManifest(source);
+      manifest = await readRootManifest(source.path);
     } on ManifestException catch (error) {
       return MoveNotDone('the source cannot be listed: $error');
+    }
+    if (legacy) {
+      try {
+        // Paths are checked for length as they will be in the new root.
+        manifest = manifest.mapped(legacyToDataRoot);
+      } on ArgumentError catch (error) {
+        return MoveNotDone('the legacy folder cannot be mapped: $error');
+      }
     }
     final DestinationCheck check = await checkDestination(
       destination,
@@ -247,12 +343,13 @@ final class RootMover {
     final RootMove move = RootMove(
       id: MoveId.generate(random),
       state: MoveState.copying,
-      source: RootLocation(path: source, rootId: bootstrap.rootId),
+      source: source,
       destination: RootLocation(
         path: destination,
         rootId: RootId.generate(random),
       ),
       startedAt: _now().toUtc(),
+      legacySource: legacy,
     );
     try {
       await _write(bootstrapFor(move.source, move));
@@ -265,6 +362,8 @@ final class RootMover {
     // 1 and 2. Copy, verify, validate.
     final CopyOutcome copied = await RootCopy(
       manager: manager,
+      destinationAreas: destinationAreas,
+      map: legacy ? legacyToDataRoot : null,
       syncDirectory: syncDirectory,
       hook: hook,
       now: _now,
@@ -275,7 +374,7 @@ final class RootMover {
         return MoveNotDone('$copied', recorded: true, copy: copied);
       }
       try {
-        await _write(bootstrap);
+        await _restore(before);
       } on FileSystemException {
         return MoveNotDone('$copied', recorded: true, copy: copied);
       }
@@ -413,6 +512,9 @@ final class RootMover {
     InstanceLock instance,
     RootLock? held,
   ) async {
+    if (move.legacySource) {
+      return _deleteLegacy(move, instance, held);
+    }
     final String source = move.source.path;
     final File markerFile = File(p.join(source, DataRootFileNames.marker));
     final RecordRead<DataRootMarker> marker = await readRecord(
@@ -526,14 +628,18 @@ final class RootMover {
     if (recorded.state == MoveState.complete) {
       return const MoveRefused('the move is complete; its source is retired');
     }
-    // The source must be the untouched root it was.
+    // The source must be the untouched root it was: its marker, or for
+    // the legacy folder, none.
     final RecordRead<DataRootMarker> marker = await readRecord(
       File(p.join(move.source.path, DataRootFileNames.marker)),
       DataRootMarker.fromJson,
     );
-    if (marker is! RecordFound<DataRootMarker> ||
-        marker.record.rootId != move.source.rootId ||
-        marker.record.state != MarkerState.active) {
+    final bool sourceIntact = move.legacySource
+        ? marker is RecordMissing<DataRootMarker>
+        : marker is RecordFound<DataRootMarker> &&
+              marker.record.rootId == move.source.rootId &&
+              marker.record.state == MarkerState.active;
+    if (!sourceIntact) {
       return MoveRefused('the source marker is $marker');
     }
     if (recorded.state == MoveState.switched) {
@@ -562,7 +668,9 @@ final class RootMover {
     }
     await hook?.call('discarded');
     try {
-      await _write(bootstrapFor(move.source, null));
+      await _restore(
+        move.legacySource ? null : bootstrapFor(move.source, null),
+      );
     } on FileSystemException catch (error) {
       return MovePending(now, error.message);
     }
@@ -574,6 +682,103 @@ final class RootMover {
           '${move.destination.path} was left as it is',
       ],
     );
+  }
+
+  /// Deletes, in the legacy Roaming folder of a completed [move], only
+  /// what Plumo kept there: its areas in the legacy layout, then the
+  /// lease, then the lock file, and the folder if nothing else is left.
+  /// Anything else in it is not Plumo's and stays. The folder has no
+  /// marker to prove it; its fixed place and the move's lease do, and
+  /// without the lease nothing but the lock file is deleted.
+  Future<String?> _deleteLegacy(
+    RootMove move,
+    InstanceLock instance,
+    RootLock? held,
+  ) async {
+    final String source = move.source.path;
+    final RecordRead<MigrationLease> lease = await readRecord(
+      File(p.join(source, DataRootFileNames.lease)),
+      MigrationLease.fromJson,
+    );
+    final bool ours =
+        lease is RecordFound<MigrationLease> &&
+        lease.record.moveId == move.id &&
+        lease.record.role == LeaseRole.source;
+    if (ours) {
+      final RootLock lock;
+      if (held != null && held.isHeld && p.equals(held.root, source)) {
+        lock = held;
+      } else {
+        final LockAttempt<RootLock> taken = await acquireRootLock(
+          instance,
+          source,
+          kind: RootKind.created,
+        );
+        if (taken is! LockAcquired<RootLock>) {
+          return _pending;
+        }
+        lock = taken.lock;
+      }
+      try {
+        for (final String area in AreaLayout.legacy.allPaths) {
+          final String target = resolveAreaPath(source, area);
+          try {
+            switch (await FileSystemEntity.type(target, followLinks: false)) {
+              case FileSystemEntityType.notFound:
+                break;
+              case FileSystemEntityType.directory:
+                if ((await emptyFolder(
+                  target,
+                  keep: const <String>{},
+                )).isNotEmpty) {
+                  return _pending;
+                }
+                await Directory(target).delete();
+              case FileSystemEntityType.link:
+                await Link(target).delete();
+              default:
+                await File(target).delete();
+            }
+          } on FileSystemException {
+            return _pending;
+          }
+        }
+        await hook?.call('sourceEmptied');
+        if (!await deleteRootFile(
+          source,
+          DataRootFileNames.lease,
+          syncDirectory: syncDirectory,
+        )) {
+          return _pending;
+        }
+        await hook?.call('sourceLeaseRemoved');
+      } finally {
+        await lock.release();
+      }
+    }
+    if (!await deleteRootFile(source, DataRootFileNames.rootLock)) {
+      return _pending;
+    }
+    try {
+      await Directory(source).delete();
+    } on FileSystemException {
+      // Other files are in it: they are not Plumo's, and stay.
+    }
+    await hook?.call('sourceRemoved');
+    return null;
+  }
+
+  /// Writes [bootstrap], or for none removes the bootstrap file: the
+  /// state before a legacy move, which had none.
+  Future<void> _restore(Bootstrap? bootstrap) async {
+    if (bootstrap != null) {
+      return _write(bootstrap);
+    }
+    final File file = File(bootstrapFile);
+    if (await file.exists()) {
+      await file.delete();
+    }
+    await syncDirectory?.call(file.parent);
   }
 
   Future<RecordRead<Bootstrap>> _read() =>

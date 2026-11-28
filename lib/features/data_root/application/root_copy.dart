@@ -408,9 +408,14 @@ final class RootCopy {
       File(p.join(move.source.path, DataRootFileNames.marker)),
       DataRootMarker.fromJson,
     );
-    if (marker is! RecordFound<DataRootMarker> ||
-        marker.record.rootId != move.source.rootId ||
-        marker.record.state != MarkerState.active) {
+    // The legacy Roaming folder has no marker; any other source carries
+    // the move's source ID, still in use.
+    final bool sourceFits = move.legacySource
+        ? marker is RecordMissing<DataRootMarker>
+        : marker is RecordFound<DataRootMarker> &&
+              marker.record.rootId == move.source.rootId &&
+              marker.record.state == MarkerState.active;
+    if (!sourceFits) {
       return 'the source marker is $marker';
     }
     final String? content = await contentBesideLock(move.destination.path);
