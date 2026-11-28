@@ -36,6 +36,36 @@ final class GitSyncBackends implements SyncBackends {
       GitWorker.open(_locationOf(binding), caBundle: caBundle);
 
   @override
+  Future<String> setAside(SyncBinding binding) async {
+    final Directory dir = Directory(_bindings.gitDirOf(binding.bindingId));
+    if (!await dir.exists()) {
+      // Already set aside by an attempt that ended before the binding was
+      // saved: that copy is the one to record.
+      final List<String> earlier = <String>[
+        await for (final FileSystemEntity e in dir.parent.list())
+          if (e is Directory &&
+              e.uri.pathSegments
+                  .where((String s) => s.isNotEmpty)
+                  .last
+                  .startsWith('${binding.bindingId}.git.corrupt-'))
+            e.uri.pathSegments.where((String s) => s.isNotEmpty).last,
+      ]..sort();
+      if (earlier.isEmpty) {
+        throw StateError('there is no history to set aside');
+      }
+      return earlier.last;
+    }
+    final String stamp = DateTime.now()
+        .toUtc()
+        .toIso8601String()
+        .replaceAll(RegExp(r'[^0-9T]'), '')
+        .substring(0, 15);
+    final String name = '${binding.bindingId}.git.corrupt-$stamp';
+    await dir.rename('${dir.parent.path}${Platform.pathSeparator}$name');
+    return name;
+  }
+
+  @override
   Future<void> discardNew(SyncBinding binding) async {
     final BindingsRead saved = await _bindings.load();
     if (saved.bindings.any(

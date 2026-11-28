@@ -41,4 +41,9 @@ abstract interface class SyncBackends {
   /// refused, before the binding was saved: it holds nothing of the vault's.
   /// Never used on a saved binding's history (ADR-015, section 4).
   Future<void> discardNew(SyncBinding binding);
+
+  /// Moves a corrupt history aside under a new name, never deleting it
+  /// (ADR-015, section 4), and returns that name. The binding then has no
+  /// history until recovery makes a new one.
+  Future<String> setAside(SyncBinding binding);
 }

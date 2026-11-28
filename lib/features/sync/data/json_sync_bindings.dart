@@ -84,6 +84,7 @@ final class JsonSyncBindings implements SyncBindingStore {
         'intended': u.intended,
       },
     },
+    'historySetAside': b.historySetAside,
   };
 
   static SyncBinding _decode(Object? json) {
@@ -114,6 +115,7 @@ final class JsonSyncBindings implements SyncBindingStore {
               expected: u['expected'] as String?,
               intended: u['intended']! as String,
             ),
+      historySetAside: m['historySetAside'] as String?,
     );
   }
 }

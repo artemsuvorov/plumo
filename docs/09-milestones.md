@@ -647,6 +647,13 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **First download:** the remote's `.plumo/vault.json` must carry the expected vault ID, or nothing is written. The folder must be empty, or hold only some of the remote's files byte for byte, which completes an interrupted download. `.plumo/` is written before the notes, in one exclusive storage step.
 - The binding's first revision is the first revision of this device's history: the upload's, or the downloaded one.
 
+**Found in slice 5 (2026-11-28):**
+- **Readiness before any provider call:** the binding's registry vault must be registered, its folder present, carrying the binding's ID, and no other registered folder may carry that ID. Each failure is its own state (folder missing, not the synced vault, duplicated), and none reads anything as deleted.
+- **Relink** points a binding at another registered vault, the moved or re-added folder: it must carry the binding's ID, be bound by no other binding, and not be duplicated. The preview lists synced paths added, changed, and missing against the binding's revision; more than half of the tracked notes missing needs explicit confirmation. Confirming is one atomic write of the binding.
+- **The mass-deletion guard** counts Markdown notes only, never `.plumo/`; one note of one is more than half.
+- **Make an independent copy** rewrites only that folder's `.plumo/vault.json`, with a new ID and every other field kept; a bound folder is relinked, never made independent.
+- **History checks:** a history that does not open or cannot be read is corrupt; a recorded revision that is missing or not an ancestor of the target means the history was reset or replaced. A corrupt Git directory is renamed `<bindingId>.git.corrupt-<UTC time>`, never deleted, and the binding records that name, so the sync area stays valid until recovery (slice 11) gives it a new history. Setting aside again after a crash finds the same copy.
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.

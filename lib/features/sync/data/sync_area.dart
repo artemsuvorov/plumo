@@ -49,12 +49,14 @@ final class SyncArea implements DataArea {
       ...read.problems,
       ...await gitDirectoryProblems(<GitDirectoryExpectation>[
         for (final SyncBinding b in read.bindings)
-          (
-            name: b.bindingId,
-            gitDir: there.gitDirOf(b.bindingId),
-            target: b.target,
-            revisions: <String>[?b.firstRevision, ?b.lastPushed],
-          ),
+          // A history set aside is not there to check; recovery replaces it.
+          if (b.historySetAside == null)
+            (
+              name: b.bindingId,
+              gitDir: there.gitDirOf(b.bindingId),
+              target: b.target,
+              revisions: <String>[?b.firstRevision, ?b.lastPushed],
+            ),
       ]),
     };
     return validationOf(problems, group);

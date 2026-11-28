@@ -42,6 +42,7 @@ final class SyncBinding {
     this.firstRevision,
     this.lastPushed,
     this.uncertainPush,
+    this.historySetAside,
   });
 
   /// Names the binding's files in the sync area, such as its Git directory.
@@ -70,6 +71,11 @@ final class SyncBinding {
   /// A push whose outcome is not known yet.
   final UncertainPush? uncertainPush;
 
+  /// The name, in the sync area, a corrupt history was set aside under,
+  /// never deleted (ADR-015, section 4). Until recovery gives the binding a
+  /// new history, it has none.
+  final String? historySetAside;
+
   /// The vault's sync target: its branch, named from the stable ID only
   /// (ADR-015, section 5).
   String get target => 'vaults/${vaultId.value}';
@@ -81,6 +87,7 @@ final class SyncBinding {
     UncertainPush? uncertainPush,
     bool clearUncertainPush = false,
     VaultId? vault,
+    String? historySetAside,
   }) => SyncBinding(
     bindingId: bindingId,
     vault: vault ?? this.vault,
@@ -91,6 +98,7 @@ final class SyncBinding {
     uncertainPush: clearUncertainPush
         ? null
         : uncertainPush ?? this.uncertainPush,
+    historySetAside: historySetAside ?? this.historySetAside,
   );
 
   @override
@@ -102,7 +110,8 @@ final class SyncBinding {
       other.remoteUrl == remoteUrl &&
       other.firstRevision == firstRevision &&
       other.lastPushed == lastPushed &&
-      other.uncertainPush == uncertainPush;
+      other.uncertainPush == uncertainPush &&
+      other.historySetAside == historySetAside;
 
   @override
   int get hashCode => Object.hash(
@@ -113,6 +122,7 @@ final class SyncBinding {
     firstRevision,
     lastPushed,
     uncertainPush,
+    historySetAside,
   );
 
   @override

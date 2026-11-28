@@ -9,16 +9,21 @@ import 'dart:io';
 import 'package:git2dart/git2dart.dart' as g2;
 import 'package:path/path.dart' as p;
 import 'package:plumo/features/sync/application/sync_enabler.dart';
+import 'package:plumo/features/sync/application/sync_safety.dart';
 import 'package:plumo/features/sync/data/git/git_sync_backends.dart';
 import 'package:plumo/features/sync/data/git/git_vault_repository.dart';
 import 'package:plumo/features/sync/data/json_sync_bindings.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
+import 'package:plumo/features/vaults/domain/vault_storage.dart';
 
-final class SyncDevice {
-  SyncDevice._(this.name, this.folder, this.vault, this.bindings, this.backends)
-    : storage = SerializedVaultStorage(LocalVaultStorage(folder));
+final class SyncDevice implements VaultLocator {
+  SyncDevice._(this.name, this.folder, this.vault, this.bindings, this.folders)
+    : storage = SerializedVaultStorage(LocalVaultStorage(folder)) {
+    folders[vault.id] = folder;
+    _storages[vault.id] = storage;
+  }
 
   final String name;
 
@@ -27,10 +32,46 @@ final class SyncDevice {
   final Vault vault;
   final SerializedVaultStorage storage;
   final JsonSyncBindings bindings;
-  final GitSyncBackends backends;
+
+  /// This device's registry: vault to folder.
+  final Map<VaultId, String> folders;
+  final Map<VaultId, SerializedVaultStorage> _storages =
+      <VaultId, SerializedVaultStorage>{};
+  int _registered = 0;
+
+  late final GitSyncBackends backends = GitSyncBackends(
+    bindings,
+    folderOf: (VaultId v) => folders[v]!,
+  );
 
   SyncEnabler get enabler =>
       SyncEnabler(bindings: bindings, backends: backends);
+
+  SyncSafety get safety =>
+      SyncSafety(vaults: this, bindings: bindings, backends: backends);
+
+  /// Registers another folder as a vault of this device, as adding a copied
+  /// or moved folder does.
+  VaultId register(String folder) {
+    final VaultId id = VaultId('${name}x${++_registered}'.padLeft(32, '0'));
+    folders[id] = folder;
+    _storages[id] = SerializedVaultStorage(LocalVaultStorage(folder));
+    return id;
+  }
+
+  /// Removes [vault] from this device's registry.
+  void unregister(VaultId vault) {
+    folders.remove(vault);
+    _storages.remove(vault);
+  }
+
+  SerializedVaultStorage storageOfVault(VaultId vault) => _storages[vault]!;
+
+  @override
+  Future<List<VaultId>> vaults() async => folders.keys.toList();
+
+  @override
+  VaultStorage? storageOf(VaultId vault) => _storages[vault];
 }
 
 final class SyncFixture {
@@ -59,13 +100,7 @@ final class SyncFixture {
     final JsonSyncBindings bindings = JsonSyncBindings(
       Directory(p.join(base, 'data', 'sync')),
     );
-    return SyncDevice._(
-      name,
-      folder,
-      vault,
-      bindings,
-      GitSyncBackends(bindings, folderOf: (_) => folder),
-    );
+    return SyncDevice._(name, folder, vault, bindings, <VaultId, String>{});
   }
 
   /// The revision the remote's [target] names, or null.
