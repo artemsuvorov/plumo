@@ -85,6 +85,7 @@ final class JsonSyncBindings implements SyncBindingStore {
       },
     },
     'historySetAside': b.historySetAside,
+    'reconnectReview': b.reconnectReview,
   };
 
   static SyncBinding _decode(Object? json) {
@@ -116,6 +117,12 @@ final class JsonSyncBindings implements SyncBindingStore {
               intended: u['intended']! as String,
             ),
       historySetAside: m['historySetAside'] as String?,
+      reconnectReview: switch (m['reconnectReview']) {
+        final List<Object?> paths => <String>[
+          for (final Object? p in paths) p! as String,
+        ],
+        _ => null,
+      },
     );
   }
 }

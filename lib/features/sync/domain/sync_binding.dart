@@ -43,6 +43,7 @@ final class SyncBinding {
     this.lastPushed,
     this.uncertainPush,
     this.historySetAside,
+    this.reconnectReview,
   });
 
   /// Names the binding's files in the sync area, such as its Git directory.
@@ -76,6 +77,11 @@ final class SyncBinding {
   /// new history, it has none.
   final String? historySetAside;
 
+  /// After Reconnect sync without history (ADR-015, section 4): the files
+  /// found on one side only, which the user keeps or removes before
+  /// anything is published. Null when no review is pending.
+  final List<String>? reconnectReview;
+
   /// The vault's sync target: its branch, named from the stable ID only
   /// (ADR-015, section 5).
   String get target => 'vaults/${vaultId.value}';
@@ -88,6 +94,8 @@ final class SyncBinding {
     bool clearUncertainPush = false,
     VaultId? vault,
     String? historySetAside,
+    List<String>? reconnectReview,
+    bool clearReconnectReview = false,
   }) => SyncBinding(
     bindingId: bindingId,
     vault: vault ?? this.vault,
@@ -99,6 +107,9 @@ final class SyncBinding {
         ? null
         : uncertainPush ?? this.uncertainPush,
     historySetAside: historySetAside ?? this.historySetAside,
+    reconnectReview: clearReconnectReview
+        ? null
+        : reconnectReview ?? this.reconnectReview,
   );
 
   @override
@@ -111,7 +122,15 @@ final class SyncBinding {
       other.firstRevision == firstRevision &&
       other.lastPushed == lastPushed &&
       other.uncertainPush == uncertainPush &&
-      other.historySetAside == historySetAside;
+      other.historySetAside == historySetAside &&
+      _sameList(other.reconnectReview, reconnectReview);
+
+  static bool _sameList(List<String>? a, List<String>? b) =>
+      a == null || b == null
+      ? a == b
+      : a.length == b.length &&
+            <int>[for (int i = 0; i < a.length; i++) i]
+                .every((int i) => a[i] == b[i]);
 
   @override
   int get hashCode => Object.hash(
@@ -123,6 +142,7 @@ final class SyncBinding {
     lastPushed,
     uncertainPush,
     historySetAside,
+    reconnectReview?.join('\u0000'),
   );
 
   @override

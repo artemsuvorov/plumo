@@ -60,6 +60,10 @@ enum SyncStopReason {
   /// A touched file changed between the plan and the apply; the next sync
   /// starts from the new state.
   changedMeanwhile,
+
+  /// Reconnect sync left files on one side only for the user to keep or
+  /// remove; nothing is published until then (ADR-015, section 4).
+  reconnectReview,
 }
 
 sealed class SyncOutcome {
@@ -159,6 +163,21 @@ final class SyncTransportFailed extends SyncOutcome {
   String toString() => 'SyncTransportFailed($failure)';
 }
 
+/// Reconnect sync without history integrated the remote (ADR-015,
+/// section 4) and published nothing: [review] lists the files on one side
+/// only, for the user to keep or remove; then a sync publishes.
+final class SyncReconnected extends SyncOutcome {
+  const SyncReconnected(this.report, this.review);
+
+  /// What the integration wrote: the remote's files that were missing here,
+  /// and conflict data for every file that differs.
+  final SyncReport? report;
+  final List<String> review;
+
+  @override
+  String toString() => 'SyncReconnected($review)';
+}
+
 final class SyncCancelled extends SyncOutcome {
   const SyncCancelled();
 
@@ -244,6 +263,9 @@ final class SyncStep {
     }
     if (binding.historySetAside != null) {
       return const SyncNotStarted(SyncStopReason.historyNotIntact);
+    }
+    if (binding.reconnectReview case final List<String> review) {
+      return SyncNotStarted(SyncStopReason.reconnectReview, review);
     }
     switch (await records.load(binding.bindingId)) {
       case RecordUnreadable(:final String reason):
@@ -414,8 +436,9 @@ final class SyncStep {
     SyncBinding binding,
     SyncBackend backend,
     Revision? remote,
-    bool massDeletionConfirmed,
-  ) async {
+    bool massDeletionConfirmed, {
+    bool noBase = false,
+  }) async {
     if (remote == null) {
       return null;
     }
@@ -423,18 +446,32 @@ final class SyncStep {
     if (local == remote) {
       return null;
     }
-    final Revision? base = await backend.mergeBase(local, remote);
-    if (base == null) {
+    // Reconnect sync has no base by definition (ADR-015, section 4): every
+    // file of each side is an addition, and nothing merges automatically.
+    final Revision? base = noBase
+        ? null
+        : await backend.mergeBase(local, remote);
+    if (base == null && !noBase) {
       return const SyncNotStarted(SyncStopReason.noCommonHistory);
     }
     if (base == remote) {
       return null; // Only this device has new revisions.
     }
+    Future<List<TreeChange>> added(Revision r) async => <TreeChange>[
+      for (final TreeFile f in await backend.filesOf(r))
+        TreeChange(
+          TreeChangeKind.added,
+          newPath: f.path,
+          newContent: f.content,
+        ),
+    ];
 
     // 4. The plan: remote-only changes are taken; a note both modified
     // goes through the merge engine; any other change on both sides stops
     // the step until conflict data (slice 8).
-    final List<TreeChange> outgoing = base == local
+    final List<TreeChange> outgoing = base == null
+        ? await added(local)
+        : base == local
         ? const <TreeChange>[]
         : await backend.diff(base, local);
     final Map<String, TreeChange> localByPath = <String, TreeChange>{
@@ -443,7 +480,10 @@ final class SyncStep {
           path: c,
     };
     final List<TreeChange> incoming = <TreeChange>[
-      for (final TreeChange c in await backend.diff(base, remote))
+      for (final TreeChange c
+          in base == null
+              ? await added(remote)
+              : await backend.diff(base, remote))
         if (_scoped(c)) c,
     ];
     // Path to planned bytes; null deletes.
@@ -574,7 +614,9 @@ final class SyncStep {
       incoming: incoming,
     );
     if (disputed.isNotEmpty) {
-      final Map<String, String> baseFiles = await _contentsOf(backend, base);
+      final Map<String, String> baseFiles = base == null
+          ? const <String, String>{}
+          : await _contentsOf(backend, base);
       final Map<String, String> localFiles = await _contentsOf(backend, local);
       final Map<String, String> remoteFiles = await _contentsOf(
         backend,
@@ -674,7 +716,7 @@ final class SyncStep {
           rk == TreeChangeKind.added &&
           c.newPath == mine.newPath) {
         await recordConflict(
-          ConflictKind.addVsAdd,
+          noBase ? ConflictKind.noBase : ConflictKind.addVsAdd,
           basePath: null,
           baseContent: null,
           mine: mine,
@@ -1461,6 +1503,193 @@ final class SyncStep {
     } finally {
       await backend.close();
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Reconnect without history
+  // -------------------------------------------------------------------------
+
+  static const String _reconnectAnchor = 'reconnect';
+
+  /// Reconnect sync without history (ADR-015, section 4), for a binding
+  /// whose history was reset, replaced, lost, or set aside:
+  /// 1. whatever history there is is set aside, never deleted, and a new
+  ///    one is created; only the vault's target is fetched;
+  /// 2. this device's files are recorded as they are, as a revision with
+  ///    no parent, without touching any note;
+  /// 3. they are integrated with the remote's with no base (ADR-006): the
+  ///    same files need nothing, differing files become `noBase`
+  ///    conflicts that keep both versions, and files on one side only are
+  ///    kept for now and listed, because without the lost base a deletion
+  ///    here and an addition there look the same;
+  /// 4. nothing is published until the user has kept or removed each
+  ///    listed file ([finishReconnect]); the binding holds the list.
+  /// The same record, recovery, and exclusive steps as a sync apply.
+  Future<SyncOutcome> reconnect(
+    SyncBinding binding, {
+    TransferCancellation? cancellation,
+  }) async {
+    final BindingReadiness ready = await safety.readiness(binding);
+    if (ready is! BindingReady) {
+      return SyncNotStarted(SyncStopReason.notReady, ready);
+    }
+    final String? url = binding.remoteUrl;
+    if (url == null) {
+      throw StateError('the binding has no remote');
+    }
+    if (await records.load(binding.bindingId) case RecordUnreadable(
+      :final String reason,
+    )) {
+      return SyncRecoveryFailed(reason);
+    }
+    final String? early = await hooks.blocker();
+    if (early != null) {
+      return SyncWaiting(early);
+    }
+
+    // 1. The old history, kept under a new name; then a new one. A record
+    // of the old history cannot be finished on the new one: its versions
+    // stay in the old history and in the vault, and the record goes.
+    SyncBinding b = binding;
+    if (b.historySetAside == null) {
+      try {
+        b = await safety.setAsideCorrupt(b);
+      } on StateError {
+        // No history on disk: it was lost.
+      }
+    } else {
+      try {
+        await backends.setAside(b); // A new history an attempt left.
+      } on StateError {
+        // None.
+      }
+    }
+    if (await records.load(b.bindingId) case RecordFound()) {
+      await records.delete(b.bindingId);
+    }
+    final SyncBinding fresh = SyncBinding(
+      bindingId: b.bindingId,
+      vault: b.vault,
+      vaultId: b.vaultId,
+      remoteUrl: url,
+    );
+    await hooks.saveOpenNotes();
+    final SyncBackend backend = await backends.create(fresh);
+    try {
+      await backend.setRemote(url);
+      final Revision? remote;
+      switch (await backend.fetch(fresh.target, cancellation: cancellation)) {
+        case Fetched(remote: final Revision? r):
+          remote = r;
+        case FetchCancelled():
+          return const SyncCancelled();
+        case FetchFailed(:final TransportFailure failure):
+          return SyncTransportFailed(failure);
+      }
+
+      // 2. This device's files as they are, inside one exclusive step.
+      final Object recorded = await storage.barrier<Object>((_) async {
+        final String? blocked = await hooks.blocker();
+        if (blocked != null) {
+          return SyncWaiting(blocked);
+        }
+        final List<String> paths = <String>[
+          for (final WorkingChange c in await backend.changes())
+            if (c.kind != WorkingChangeKind.deleted && isSyncedPath(c.path))
+              c.path,
+        ]..sort();
+        await backend.stageInBatches(paths);
+        return backend.prepareResult(
+          paths: const <String>{},
+          parents: const <Revision>[],
+          anchor: _reconnectAnchor,
+          message:
+              CommitMessages.enableSync, // The first commit of a new history.
+        );
+      });
+      if (recorded is SyncWaiting) {
+        return recorded;
+      }
+      final Revision snapshot = recorded as Revision;
+      if (!await backend.advance(
+        fresh.target,
+        expected: null,
+        next: snapshot,
+      )) {
+        throw StateError('the new history already had a target');
+      }
+      await backend.dropAnchor(_reconnectAnchor);
+      SyncBinding saved = fresh.copyWith(firstRevision: snapshot.id);
+      await bindings.save(saved);
+      if (remote == null) {
+        // The remote has nothing: this device's files are the history.
+        return SyncDone(
+          push: await _publish(saved, backend, null, cancellation),
+        );
+      }
+
+      // 3. Integration with no base.
+      final Set<String> here = <String>{
+        for (final TreeFile f in await backend.filesOf(snapshot))
+          if (isSyncedPath(f.path)) f.path,
+      };
+      final Set<String> there = <String>{
+        for (final TreeFile f in await backend.filesOf(remote))
+          if (isSyncedPath(f.path)) f.path,
+      };
+      final List<String> review = <String>[
+        for (final String p in here.union(there))
+          if (here.contains(p) != there.contains(p) && !p.startsWith('.plumo/'))
+            p,
+      ]..sort();
+      final Object? integrated = await _integrate(
+        saved,
+        backend,
+        remote,
+        false,
+        noBase: true,
+      );
+      if (integrated is SyncOutcome) {
+        return integrated;
+      }
+
+      // 4. Held for the user's review. The remote's revision is now an
+      // ancestor of the target, and it is what the remote has.
+      saved = (await _bindingOf(saved)) ?? saved;
+      saved = saved.copyWith(lastPushed: remote.id, reconnectReview: review);
+      await bindings.save(saved);
+      return SyncReconnected(integrated as SyncReport?, review);
+    } finally {
+      await backend.close();
+    }
+  }
+
+  /// Ends the review after reconnect (ADR-015, section 4): removes the
+  /// listed files in [remove], which the user chose, keeps the rest, and
+  /// lets the next sync publish. A path not in the review is refused.
+  Future<void> finishReconnect(
+    SyncBinding binding, {
+    required Set<String> remove,
+  }) async {
+    final List<String>? review = binding.reconnectReview;
+    if (review == null) {
+      throw StateError('no reconnect review is pending');
+    }
+    if (!review.toSet().containsAll(remove)) {
+      throw ArgumentError.value(remove, 'remove', 'not in the review');
+    }
+    await storage.barrier((VaultStorage s) async {
+      for (final String path in remove.toList()..sort()) {
+        final VaultPath p = VaultPath.parse(path);
+        if (await s.stat(p) != null) {
+          await s.delete(p);
+        }
+      }
+    });
+    if (remove.isNotEmpty) {
+      await hooks.filesChanged(remove.toList()..sort());
+    }
+    await bindings.save(binding.copyWith(clearReconnectReview: true));
   }
 
   // -------------------------------------------------------------------------

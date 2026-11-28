@@ -41,6 +41,16 @@ class SyncBar extends StatelessWidget {
     }
   }
 
+  Future<void> _review(BuildContext context, List<String> review) async {
+    final Set<String>? remove = await showDialog<Set<String>>(
+      context: context,
+      builder: (BuildContext context) => ReconnectReviewDialog(files: review),
+    );
+    if (remove != null) {
+      await status.finishReview(remove);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final PlumoColors colors = PlumoColors.of(context);
@@ -136,6 +146,16 @@ class SyncBar extends StatelessWidget {
                       message: pushNotCancellable,
                       child: TextButton(onPressed: null, child: Text('Cancel')),
                     ),
+                  if (status.canReconnect)
+                    TextButton(
+                      onPressed: () => unawaited(status.reconnect()),
+                      child: const Text('Reconnect sync'),
+                    ),
+                  if (status.review case final List<String> review)
+                    TextButton(
+                      onPressed: () => unawaited(_review(context, review)),
+                      child: const Text('Review files'),
+                    ),
                   if (status.canRetry)
                     TextButton(
                       onPressed: () => unawaited(status.retry()),
@@ -154,6 +174,104 @@ class SyncBar extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// After Reconnect sync: each file found on one side only, kept unless the
+/// user removes it (ADR-015, section 4). Removing asks once more. Pops the
+/// set to remove, or null to decide later.
+class ReconnectReviewDialog extends StatefulWidget {
+  const ReconnectReviewDialog({super.key, required this.files});
+
+  final List<String> files;
+
+  @override
+  State<ReconnectReviewDialog> createState() => _ReconnectReviewDialogState();
+}
+
+class _ReconnectReviewDialogState extends State<ReconnectReviewDialog> {
+  final Set<String> _remove = <String>{};
+
+  Future<void> _done() async {
+    if (_remove.isNotEmpty) {
+      final bool? yes = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: Text(
+            _remove.length == 1
+                ? 'Remove 1 file?'
+                : 'Remove ${_remove.length} files?',
+          ),
+          content: const Text(
+            'They are deleted from this vault, and the next sync deletes '
+            'them on other devices too.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Remove'),
+            ),
+          ],
+        ),
+      );
+      if (!(yes ?? false)) {
+        return;
+      }
+    }
+    if (mounted) {
+      Navigator.of(context).pop(Set<String>.of(_remove));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Keep or remove'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'These files are on only one side. Without the lost history, '
+              'a file deleted on one side looks the same as a file added on '
+              'the other. Every file is kept unless you remove it.',
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final String f in widget.files)
+                    CheckboxListTile(
+                      key: ValueKey<String>('keep $f'),
+                      title: Text(f),
+                      subtitle: Text(_remove.contains(f) ? 'Remove' : 'Keep'),
+                      value: !_remove.contains(f),
+                      onChanged: (bool? keep) => setState(
+                        () =>
+                            (keep ?? true) ? _remove.remove(f) : _remove.add(f),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Later'),
+        ),
+        TextButton(onPressed: _done, child: const Text('Done')),
+      ],
     );
   }
 }

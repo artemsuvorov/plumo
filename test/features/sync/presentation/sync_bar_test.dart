@@ -48,6 +48,24 @@ final class _FakeSync implements SyncControls {
 
   @override
   Future<void> retryBlocked() async => retries++;
+
+  int reconnects = 0;
+  final List<Set<String>> finished = <Set<String>>[];
+
+  @override
+  Future<SyncOutcome> reconnect() async {
+    reconnects++;
+    const SyncOutcome outcome = SyncReconnected(null, <String>[
+      'Only here.md',
+      'Only there.md',
+    ]);
+    set(const SyncIdle(last: outcome));
+    return outcome;
+  }
+
+  @override
+  Future<void> finishReconnect(Set<String> remove) async =>
+      finished.add(remove);
 }
 
 SyncReport _report({
@@ -246,6 +264,35 @@ void main() {
       await tester.tap(find.text('Delete them'));
       await tester.pumpAndSettle();
       expect(fake.syncs, <bool>[false, false, true]);
+    });
+
+    testWidgets('a reset history offers Reconnect, then a review where '
+        'every file is kept unless removed', (WidgetTester tester) async {
+      fake.next = const SyncNotStarted(SyncStopReason.historyNotIntact);
+      await pump(tester);
+      await tester.tap(find.text('Sync'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sync history on this device was reset'), findsOne);
+
+      await tester.tap(find.text('Reconnect sync'));
+      await tester.pumpAndSettle();
+      expect(fake.reconnects, 1);
+      expect(find.textContaining('2 files to review'), findsOneWidget);
+
+      await tester.tap(find.text('Review files'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('keep Only there.md')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove 1 file?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+      await tester.pumpAndSettle();
+
+      expect(fake.finished.single, <String>{'Only there.md'});
+      expect(fake.syncs.last, isFalse, reason: 'then it syncs');
     });
 
     testWidgets('conflicts that need a choice are shown', (

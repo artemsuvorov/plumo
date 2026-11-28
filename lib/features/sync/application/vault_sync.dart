@@ -55,6 +55,12 @@ abstract interface class SyncControls {
   Future<SyncOutcome> sync({bool massDeletionConfirmed});
   bool cancel();
   Future<void> retryBlocked();
+
+  /// Reconnect sync without history (ADR-015, section 4).
+  Future<SyncOutcome> reconnect();
+
+  /// Ends reconnect's review: removes [remove], keeps the other files.
+  Future<void> finishReconnect(Set<String> remove);
 }
 
 /// The sync of one bound vault on this device: one step at a time, its
@@ -236,6 +242,27 @@ final class VaultSync implements SyncControls {
     final SyncBinding? b = await binding();
     if (b != null) {
       await _step().retryBlocked(b);
+      _set(SyncIdle(unpublished: await _unpublished(b)));
+    }
+  });
+
+  @override
+  Future<SyncOutcome> reconnect() => _serial(() async {
+    final SyncBinding? b = await binding();
+    if (b == null) {
+      throw StateError('$vault is not bound');
+    }
+    final TransferCancellation c = _cancellation = TransferCancellation()
+      ..onPushStart(() => _set(const SyncRunning(pushStarted: true)));
+    _set(const SyncRunning());
+    return _finish(() => _step().reconnect(b, cancellation: c));
+  });
+
+  @override
+  Future<void> finishReconnect(Set<String> remove) => _serial(() async {
+    final SyncBinding? b = await binding();
+    if (b != null) {
+      await _step().finishReconnect(b, remove: remove);
       _set(SyncIdle(unpublished: await _unpublished(b)));
     }
   });

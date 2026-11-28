@@ -153,6 +153,7 @@ SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
         problem: true,
       ),
     ),
+    SyncReconnected(:final List<String> review) => _reviewText(review),
     SyncCancelled() => withPending(
       const SyncStatusText(
         'Sync was cancelled',
@@ -214,6 +215,9 @@ SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
           'The synced copy has nothing yet',
           problem: true,
         ),
+        SyncStopReason.reconnectReview => _reviewText(
+          detail is List<String> ? detail : const <String>[],
+        ),
         SyncStopReason.changedOnBothSides ||
         SyncStopReason.changedMeanwhile => const SyncStatusText(
           'Files changed while syncing',
@@ -222,6 +226,15 @@ SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
       },
   };
 }
+
+SyncStatusText _reviewText(List<String> review) => SyncStatusText(
+  'Sync reconnected: ${_count(review.length, 'file')} to review',
+  detail:
+      'These files are on only one side, and without the lost history it '
+      'is not known whether they were added on one side or deleted on the '
+      'other. Keep or remove each, then sync. Nothing is sent until then.',
+  problem: true,
+);
 
 /// The sync status of one vault for its views, and its actions.
 class SyncStatusController extends ChangeNotifier {
@@ -248,6 +261,39 @@ class SyncStatusController extends ChangeNotifier {
     SyncIdle(last: SyncBlocked()) => true,
     _ => false,
   };
+
+  /// Whether the last step found the history reset: Reconnect sync.
+  bool get canReconnect => switch (activity) {
+    SyncIdle(
+      last: SyncNotStarted(
+        reason: SyncStopReason.historyNotIntact ||
+            SyncStopReason.noCommonHistory,
+      ),
+    ) =>
+      true,
+    _ => false,
+  };
+
+  /// The files to keep or remove after reconnect, or null.
+  List<String>? get review => switch (activity) {
+    SyncIdle(last: SyncReconnected(:final List<String> review)) => review,
+    SyncIdle(
+      last: SyncNotStarted(
+        reason: SyncStopReason.reconnectReview,
+        detail: final List<String> review,
+      ),
+    ) =>
+      review,
+    _ => null,
+  };
+
+  Future<SyncOutcome> reconnect() => sync.reconnect();
+
+  /// Ends the review: removes [remove], keeps the rest, then syncs.
+  Future<SyncOutcome> finishReview(Set<String> remove) async {
+    await sync.finishReconnect(remove);
+    return sync.sync();
+  }
 
   /// The deletion awaiting the user's yes, if the last step asked.
   SyncNeedsConfirmation? get confirmation => switch (activity) {
