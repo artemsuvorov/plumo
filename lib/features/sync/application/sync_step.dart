@@ -19,6 +19,7 @@ import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../domain/commit_messages.dart';
 import '../domain/conflict_data.dart';
+import '../domain/conflict_resolution.dart';
 import '../domain/history.dart';
 import '../domain/mass_deletion.dart';
 import '../domain/merge/three_way_merge.dart';
@@ -29,6 +30,7 @@ import '../domain/sync_hooks.dart';
 import '../domain/sync_record.dart';
 import '../domain/sync_repository.dart';
 import '../domain/sync_scope.dart';
+import 'conflict_state.dart';
 import 'merge_front_matter.dart';
 import 'sync_safety.dart';
 
@@ -482,22 +484,22 @@ final class SyncStep {
       bytes: await bytesOf(c.newContent),
     );
 
-    /// Plans the files of a detected conflict; false when its copy's name
-    /// is taken by another file, and nothing but its objects is written.
-    Future<void> recordConflict(
+    /// Plans the files of a conflict from its versions; when its copy's name
+    /// is taken by another file, nothing but its objects is written.
+    Future<void> recordVersions(
       ConflictKind kind, {
       required String? basePath,
-      required String? baseContent,
-      required TreeChange mine,
-      required TreeChange theirs,
+      required Uint8List? baseBytes,
+      required Version a,
+      required Version b,
     }) async {
       final ConflictWrites w = conflictWritesOf(
         vaultId: binding.vaultId.value,
         kind: kind,
         basePath: basePath,
-        baseBytes: await bytesOf(baseContent),
-        a: await versionOf(mine),
-        b: await versionOf(theirs),
+        baseBytes: baseBytes,
+        a: a,
+        b: b,
       );
       w.objects.forEach((String hash, Uint8List bytes) {
         planned[objectPathOf(hash)] = bytes;
@@ -521,8 +523,83 @@ final class SyncStep {
       conflicts.add(w.record.conflictId);
     }
 
+    /// Plans the files of a conflict detected between two changes.
+    Future<void> recordConflict(
+      ConflictKind kind, {
+      required String? basePath,
+      required String? baseContent,
+      required TreeChange mine,
+      required TreeChange theirs,
+    }) async => recordVersions(
+      kind,
+      basePath: basePath,
+      baseBytes: await bytesOf(baseContent),
+      a: await versionOf(mine),
+      b: await versionOf(theirs),
+    );
+
     final Set<TreeChange> handled = <TreeChange>{};
+
+    // Two devices that resolved one conflict differently (ADR-018, section
+    // 7): their files diverged, so each file the two outcomes disagree on
+    // is a new conflict, never one side's choice silently over the other's.
+    final Set<String> disputed = await _disputedPaths(
+      backend,
+      outgoing: outgoing,
+      incoming: incoming,
+    );
+    if (disputed.isNotEmpty) {
+      final Map<String, String> baseFiles = await _contentsOf(backend, base);
+      final Map<String, String> localFiles = await _contentsOf(backend, local);
+      final Map<String, String> remoteFiles = await _contentsOf(
+        backend,
+        remote,
+      );
+      for (final String path in disputed.toList()..sort()) {
+        final String? b0 = baseFiles[path];
+        final String? l = localFiles[path];
+        final String? r = remoteFiles[path];
+        if (l == r) {
+          continue;
+        }
+        SideOp op(String? now) => now == null
+            ? SideOp.deleted
+            : b0 == null
+            ? SideOp.added
+            : now == b0
+            ? SideOp.unchanged
+            : SideOp.modified;
+        await recordVersions(
+          l == null || r == null
+              ? ConflictKind.deleteVsEdit
+              : b0 == null
+              ? ConflictKind.addVsAdd
+              : ConflictKind.bothModified,
+          basePath: b0 == null ? null : path,
+          baseBytes: await bytesOf(b0),
+          a: (
+            op: op(l),
+            path: l == null ? null : path,
+            bytes: await bytesOf(l),
+          ),
+          b: (
+            op: op(r),
+            path: r == null ? null : path,
+            bytes: await bytesOf(r),
+          ),
+        );
+      }
+      for (final TreeChange mine in outgoing) {
+        if (<String?>[mine.oldPath, mine.newPath].any(disputed.contains)) {
+          handled.add(mine);
+        }
+      }
+    }
+
     for (final TreeChange c in incoming) {
+      if (<String?>[c.oldPath, c.newPath].any(disputed.contains)) {
+        continue; // Planned above, as a new conflict.
+      }
       final List<TreeChange> clashes = <TreeChange>{
         for (final String path in <String?>[c.oldPath, c.newPath].nonNulls)
           ?localByPath[path],
@@ -748,6 +825,71 @@ final class SyncStep {
     return true;
   }
 
+  /// The files that both sides' resolution events for one conflict leave
+  /// differently: each side added an event for the same conflict, and the
+  /// files they kept differ.
+  static Future<Set<String>> _disputedPaths(
+    SyncBackend backend, {
+    required List<TreeChange> outgoing,
+    required List<TreeChange> incoming,
+  }) async {
+    Future<Map<String, ResolutionEvent>> eventsIn(
+      List<TreeChange> changes,
+    ) async => <String, ResolutionEvent>{
+      for (final TreeChange c in changes)
+        if (c.kind == TreeChangeKind.added &&
+            c.newPath!.startsWith('$conflictsFolder/resolutions/'))
+          if (_tryEvent(await backend.content(c.newContent!))
+              case final ResolutionEvent e)
+            e.conflictId: e,
+    };
+    final Map<String, ResolutionEvent> mine = await eventsIn(outgoing);
+    if (mine.isEmpty) {
+      return const <String>{};
+    }
+    final Map<String, ResolutionEvent> theirs = await eventsIn(incoming);
+    final Set<String> disputed = <String>{};
+    for (final MapEntry<String, ResolutionEvent> e in mine.entries) {
+      final ResolutionEvent? other = theirs[e.key];
+      if (other == null) {
+        continue;
+      }
+      Set<String> kept(ResolutionEvent x) => <String>{
+        for (final FileRef f in x.kept) '${f.path}\u0000${f.hash}',
+      };
+      if (kept(e.value).length == kept(other).length &&
+          kept(e.value).containsAll(kept(other))) {
+        continue; // The same outcome: both events are kept, nothing more.
+      }
+      disputed.addAll(<String>{
+        for (final FileRef f in <FileRef>[
+          ...e.value.kept,
+          ...e.value.removed,
+          ...other.kept,
+          ...other.removed,
+        ])
+          f.path,
+      });
+    }
+    return disputed;
+  }
+
+  /// Every file of [revision], path to content ID.
+  static Future<Map<String, String>> _contentsOf(
+    SyncBackend backend,
+    Revision revision,
+  ) async => <String, String>{
+    for (final TreeFile f in await backend.filesOf(revision)) f.path: f.content,
+  };
+
+  static ResolutionEvent? _tryEvent(Uint8List bytes) {
+    try {
+      return ResolutionEvent.decode(bytes);
+    } on Object {
+      return null;
+    }
+  }
+
   static ConflictRecord? _tryRecord(Uint8List bytes) {
     try {
       return ConflictRecord.decode(bytes);
@@ -873,10 +1015,20 @@ final class SyncStep {
           }
         }
         final Revision start = _rev(r.start);
-        final Revision remote = _rev(r.remote!);
         final Set<String> paths = <String>{
           for (final TouchedPath t in r.touched) t.path,
         };
+        if (r.remote == null) {
+          // A resolution: one parent (doc 18, "Conflict resolution as a
+          // record").
+          return backend.prepareResult(
+            paths: paths,
+            parents: <Revision>[start],
+            anchor: r.anchor,
+            message: _messageOf(r),
+          );
+        }
+        final Revision remote = _rev(r.remote!);
         if (await backend.mergeBase(start, remote) == start) {
           // A fast-forward: the result is the remote's revision itself.
           await backend.discardPrepared(paths, remote);
@@ -1001,6 +1153,169 @@ final class SyncStep {
     await backend.dropAnchor(r.anchor);
     await records.save(r.withState(RecordState.blocked, blockedPaths: changed));
     return SyncBlocked(changed);
+  }
+
+  static String _messageOf(SyncRecord r) {
+    for (final TouchedPath t in r.touched) {
+      final RegExpMatch? m = RegExp(
+        r'^\.plumo/conflicts/resolutions/([0-9a-f]{64})-',
+      ).firstMatch(t.path);
+      if (m != null) {
+        return CommitMessages.resolveConflict(m.group(1)!);
+      }
+    }
+    return CommitMessages.sync;
+  }
+
+  // -------------------------------------------------------------------------
+  // Resolution
+  // -------------------------------------------------------------------------
+
+  /// Resolves [conflictId] as the user chose (ADR-018, section 7): the
+  /// conflict's files end as [outcome] (path to bytes, null to delete; a
+  /// conflict file not named stays as it is), everything it removes or
+  /// overwrites becomes an object first, and an immutable event records
+  /// [choice]. All of it is one revision under a record of kind
+  /// resolution, published by the next sync. [now] is the event's time.
+  Future<SyncOutcome> resolve(
+    SyncBinding binding, {
+    required String conflictId,
+    required ResolutionChoice choice,
+    required Map<String, Uint8List?> outcome,
+    DateTime? now,
+  }) async {
+    final BindingReadiness ready = await safety.readiness(binding);
+    if (ready is! BindingReady) {
+      return SyncNotStarted(SyncStopReason.notReady, ready);
+    }
+    switch (await records.load(binding.bindingId)) {
+      case RecordUnreadable(:final String reason):
+        return SyncRecoveryFailed(reason);
+      case RecordFound():
+        final SyncOutcome recovered = await recover(binding);
+        if (recovered is! RecoveryCompleted) {
+          return recovered;
+        }
+      case NoRecord():
+        break;
+    }
+    final String? blocked = await hooks.blocker();
+    if (blocked != null) {
+      return SyncWaiting(blocked);
+    }
+    await hooks.saveOpenNotes();
+
+    final ConflictState state = await readConflictState(storage);
+    final ConflictRecord? record = <ConflictRecord?>[
+      for (final ConflictRecord r in state.records)
+        if (r.conflictId == conflictId) r,
+    ].firstOrNull;
+    if (record == null) {
+      throw StateError('no conflict $conflictId in this vault');
+    }
+    if (state.resolved.contains(conflictId)) {
+      throw StateError('conflict $conflictId is already resolved');
+    }
+
+    final SyncBackend backend = await backends.open(binding);
+    try {
+      // This device's own changes first, so the resolution's start is
+      // the vault as it is.
+      final SyncOutcome? local = await _recordLocal(binding, backend, false);
+      if (local != null) {
+        return local;
+      }
+      final Revision start = (await backend.revisionOf(binding.target))!;
+
+      final Map<String, Uint8List?> planned = <String, Uint8List?>{};
+      final List<FileRef> kept = <FileRef>[];
+      final List<FileRef> removed = <FileRef>[];
+      final Set<String> files = <String>{
+        ?record.placed.path,
+        ?record.copy?.path,
+        ...outcome.keys,
+      };
+      for (final String path in files) {
+        final Uint8List? now = await _bytesAt(storage, path);
+        final Uint8List? next = outcome.containsKey(path) ? outcome[path] : now;
+        if (now != null && (next == null || !_same(now, next))) {
+          final String hash = contentHash(now);
+          removed.add((path: path, hash: hash));
+          planned[objectPathOf(hash)] = now; // Kept as an object first.
+        }
+        if (next != null) {
+          kept.add((path: path, hash: contentHash(next)));
+        }
+        if (outcome.containsKey(path)) {
+          planned[path] = next;
+        }
+      }
+      final ResolutionEvent event = ResolutionEvent(
+        conflictId: conflictId,
+        choice: choice,
+        kept: kept..sort((FileRef a, FileRef b) => a.path.compareTo(b.path)),
+        removed: removed
+          ..sort((FileRef a, FileRef b) => a.path.compareTo(b.path)),
+        resolvedAt: (now ?? DateTime.now()).toUtc(),
+      );
+      final Uint8List eventBytes = event.encode();
+      planned[resolutionPathOf(conflictId, eventBytes)] = eventBytes;
+      // An object already there with its bytes needs no write.
+      for (final String path in planned.keys.toList()) {
+        final Uint8List? bytes = planned[path];
+        final Uint8List? there = await _bytesAt(storage, path);
+        if (bytes != null && there != null && _same(bytes, there)) {
+          planned.remove(path);
+        }
+      }
+
+      final _Versions versions = <String, Uint8List>{};
+      String? keep(Uint8List? bytes) {
+        if (bytes == null) {
+          return null;
+        }
+        final String hash = sha256.convert(bytes).toString();
+        versions[hash] = bytes;
+        return hash;
+      }
+
+      final List<TouchedPath> touched = <TouchedPath>[
+        for (final String path in _writeOrder(planned.keys))
+          TouchedPath(
+            path,
+            original: keep(await _bytesAt(storage, path)),
+            planned: keep(planned[path]),
+          ),
+      ];
+      final SyncRecord r = SyncRecord(
+        kind: RecordKind.resolution,
+        stepId: _newStepId(),
+        bindingId: binding.bindingId,
+        vaultId: binding.vaultId.value,
+        target: binding.target,
+        start: start.id,
+        remote: null,
+        touched: touched,
+        offersBefore: await hooks.pendingOffers(),
+        state: RecordState.prepared,
+      );
+      await records.save(r, versions: versions);
+      fail('prepared');
+      final SyncOutcome? applied = await _apply(r, checkOriginals: true);
+      if (applied != null) {
+        await records.delete(binding.bindingId);
+        return applied;
+      }
+      final Object? finished = await _finish(
+        r.withState(RecordState.applied),
+        backend,
+      );
+      return finished is SyncReport
+          ? SyncDone(report: finished)
+          : finished! as SyncOutcome;
+    } finally {
+      await backend.close();
+    }
   }
 
   // -------------------------------------------------------------------------
