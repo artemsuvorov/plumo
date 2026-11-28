@@ -19,6 +19,12 @@ import 'package:plumo/features/links/data/file_link_update_journals.dart';
 import 'package:plumo/features/links/domain/link_update.dart';
 import 'package:plumo/features/settings/data/json_app_settings_store.dart';
 import 'package:plumo/features/settings/domain/app_settings.dart';
+import 'package:plumo/features/sync/data/git/git_vault_repository.dart';
+import 'package:plumo/features/sync/data/json_sync_bindings.dart';
+import 'package:plumo/features/sync/domain/commit_messages.dart';
+import 'package:plumo/features/sync/domain/history.dart';
+import 'package:plumo/features/sync/domain/sync_binding.dart';
+import 'package:plumo/features/sync/domain/vault_identity.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/json_vault_registry.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
@@ -28,6 +34,10 @@ import 'package:plumo/features/workspace/data/json_workspace_layout_store.dart';
 import 'package:plumo/features/workspace/domain/workspace_snapshot.dart';
 
 const VaultId _vault = VaultId('0123456789abcdef0123456789abcdef');
+const String _binding = '6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f';
+const StableVaultId _stable = StableVaultId(
+  '0f8e2c1a-6b9d-4e3f-a1c2-7d5e9b3a4c10',
+);
 
 /// The existing stores over one root, as the composition root builds them.
 final class _Stores {
@@ -39,7 +49,8 @@ final class _Stores {
       journals = FileLinkUpdateJournals(
         Directory(at(root, layout.linkJournals)),
       ),
-      offers = FileLinkOfferStore(Directory(at(root, layout.linkOffers)));
+      offers = FileLinkOfferStore(Directory(at(root, layout.linkOffers))),
+      sync = JsonSyncBindings(Directory(at(root, layout.sync)));
 
   static String at(String root, String relative) =>
       resolveAreaPath(root, relative);
@@ -52,6 +63,7 @@ final class _Stores {
   final VaultIndexes indexes;
   final FileLinkUpdateJournals journals;
   final FileLinkOfferStore offers;
+  final JsonSyncBindings sync;
 
   DataRootManager manager() => DataRootManager(
     dataAreas(
@@ -62,6 +74,7 @@ final class _Stores {
       layouts: layouts,
       settings: settings,
       registry: registry,
+      sync: sync,
     ),
   );
 
@@ -109,6 +122,7 @@ final class _Stores {
         ),
       ),
     ]);
+    await _fillSync();
     final File database = File(
       p.join(at(root, layout.indexes), _vault.value, 'index.sqlite'),
     );
@@ -122,6 +136,37 @@ final class _Stores {
       ),
     ]);
     store.close();
+  }
+
+  /// A binding and its Git directory, with one recorded revision.
+  Future<void> _fillSync() async {
+    final Directory vault = Directory('$root-vault')..createSync();
+    File(p.join(vault.path, 'a.md')).writeAsStringSync('a\n');
+    const SyncBinding binding = SyncBinding(
+      bindingId: _binding,
+      vault: _vault,
+      vaultId: _stable,
+    );
+    final GitVaultRepository repo = GitVaultRepository.create(
+      gitDir: sync.gitDirOf(_binding),
+      vaultRoot: vault.path,
+      target: binding.target,
+    );
+    final Revision first;
+    try {
+      repo.stage(<String>['a.md']);
+      first = repo.commitIndex(
+        parents: <Revision>[],
+        anchor: 'fill',
+        message: CommitMessages.enableSync,
+      );
+      repo.advance(binding.target, expected: null, next: first);
+      repo.deleteRef(GitRefs.anchor('fill'));
+    } finally {
+      repo.close();
+    }
+    vault.deleteSync(recursive: true);
+    await sync.save(binding.copyWith(firstRevision: first.id));
   }
 }
 
@@ -147,6 +192,7 @@ void main() {
         AreaLayout.dataRoot,
       ).manager();
       expect(manager.areas.map((DataArea a) => a.name), <String>[
+        'sync',
         'indexes',
         'link-journals',
         'link-offers',
@@ -158,7 +204,8 @@ void main() {
         AreaGroup.rebuildable,
         AreaGroup.durable,
       });
-      expect(manager.areas.first.group, AreaGroup.rebuildable);
+      expect(manager.areas.first.name, 'sync', reason: 'its work stops first');
+      expect(manager.areas[1].group, AreaGroup.rebuildable);
     });
 
     test('a data root has one folder per area', () {
@@ -169,6 +216,7 @@ void main() {
       expect(
         <String>[for (final DataArea a in manager.areas) ...a.paths],
         <String>[
+          'sync',
           'indexes',
           'links/journals',
           'links/offers',
@@ -188,6 +236,7 @@ void main() {
       expect(
         <String>[for (final DataArea a in manager.areas) ...a.paths],
         <String>[
+          'sync',
           'indexes',
           'link_updates',
           'link_offers',
@@ -255,6 +304,16 @@ void main() {
             closed,
           );
           await expectLater(stores.indexes.forget(_vault), closed);
+          await expectLater(
+            stores.sync.save(
+              const SyncBinding(
+                bindingId: _binding,
+                vault: _vault,
+                vaultId: _stable,
+              ),
+            ),
+            closed,
+          );
           final Directory vault = Directory(p.join(temp.path, 'vault'))
             ..createSync();
           await expectLater(
@@ -291,6 +350,7 @@ void main() {
               layout.linkOffers,
               '${_vault.value}.json',
             ),
+            'sync': p.posix.join(layout.sync, '$_binding.binding.json'),
           };
           for (final MapEntry<String, String> e in damage.entries) {
             final String root = newRoot('damaged-${e.key}');

@@ -636,6 +636,11 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
   - A timeout bounds each wait, not the operation: a transfer that keeps making slow progress is not cut off.
   - Linux runs the same unit tests in CI; its numbers are not yet measured (the branch is not pushed).
 
+**Found in slice 3 (2026-11-28):**
+- **A binding names the vault by its registry ID, not by its folder.** The registry already records each vault's folder, so a moved or relinked vault changes the registry, and the sync code holds no raw path (CLAUDE.md, "Important architecture cautions"). This is how ADR-015, section 6's "attached folder" is kept. A binding holds its ID, the registry vault, the stable vault ID, the remote URL, the first revision, `lastPushed`, and an uncertain push; the target `vaults/<vaultId>` follows from the stable ID.
+- **Layout of the sync area:** `<sync>/<bindingId>.binding.json` beside `<sync>/<bindingId>.git`, the same folder name `sync` in both area layouts. The area is registered first, so a move stops sync's work before the indexes.
+- **Validation reads only, on a short-lived isolate:** every binding must read, and its Git directory must open as a bare repository on its target with its recorded revisions. A missing Git directory is invalid, never "no sync data".
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.

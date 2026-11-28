@@ -1,0 +1,117 @@
+/// What ties one vault on this device to its sync history (ADR-015,
+/// sections 1, 4, and 6). Device-local: it lives in the sync area of the
+/// data root, never in the vault, and is never synchronized.
+library;
+
+import '../../vaults/domain/vault.dart';
+import 'vault_identity.dart';
+
+/// A push that started and ended without a confirmed outcome (owner,
+/// 2026-11-28). It is recorded before anything else happens, and the next
+/// attempt fetches first: the remote at [intended] is success, at
+/// [expected] a retry, anything else a new sync step.
+final class UncertainPush {
+  const UncertainPush({required this.expected, required this.intended});
+
+  /// The remote's revision of the target before the push; null when the
+  /// remote had none.
+  final String? expected;
+
+  /// The revision the push sent.
+  final String intended;
+
+  @override
+  bool operator ==(Object other) =>
+      other is UncertainPush &&
+      other.expected == expected &&
+      other.intended == intended;
+
+  @override
+  int get hashCode => Object.hash(expected, intended);
+
+  @override
+  String toString() => 'UncertainPush($expected -> $intended)';
+}
+
+final class SyncBinding {
+  const SyncBinding({
+    required this.bindingId,
+    required this.vault,
+    required this.vaultId,
+    this.remoteUrl,
+    this.firstRevision,
+    this.lastPushed,
+    this.uncertainPush,
+  });
+
+  /// Names the binding's files in the sync area, such as its Git directory.
+  final String bindingId;
+
+  /// The vault in this device's registry. The registry holds its folder,
+  /// so relinking or moving a vault changes the registry, not this.
+  final VaultId vault;
+
+  /// The vault's stable identity, from `.plumo/vault.json`.
+  final StableVaultId vaultId;
+
+  /// Where the vault's history is published; null before a remote is set.
+  /// Never carries credentials (ADR-017, section 8).
+  final String? remoteUrl;
+
+  /// The first revision of the vault's history, once there is one.
+  final String? firstRevision;
+
+  /// The last revision the remote confirmed (ADR-015, section 4).
+  final String? lastPushed;
+
+  /// A push whose outcome is not known yet.
+  final UncertainPush? uncertainPush;
+
+  /// The vault's sync target: its branch, named from the stable ID only
+  /// (ADR-015, section 5).
+  String get target => 'vaults/${vaultId.value}';
+
+  SyncBinding copyWith({
+    String? remoteUrl,
+    String? firstRevision,
+    String? lastPushed,
+    UncertainPush? uncertainPush,
+    bool clearUncertainPush = false,
+    VaultId? vault,
+  }) => SyncBinding(
+    bindingId: bindingId,
+    vault: vault ?? this.vault,
+    vaultId: vaultId,
+    remoteUrl: remoteUrl ?? this.remoteUrl,
+    firstRevision: firstRevision ?? this.firstRevision,
+    lastPushed: lastPushed ?? this.lastPushed,
+    uncertainPush: clearUncertainPush
+        ? null
+        : uncertainPush ?? this.uncertainPush,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncBinding &&
+      other.bindingId == bindingId &&
+      other.vault == vault &&
+      other.vaultId == vaultId &&
+      other.remoteUrl == remoteUrl &&
+      other.firstRevision == firstRevision &&
+      other.lastPushed == lastPushed &&
+      other.uncertainPush == uncertainPush;
+
+  @override
+  int get hashCode => Object.hash(
+    bindingId,
+    vault,
+    vaultId,
+    remoteUrl,
+    firstRevision,
+    lastPushed,
+    uncertainPush,
+  );
+
+  @override
+  String toString() => 'SyncBinding($bindingId, ${vaultId.value})';
+}

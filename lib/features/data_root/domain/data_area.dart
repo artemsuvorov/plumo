@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 /// How an area may be treated when its data cannot be used.
 enum AreaGroup {
   /// Never discarded automatically: registry, settings, workspace state,
-  /// link-update journals and offers, and later sync data.
+  /// link-update journals and offers, and sync data.
   durable,
 
   /// Derived data that may be dropped and rebuilt, such as indexes.
@@ -82,6 +82,7 @@ final class AreaLayout {
     required this.indexes,
     required this.linkJournals,
     required this.linkOffers,
+    required this.sync,
   });
 
   /// A data root on Windows: one folder per area (owner, 2026-11-28).
@@ -92,6 +93,7 @@ final class AreaLayout {
     indexes: 'indexes',
     linkJournals: 'links/journals',
     linkOffers: 'links/offers',
+    sync: 'sync',
   );
 
   /// Android's support directory, unchanged (ADR-016, section 2), and the
@@ -104,6 +106,9 @@ final class AreaLayout {
     indexes: 'indexes',
     linkJournals: 'link_updates',
     linkOffers: 'link_offers',
+    // New in M6: no existing Android path changes, and the Roaming
+    // folder never held sync data, so it maps to itself.
+    sync: 'sync',
   );
 
   final String registry;
@@ -113,6 +118,9 @@ final class AreaLayout {
   final String linkJournals;
   final String linkOffers;
 
+  /// Sync bindings and Git directories (M6; ADR-015, section 1).
+  final String sync;
+
   /// Every area's path in this layout.
   List<String> get allPaths => <String>[
     registry,
@@ -121,6 +129,7 @@ final class AreaLayout {
     indexes,
     linkJournals,
     linkOffers,
+    sync,
   ];
 }
 

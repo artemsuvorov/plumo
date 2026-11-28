@@ -11,6 +11,12 @@ import 'package:plumo/features/data_root/data/root_manifest_reader.dart';
 import 'package:plumo/features/data_root/domain/data_area.dart';
 import 'package:plumo/features/data_root/domain/data_root_records.dart';
 import 'package:plumo/features/settings/domain/app_settings.dart';
+import 'package:plumo/features/sync/data/git/git_vault_repository.dart';
+import 'package:plumo/features/sync/data/json_sync_bindings.dart';
+import 'package:plumo/features/sync/domain/commit_messages.dart';
+import 'package:plumo/features/sync/domain/history.dart';
+import 'package:plumo/features/sync/domain/sync_binding.dart';
+import 'package:plumo/features/sync/domain/vault_identity.dart';
 import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
 import 'package:plumo/features/vaults/data/local_vault_storage.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
@@ -20,7 +26,8 @@ const VaultId _vault = VaultId('0123456789abcdef0123456789abcdef');
 final RootId _sourceId = RootId('11111111111111111111111111111111');
 final RootId _destinationId = RootId('22222222222222222222222222222222');
 
-/// The six real stores, with an index open and written, copied as a move
+/// The seven real stores, with an index open and written and a vault's
+/// sync history in the sync area, copied as a move
 /// copies them: prepare must leave each a consistent snapshot, and every
 /// area must accept the copy.
 void main() {
@@ -60,6 +67,31 @@ void main() {
       SerializedVaultStorage(LocalVaultStorage(vault.path)),
     );
     await stores.indexes.idleAll();
+    // A binding and its Git directory with one revision (M6, slice 3).
+    const SyncBinding binding = SyncBinding(
+      bindingId: '6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e6f',
+      vault: _vault,
+      vaultId: StableVaultId('0f8e2c1a-6b9d-4e3f-a1c2-7d5e9b3a4c10'),
+    );
+    final GitVaultRepository repo = GitVaultRepository.create(
+      gitDir: stores.syncBindings.gitDirOf(binding.bindingId),
+      vaultRoot: vault.path,
+      target: binding.target,
+    );
+    final Revision first;
+    try {
+      repo.stage(<String>['note 0.md', 'note 1.md']);
+      first = repo.commitIndex(
+        parents: <Revision>[],
+        anchor: 'step',
+        message: CommitMessages.enableSync,
+      );
+      expect(repo.advance(binding.target, expected: null, next: first), isTrue);
+      repo.deleteRef(GitRefs.anchor('step'));
+    } finally {
+      repo.close();
+    }
+    await stores.syncBindings.save(binding.copyWith(firstRevision: first.id));
     final File log = File(
       p.join(stores.indexes.folderOf(_vault).path, 'index.sqlite-wal'),
     );
@@ -100,6 +132,8 @@ void main() {
         'settings/settings.json',
         'workspace/${_vault.value}.json',
         'indexes/${_vault.value}/index.sqlite',
+        'sync/${binding.bindingId}.binding.json',
+        'sync/${binding.bindingId}.git/HEAD',
       ]),
     );
 
@@ -117,5 +151,14 @@ void main() {
     final AppStores copied = AppStores.over(destination, AreaLayout.dataRoot);
     expect((await copied.registry.load()).single.id, _vault);
     expect((await copied.settings.load()).settings, AppSettings.defaults);
+    final JsonSyncBindings copiedSync = copied.syncBindings;
+    expect((await copiedSync.load()).bindings.single.firstRevision, first.id);
+    final GitVaultRepository reopened = GitVaultRepository.open(
+      gitDir: copiedSync.gitDirOf(binding.bindingId),
+      vaultRoot: vault.path,
+      target: binding.target,
+    );
+    addTearDown(reopened.close);
+    expect(reopened.revisionOf(binding.target), first);
   });
 }

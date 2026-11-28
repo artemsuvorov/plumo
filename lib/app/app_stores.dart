@@ -7,11 +7,12 @@ import '../features/index/data/vault_indexes.dart';
 import '../features/links/data/file_link_offer_store.dart';
 import '../features/links/data/file_link_update_journals.dart';
 import '../features/settings/data/json_app_settings_store.dart';
+import '../features/sync/data/json_sync_bindings.dart';
 import '../features/vaults/data/json_vault_registry.dart';
 import '../features/workspace/data/json_workspace_layout_store.dart';
 import 'data_areas.dart';
 
-/// The six stores over a data root that startup has validated (ADR-016),
+/// The seven stores over a data root that startup has validated (ADR-016),
 /// each at its place in the root's [AreaLayout], and the data-root
 /// manager over their areas. Built only from a ready or verifying startup
 /// state, never before.
@@ -38,6 +39,10 @@ final class AppStores {
       linkOffers = FileLinkOfferStore(
         Directory(resolveAreaPath(root, layout.linkOffers)),
         syncDirectory: syncDirectory,
+      ),
+      // Bindings and Git directories (ADR-015, section 1).
+      syncBindings = JsonSyncBindings(
+        Directory(resolveAreaPath(root, layout.sync)),
       );
 
   /// The stores over [root], every one closed before it is returned, for
@@ -61,6 +66,7 @@ final class AppStores {
   final VaultIndexes indexes;
   final FileLinkUpdateJournals linkJournals;
   final FileLinkOfferStore linkOffers;
+  final JsonSyncBindings syncBindings;
 
   /// The registered areas over these stores (slice 4).
   late final DataRootManager manager = DataRootManager(
@@ -72,6 +78,7 @@ final class AppStores {
       layouts: layouts,
       settings: settings,
       registry: registry,
+      sync: syncBindings,
     ),
   );
 }
