@@ -79,9 +79,10 @@ Both candidates ran the same matrices, on the same layout, from the same tests.
 
 The adapter calls these through git2dart_binaries' generated bindings, because git2dart has no correct API for them:
 - **status**, with explicit flags: untracked files, untracked folders recursed, ignored files, staged renames detected;
-- **`git_reference_create_matching`**, the atomic compare-and-swap of a branch.
+- **`git_reference_create_matching`**, the atomic compare-and-swap of a branch;
+- **`git_libgit2_opts`**, only to set the connection and server read/write timeouts (`GIT_OPT_SET_SERVER_CONNECT_TIMEOUT`, `GIT_OPT_SET_SERVER_TIMEOUT`) and read them back. It is variadic, so the generated bindings do not cover it, and git2dart has no setter for these options. **Added by the owner (2026-11-28):** the wrapper exposes only these settings, as fixed, library-global values set once per process, never per repository or per operation.
 
-Both use `Repository.pointer`, which git2dart marks as internal. **Accepted by the owner (2026-11-22)** on these conditions:
+The first two use `Repository.pointer`, which git2dart marks as internal. **Accepted by the owner (2026-11-22)** on these conditions, which apply to all three:
 - they live in one file of the adapter;
 - they have their own regression tests;
 - the dependencies stay pinned (section 2).
@@ -98,9 +99,11 @@ Each git2dart upgrade checks, through section 2's gate, whether a release has fi
 - Every git2dart call runs in a long-lived worker isolate that opens the repository and owns its native handles (slice 8). The UI isolate never calls git2dart.
 - **Commands are serialized by the owning side.** Shutdown finishes the running command and cancels the queued ones. If the worker dies, its commands fail and a new worker reopens the repository.
 - **Long work is split into commands** (for example, staging in batches) so that progress can be reported and cancellation takes effect between batches. Staging a whole vault takes seconds to tens of seconds on Windows.
-- **Fetch and push:** M6 wires libgit2's transfer-progress callbacks, so a user can cancel them. A status call is not cancellable, and does not need to be: it takes 16–65 ms.
+- **Fetch:** M6 wires libgit2's transfer-progress callback, so a user can cancel it; push is not cancellable once started (below). A status call is not cancellable, and does not need to be: it takes 16–65 ms.
 - **Cancellation, transport timeouts, and an overall deadline are distinct** (owner, 2026-11-28). A running libgit2 call generally cannot be interrupted.
-  - **Cancellation:** a transfer callback that reports cancellation stops fetch or push only at libgit2's next callback; phases that make no callback cannot be cancelled. M6 tests callback cancellation for fetch and for push, on their own (refs unchanged, a retry completes), and documents the phases that cannot be cancelled.
+  - **Cancellation of fetch:** a transfer-progress callback that reports cancellation stops the fetch only at libgit2's next callback; phases that make no callback cannot be cancelled. With git2dart, the callback reports it by throwing, and git2dart returns libgit2's error value (M6 slice 2). M6 tests fetch cancellation on its own (refs unchanged, a retry completes) and documents the phases that cannot be cancelled.
+  - **Push is not cancellable once it starts** (owner, 2026-11-28). git2dart does not wire the push-transfer callback, and Plumo adds no raw push binding for it. Cancel works only before the native push starts, and sideband progress is never used to cancel.
+  - **Uncertain push outcomes:** a transport failure after a push started is reported as uncertain, not failed. Plumo records it and fetches before any retry: the intended commit on the remote is success, the expected old tip is a retry, anything else a new sync step. It never retries an uncertain push blindly.
   - **Transport timeouts:** M6 configures finite, nonzero timeouts for connection establishment and for server reads and writes. They bound waiting on the network only: they are not an operation deadline, they do not necessarily bound a credential callback, and they do not guarantee that every running native operation is interrupted. Whether they cover the TLS handshake is measured on both platforms, not assumed.
   - **Credential callbacks** never block on the UI or on unbounded application work.
   - **No overall operation deadline** is promised unless the implementation can enforce it.
@@ -153,7 +156,7 @@ It also:
 
 - Plumo gains a native dependency on Windows and Android (about 6.5–8 MB uncompressed per ABI) and bundled cryptography whose updates arrive through a third-party package.
 - **The status path depends on a git2dart internal** for as long as git2dart is unfixed; no upstream report was made. Any git2dart upgrade can break it; section 2's gate exists for that.
-- **Everything Git runs off the UI isolate.** Fetch and push become cancellable once their callbacks are wired. Whole-vault staging and the first fetch need progress UI.
+- **Everything Git runs off the UI isolate.** Fetch is cancellable through its callback; a started push is not. Whole-vault staging and the first fetch need progress UI.
 - **Android TLS trusts a fixed public-root bundle.** Users behind an enterprise TLS proxy cannot sync on Android in the first release.
 - **The merge stays Plumo's**, so libgit2's merge behavior never reaches users (ADR-006).
 
@@ -194,7 +197,7 @@ It also:
   - revoked and expired tokens;
   - license-notice registration;
   - the 16 KB page-size images;
-  - cancelling fetch or push through progress callbacks;
+  - cancelling a fetch through its progress callback (M6 tests it);
   - vaults over 5,000 notes or with large attachments.
 
 ## Owner's decisions (2026-11-22)
