@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'storage_activity.dart';
+
 /// Thrown by a write after its store was closed for a data-root move
 /// (ADR-016, section 1): nothing may change an area while it is copied.
 final class StoreClosedForMove implements Exception {
@@ -26,7 +28,7 @@ final class WriteGate {
     }
     _active++;
     try {
-      return await write();
+      return await StorageActivity.instance.track(write);
     } finally {
       _active--;
       if (_active == 0) {

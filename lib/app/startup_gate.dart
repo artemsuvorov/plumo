@@ -10,7 +10,9 @@ import '../features/data_root/application/destination_check.dart';
 import '../features/data_root/domain/data_area.dart';
 import '../features/data_root/domain/data_root_records.dart';
 import '../features/data_root/application/cleanup_retrier.dart';
+import '../core/storage_activity.dart';
 import 'app_stores.dart';
+import 'idle_detector.dart';
 
 /// Runs the startup protocol before anything else, then shows the app for
 /// a ready root, the read-only check for a moved root, or a full screen
@@ -23,7 +25,12 @@ class StartupGate extends StatefulWidget {
     required this.appFor,
     this.readOnlyStores = AppStores.readOnly,
     this.pickFolder,
+    this.idle,
   });
+
+  /// When Plumo is idle enough for background cleanup; by default, no
+  /// input for 20 seconds and no storage work in flight.
+  final IdleDetector? idle;
 
   final AppStartup startup;
 
@@ -60,15 +67,18 @@ class _StartupGateState extends State<StartupGate> {
       ValueNotifier<CleanupAttempt?>(null);
   CleanupRetrier? _retrier;
   late final DataLocationHost _host = DataLocationHost._(this);
+  late final IdleDetector _idle = widget.idle ?? IdleDetector();
 
   @override
   void initState() {
     super.initState();
+    _idle.attach();
     unawaited(_do(widget.startup.run));
   }
 
   @override
   void dispose() {
+    _idle.detach();
     _retrier?.stop();
     _moving?.dispose();
     _cleanupPending.dispose();
@@ -115,7 +125,9 @@ class _StartupGateState extends State<StartupGate> {
         _retrier?.stop();
         _retrier = CleanupRetrier(
           attempt: widget.startup.retryCleanup,
-          isBusy: () => _moving != null,
+          // Only while Plumo is idle: never during editing, saves, other
+          // storage work, or a move.
+          isBusy: () => _moving != null || !_idle.isIdle,
           onFinished: (CleanupAttempt result) {
             _cleanupPending.value = false;
             _cleanupResult.value = result;
@@ -145,6 +157,12 @@ class _StartupGateState extends State<StartupGate> {
     // The app and everything it holds open is gone before its stores are
     // closed for the move.
     await WidgetsBinding.instance.endOfFrame;
+    // Saves the closing app started finish first; the stores' own gates
+    // then wait for their writes in flight as they close.
+    await StorageActivity.instance.untilIdle().timeout(
+      const Duration(seconds: 30),
+      onTimeout: () {},
+    );
     final StartupState state = await widget.startup.changeLocation(
       folder,
       areas: areas,

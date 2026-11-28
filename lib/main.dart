@@ -138,29 +138,62 @@ Widget _appOver(
     }
   }());
 
-  // Changes made while the app was in the background are found by size
-  // and time when it returns.
-  AppLifecycleListener(
+  return _WhileShown(
+    // Changes made while the app was in the background are found by size
+    // and time when it returns, for as long as this app is shown: after a
+    // change of data location the app over the old stores is gone, and so
+    // is its listener.
     onResume: () => unawaited(stores.indexes.reconcileAll()),
+    child: PlumoApp(
+      vaultService: vaultService,
+      pickDirectory: Platform.isWindows ? getDirectoryPath : null,
+      openExternalLink: openInPlatformApp,
+      settingsStore: stores.settings,
+      layoutStore: stores.layouts,
+      openCatalog: (Vault vault, String rootPath, storage) =>
+          stores.indexes.open(vault.id, rootPath, storage),
+      linkJournals: stores.linkJournals,
+      linkOffers: stores.linkOffers,
+      // Renames and moves read the whole vault, off the UI isolate.
+      linkScanner: IsolateVaultScanner.new,
+      dataLocation: location,
+      storageNotice: Platform.isAndroid
+          ? 'Notes are stored only inside this app on this device. '
+                'Uninstalling the app or clearing its storage deletes them, '
+                'and there is no backup or export yet.'
+          : null,
+    ),
+  );
+}
+
+/// [child], with a lifecycle listener that lives exactly as long as it.
+class _WhileShown extends StatefulWidget {
+  const _WhileShown({required this.onResume, required this.child});
+
+  final VoidCallback onResume;
+  final Widget child;
+
+  @override
+  State<_WhileShown> createState() => _WhileShownState();
+}
+
+class _WhileShownState extends State<_WhileShown> {
+  late final AppLifecycleListener _listener = AppLifecycleListener(
+    onResume: () => widget.onResume(),
   );
 
-  return PlumoApp(
-    vaultService: vaultService,
-    pickDirectory: Platform.isWindows ? getDirectoryPath : null,
-    openExternalLink: openInPlatformApp,
-    settingsStore: stores.settings,
-    layoutStore: stores.layouts,
-    openCatalog: (Vault vault, String rootPath, storage) =>
-        stores.indexes.open(vault.id, rootPath, storage),
-    linkJournals: stores.linkJournals,
-    linkOffers: stores.linkOffers,
-    // Renames and moves read the whole vault, off the UI isolate.
-    linkScanner: IsolateVaultScanner.new,
-    dataLocation: location,
-    storageNotice: Platform.isAndroid
-        ? 'Notes are stored only inside this app on this device. '
-              'Uninstalling the app or clearing its storage deletes them, '
-              'and there is no backup or export yet.'
-        : null,
-  );
+  @override
+  void initState() {
+    super.initState();
+    _listener;
+  }
+
+  @override
+  void dispose() {
+    _listener.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

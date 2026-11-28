@@ -85,7 +85,8 @@ void main() {
       async.elapse(const Duration(minutes: 3));
       expect(r.at, isEmpty);
       busy = false;
-      async.elapse(const Duration(seconds: 30));
+      // Checked again soon, not after the next full wait.
+      async.elapse(const Duration(seconds: 15));
       expect(r.at, hasLength(1));
       expect(r.ended, <CleanupAttempt>[CleanupAttempt.done]);
     });

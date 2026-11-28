@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:plumo/app/app_stores.dart';
+import 'package:plumo/app/idle_detector.dart';
+import 'package:plumo/core/storage_activity.dart';
 import 'package:plumo/app/startup_gate.dart';
 import 'package:plumo/features/data_root/application/data_root_manager.dart';
 import 'package:plumo/features/data_root/application/data_root_startup.dart';
@@ -391,6 +393,25 @@ void main() {
     );
     late DataLocationHost host;
     late Completer<void> moving;
+    late DateTime clock;
+    late StorageActivity storage;
+    late IdleDetector idle;
+
+    setUp(() {
+      clock = DateTime.utc(2026, 11, 28, 12);
+      storage = StorageActivity();
+      idle = IdleDetector(
+        quiet: const Duration(seconds: 20),
+        now: () => clock,
+        storage: storage,
+      );
+    });
+
+    /// Lets [d] pass on the idle detector's clock and the test's.
+    Future<void> wait(WidgetTester tester, Duration d) async {
+      clock = clock.add(d);
+      await tester.pump(d);
+    }
 
     /// Mounts the gate on [first]; the move waits for [moving].
     Future<_ScriptedStartup> mount(
@@ -404,6 +425,7 @@ void main() {
       await tester.pumpWidget(
         StartupGate(
           startup: startup,
+          idle: idle,
           appFor: (StartupReady ready, DataLocationHost h) {
             built.add(ready);
             host = h;
@@ -496,18 +518,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(host.cleanupPending.value, isTrue);
 
-      await tester.pump(const Duration(seconds: 30));
+      await wait(tester, const Duration(seconds: 30));
       expect(startup.cleanups, 1);
-      await tester.pump(const Duration(seconds: 59));
+      await wait(tester, const Duration(seconds: 59));
       expect(startup.cleanups, 1, reason: 'the second wait is longer');
-      await tester.pump(const Duration(seconds: 1));
+      await wait(tester, const Duration(seconds: 1));
       expect(startup.cleanups, 2);
-      await tester.pump(const Duration(minutes: 2));
+      await wait(tester, const Duration(minutes: 2));
       expect(startup.cleanups, 3);
       expect(host.cleanupPending.value, isFalse);
       expect(host.cleanupResult.value, CleanupAttempt.done);
       await tester.pump(const Duration(hours: 1));
       expect(startup.cleanups, 3, reason: 'finished: no more attempts');
+    });
+
+    testWidgets('cleanup waits while the user works or storage is busy', (
+      tester,
+    ) async {
+      final _ScriptedStartup startup = await mount(
+        tester,
+        const StartupReady(
+          root: r'E:\Second',
+          layout: AreaLayout.dataRoot,
+          notice: MoveNotice.cleanupPending,
+        ),
+      );
+      startup.cleanupAnswers.add(CleanupAttempt.done);
+      await move(tester, r'E:\Second');
+      moving.complete();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      // Typing and clicking every few seconds: never idle.
+      for (int i = 0; i < 10; i++) {
+        await wait(tester, const Duration(seconds: 10));
+        idle.noteInput();
+      }
+      expect(startup.cleanups, 0, reason: 'not while the user works');
+
+      // Quiet now, but a save is in flight.
+      final Completer<void> save = Completer<void>();
+      unawaited(storage.track(() => save.future));
+      await wait(tester, const Duration(minutes: 2));
+      expect(startup.cleanups, 0, reason: 'not while storage is busy');
+
+      save.complete();
+      await tester.pump();
+      await wait(tester, const Duration(seconds: 15));
+      expect(startup.cleanups, 1, reason: 'idle: tried soon after');
     });
 
     testWidgets('a cleanup pending at start opens the app at once and is '
@@ -519,9 +578,22 @@ void main() {
           notice: MoveNotice.cleanupPending,
         ),
       ])..cleanupAnswers.add(CleanupAttempt.done);
-      await show(tester, startup);
+      await tester.pumpWidget(
+        StartupGate(
+          startup: startup,
+          idle: idle,
+          appFor: (StartupReady ready, DataLocationHost _) {
+            built.add(ready);
+            return const Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text('The app'),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('The app'), findsOne);
-      await tester.pump(const Duration(seconds: 30));
+      await wait(tester, const Duration(seconds: 30));
       expect(startup.cleanups, 1);
     });
   });

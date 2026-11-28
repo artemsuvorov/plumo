@@ -16,6 +16,7 @@ final class CleanupRetrier {
     required this.attempt,
     this.first = const Duration(seconds: 30),
     this.longest = const Duration(minutes: 30),
+    this.busyRecheck = const Duration(seconds: 15),
     this.isBusy,
     this.onFinished,
   });
@@ -29,9 +30,13 @@ final class CleanupRetrier {
   /// The longest wait between attempts.
   final Duration longest;
 
-  /// Whether Plumo is busy, such as moving its data; an attempt due then
-  /// waits for the next turn instead.
+  /// Whether Plumo is busy: not idle, or moving its data. An attempt due
+  /// then is not made; whether Plumo has become idle is checked again
+  /// after [busyRecheck], and the waits do not grow meanwhile.
   final bool Function()? isBusy;
+
+  /// How soon a busy Plumo is checked again.
+  final Duration busyRecheck;
 
   /// Told once how the cleanup ended: [CleanupAttempt.done],
   /// [CleanupAttempt.oldFolderLeft], or [CleanupAttempt.notNeeded].
@@ -78,7 +83,10 @@ final class CleanupRetrier {
       return;
     }
     if (isBusy?.call() ?? false) {
-      _schedule(_wait);
+      final Duration wait = _wait;
+      _schedule(busyRecheck);
+      // The wait an attempt failed with still decides the next one.
+      _wait = wait;
       return;
     }
     _attempts++;
