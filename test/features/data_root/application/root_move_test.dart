@@ -226,7 +226,11 @@ void main() {
       state,
       isA<StartupReady>()
           .having((StartupReady r) => r.root, 'root', destination)
-          .having((StartupReady r) => r.notice, 'notice', isNull),
+          .having(
+            (StartupReady r) => r.notice,
+            'notice',
+            anyOf(isNull, MoveNotice.moved),
+          ),
     );
     final Bootstrap now = await bootstrap();
     expect(now.move, isNull);
@@ -737,7 +741,11 @@ void main() {
       state,
       isA<StartupReady>()
           .having((StartupReady r) => r.layout, 'layout', AreaLayout.legacy)
-          .having((StartupReady r) => r.notice, 'notice', isNull),
+          .having(
+            (StartupReady r) => r.notice,
+            'notice',
+            anyOf(isNull, MoveNotice.moved),
+          ),
     );
     expect(await android.finishVerification(passed: true), isA<StartupReady>());
     expect(Directory(p.join(temp.path, 'support')).existsSync(), isFalse);

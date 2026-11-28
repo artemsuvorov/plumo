@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:plumo/app/app_stores.dart';
 import 'package:plumo/app/startup_gate.dart';
+import 'package:plumo/features/data_root/application/data_root_manager.dart';
 import 'package:plumo/features/data_root/application/data_root_startup.dart';
 import 'package:plumo/features/data_root/application/destination_check.dart';
 import 'package:plumo/features/data_root/domain/data_area.dart';
@@ -64,6 +65,38 @@ final class _ScriptedStartup implements AppStartup {
   Future<StartupState> useLegacyForNow() async {
     legacyKept++;
     return afterLegacy!;
+  }
+
+  SetupProblem? checkAnswer;
+  StartupState? afterChange;
+  final List<String> changedTo = <String>[];
+  final List<CleanupAttempt> cleanupAnswers = <CleanupAttempt>[];
+  int cleanups = 0;
+
+  @override
+  Future<SetupProblem?> checkNewLocation(
+    String destination, {
+    List<String> vaultFolders = const <String>[],
+  }) async => checkAnswer;
+
+  @override
+  Future<StartupState> changeLocation(
+    String destination, {
+    required DataRootManager areas,
+    List<String> vaultFolders = const <String>[],
+    void Function(MoveProgress progress)? onProgress,
+  }) async {
+    changedTo.add(destination);
+    onProgress?.call(const MoveProgress(MovePhase.copying, filesCopied: 3));
+    return afterChange!;
+  }
+
+  @override
+  Future<CleanupAttempt> retryCleanup() async {
+    cleanups++;
+    return cleanupAnswers.isEmpty
+        ? CleanupAttempt.notNeeded
+        : cleanupAnswers.removeAt(0);
   }
 }
 

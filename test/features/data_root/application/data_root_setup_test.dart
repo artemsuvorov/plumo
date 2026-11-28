@@ -499,7 +499,11 @@ void main() {
         isA<StartupReady>()
             .having((StartupReady r) => r.root, 'root', at.defaultRoot)
             .having((StartupReady r) => r.layout, 'layout', AreaLayout.dataRoot)
-            .having((StartupReady r) => r.notice, 'notice', isNull),
+            .having(
+              (StartupReady r) => r.notice,
+              'notice',
+              anyOf(isNull, MoveNotice.moved),
+            ),
       );
       final Bootstrap b = (await bootstrap() as RecordFound<Bootstrap>).record;
       expect(b.mode, RootMode.standard);

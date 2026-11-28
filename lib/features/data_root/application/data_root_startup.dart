@@ -24,6 +24,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/directory_sync.dart';
 import '../data/data_root_files.dart';
+import '../data/root_manifest_reader.dart';
 import '../data/data_root_locks.dart';
 import '../domain/data_area.dart';
 import '../domain/data_root_records.dart';
@@ -52,6 +53,7 @@ final class StartupReady extends StartupState {
     this.instance,
     this.legacy = false,
     this.notice,
+    this.problem,
   });
 
   final String root;
@@ -67,6 +69,9 @@ final class StartupReady extends StartupState {
   /// What a root change that just ended means for the user, if anything.
   final MoveNotice? notice;
 
+  /// Why a change of data location the user asked for did not happen.
+  final SetupProblem? problem;
+
   @override
   String toString() =>
       'StartupReady($root${legacy ? ', legacy' : ''}'
@@ -78,9 +83,66 @@ enum MoveNotice {
   /// The move was undone: the original data folder is in use, unchanged.
   undone,
 
-  /// The new data folder is in use; the old one is not deleted yet and
-  /// will be at a later start.
+  /// The move is finished: the new data folder is in use, and the old one
+  /// is removed.
+  moved,
+
+  /// The new data folder is in use; the old one is not removed yet, and
+  /// removing it is tried again while Plumo runs and at later starts.
   cleanupPending,
+
+  /// The new data folder is in use; the old folder was left as it is,
+  /// because it no longer looked like the folder Plumo moved from.
+  oldFolderLeft,
+}
+
+/// How far a change of data location has come, for its progress screen.
+enum MovePhase {
+  /// Closing the open data and checking where it goes.
+  preparing,
+
+  /// Copying.
+  copying,
+
+  /// Checking the copy.
+  checking,
+
+  /// Switching to the copy; next is the read-only verification phase.
+  switching,
+}
+
+final class MoveProgress {
+  const MoveProgress(this.phase, {this.filesCopied = 0});
+
+  final MovePhase phase;
+  final int filesCopied;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MoveProgress &&
+      other.phase == phase &&
+      other.filesCopied == filesCopied;
+
+  @override
+  int get hashCode => Object.hash(phase, filesCopied);
+
+  @override
+  String toString() => 'MoveProgress($phase, $filesCopied)';
+}
+
+/// What one attempt to finish a pending cleanup gave.
+enum CleanupAttempt {
+  /// No cleanup is pending.
+  notNeeded,
+
+  /// The old data folder is removed, and the move is finished.
+  done,
+
+  /// The old data folder was left as it is, and the move is finished.
+  oldFolderLeft,
+
+  /// Still not finished; the move stays recorded. Try again later.
+  pending,
 }
 
 /// A root change switched to [root] and it is in the read-only
@@ -339,6 +401,31 @@ abstract interface class AppStartup {
   /// this run only (ADR-016, section 8).
   Future<StartupState> useLegacyForNow();
 
+  /// Checks, reading only, whether the data root in use could move to
+  /// [destination]: null if it could, or why not. [vaultFolders] are the
+  /// folders a data root must stay out of.
+  Future<SetupProblem?> checkNewLocation(
+    String destination, {
+    List<String> vaultFolders,
+  });
+
+  /// Moves the data root in use to [destination] (ADR-016, section 7),
+  /// with the move's own copy, verification, and state machine. [areas]
+  /// are the running stores' areas: they are prepared, which closes them,
+  /// so the app over them must be gone. Reports [onProgress], then runs
+  /// again: into the read-only verification phase if the copy was
+  /// switched to, and otherwise back to the original with the reason.
+  Future<StartupState> changeLocation(
+    String destination, {
+    required DataRootManager areas,
+    List<String> vaultFolders,
+    void Function(MoveProgress progress)? onProgress,
+  });
+
+  /// Tries once more to remove the old data folder of a completed move,
+  /// as Plumo does while it runs.
+  Future<CleanupAttempt> retryCleanup();
+
   /// Ends the read-only verification phase of the last [StartupVerifying]:
   /// completes the move if every area [passed], and rolls it back to the
   /// original otherwise; then runs again.
@@ -392,8 +479,12 @@ final class DataRootStartup implements AppStartup {
   /// Roaming folder; without it, that move is not offered.
   final DataRootManager Function(String root, AreaLayout layout)? _areaFactory;
 
-  /// Shown with the next setup state.
+  /// Shown with the next setup or ready state.
   SetupProblem? _problem;
+
+  /// The last ready state on Windows, which a change of location starts
+  /// from.
+  StartupReady? _ready;
 
   /// Held from the first successful attempt until [release].
   InstanceLock? _instance;
@@ -454,6 +545,7 @@ final class DataRootStartup implements AppStartup {
     // Root locks from an earlier attempt are not kept across attempts.
     await _releaseRoots(instance);
     _verifying = null;
+    _ready = null;
 
     // 2. The bootstrap.
     switch (await readRecord(File(at.bootstrapFile), Bootstrap.fromJson)) {
@@ -533,12 +625,15 @@ final class DataRootStartup implements AppStartup {
       return problem;
     }
     final MoveNotice? notice = _notice;
+    final SetupProblem? notMoved = _problem;
     _notice = null;
-    return StartupReady(
+    _problem = null;
+    return _ready = StartupReady(
       root: root,
       layout: AreaLayout.dataRoot,
       instance: instance,
       notice: notice,
+      problem: notMoved,
     );
   }
 
@@ -620,12 +715,13 @@ final class DataRootStartup implements AppStartup {
     }
     final MoveFinish finish = await _mover(at)
         .complete(move, instance: instance, destination: lock.lock);
+    final MoveNotice? notice = _notice ?? _noticeOf(finish, quiet: true);
     _notice = null;
-    return StartupReady(
+    return _ready = StartupReady(
       root: root,
       layout: AreaLayout.dataRoot,
       instance: instance,
-      notice: finish is MoveFinished ? null : MoveNotice.cleanupPending,
+      notice: notice,
     );
   }
 
@@ -674,6 +770,16 @@ final class DataRootStartup implements AppStartup {
     return run();
   }
 
+  /// What a completion means for the user. [quiet] for a cleanup that a
+  /// later start finished, which needs no word.
+  static MoveNotice? _noticeOf(MoveFinish finish, {required bool quiet}) =>
+      switch (finish) {
+        MoveFinished(notes: final List<String> notes) when notes.isNotEmpty =>
+          MoveNotice.oldFolderLeft,
+        MoveFinished() => quiet ? null : MoveNotice.moved,
+        _ => MoveNotice.cleanupPending,
+      };
+
   /// Whether [root] holds the destination lease of [move].
   static Future<bool> _leaseNames(String root, RootMove move) async {
     final RecordRead<MigrationLease> lease = await readRecord(
@@ -709,7 +815,7 @@ final class DataRootStartup implements AppStartup {
         destination: locks.destination,
         source: locks.source,
       );
-      _notice = finish is MoveFinished ? null : MoveNotice.cleanupPending;
+      _notice = _noticeOf(finish, quiet: false);
     } else {
       final MoveFinish finish = await mover.rollBack(
         verifying.move!,
@@ -1126,5 +1232,202 @@ final class DataRootStartup implements AppStartup {
       instance: _instance,
       legacy: true,
     );
+  }
+
+  // --- Changing the data location ------------------------------------------
+
+  /// The ready state a change can start from: a data root on Windows, in
+  /// use, with no move recorded. Null otherwise.
+  StartupReady? get _movable {
+    final StartupReady? ready = _ready;
+    if (ready == null ||
+        ready.legacy ||
+        _folders == null ||
+        ready.instance == null ||
+        !ready.instance!.isHeld) {
+      return null;
+    }
+    return ready;
+  }
+
+  DestinationRules _rulesFor(
+    WindowsDataRootLocations at,
+    String source,
+    List<String> vaultFolders,
+  ) => DestinationRules(
+    source: source,
+    bootstrapFolder: at.bootstrapFolder,
+    programFolder: _programFolder,
+    defaultRoot: at.defaultRoot,
+    vaultFolders: vaultFolders,
+  );
+
+  @override
+  Future<SetupProblem?> checkNewLocation(
+    String destination, {
+    List<String> vaultFolders = const <String>[],
+  }) async {
+    final StartupReady? ready = _movable;
+    if (ready == null) {
+      return SetupProblem(SetupProblemKind.moveFailed, destination);
+    }
+    final WindowsDataRootLocations at = WindowsDataRootLocations.resolve(
+      _folders!,
+    ).locations!;
+    final RootManifest manifest;
+    try {
+      manifest = await readRootManifest(ready.root);
+    } on ManifestException catch (error) {
+      return SetupProblem(
+        SetupProblemKind.moveFailed,
+        ready.root,
+        detail: '$error',
+      );
+    }
+    final DestinationCheck check = await checkDestination(
+      destination,
+      rules: _rulesFor(at, ready.root, vaultFolders),
+      manifest: manifest,
+      volumes: _volumeFacts,
+    );
+    return check is DestinationRefused
+        ? SetupProblem(
+            SetupProblemKind.destinationRefused,
+            destination,
+            destination: check.problem,
+            detail: check.detail,
+          )
+        : null;
+  }
+
+  @override
+  Future<StartupState> changeLocation(
+    String destination, {
+    required DataRootManager areas,
+    List<String> vaultFolders = const <String>[],
+    void Function(MoveProgress progress)? onProgress,
+  }) async {
+    final StartupReady? ready = _movable;
+    if (ready == null) {
+      return run();
+    }
+    final WindowsDataRootLocations at = WindowsDataRootLocations.resolve(
+      _folders!,
+    ).locations!;
+    final InstanceLock instance = ready.instance!;
+    final RecordRead<Bootstrap> read = await readRecord(
+      File(at.bootstrapFile),
+      Bootstrap.fromJson,
+    );
+    final RootLock? sourceLock = instance.roots
+        .where((RootLock lock) => p.equals(lock.root, ready.root))
+        .firstOrNull;
+    if (read is! RecordFound<Bootstrap> || sourceLock == null) {
+      _problem = SetupProblem(
+        SetupProblemKind.moveFailed,
+        ready.root,
+        detail: 'the bootstrap is $read',
+      );
+      return run();
+    }
+
+    // Progress from the move's own steps.
+    int files = 0;
+    onProgress?.call(const MoveProgress(MovePhase.preparing));
+    Future<void> progress(String step) async {
+      switch (step) {
+        case 'prepared':
+          onProgress?.call(const MoveProgress(MovePhase.copying));
+        case _ when step.startsWith('file:'):
+          files++;
+          onProgress?.call(MoveProgress(MovePhase.copying, filesCopied: files));
+        case 'copied':
+          onProgress?.call(
+            MoveProgress(MovePhase.checking, filesCopied: files),
+          );
+        case 'validated':
+          onProgress?.call(
+            MoveProgress(MovePhase.switching, filesCopied: files),
+          );
+      }
+      await _movesHook?.call(step);
+    }
+
+    final MoveStart started =
+        await RootMover(
+          bootstrapFile: at.bootstrapFile,
+          defaultRoot: at.defaultRoot,
+          syncDirectory: _sync,
+          hook: progress,
+          random: _random,
+          now: _now,
+        ).start(
+          instance: instance,
+          sourceLock: sourceLock,
+          bootstrap: read.record,
+          destination: destination,
+          rules: _rulesFor(at, ready.root, vaultFolders),
+          volumes: _volumeFacts,
+          manager: areas,
+        );
+    switch (started) {
+      case MoveSwitched():
+        // The restart: the startup protocol again, which finds the move
+        // switched and opens the new folder read-only to verify it.
+        break;
+      case MoveDestinationRefused(:final DestinationRefused refusal):
+        _problem = SetupProblem(
+          SetupProblemKind.destinationRefused,
+          destination,
+          destination: refusal.problem,
+          detail: refusal.detail,
+        );
+      case MoveNotDone(recorded: true):
+        // The next run rolls it back, and says so.
+        break;
+      case MoveNotDone(:final String reason):
+        _problem = SetupProblem(
+          SetupProblemKind.moveFailed,
+          destination,
+          detail: reason,
+        );
+    }
+    return run();
+  }
+
+  @override
+  Future<CleanupAttempt> retryCleanup() async {
+    final KnownFolders? folders = _folders;
+    final InstanceLock? instance = _instance;
+    if (folders == null || instance == null || !instance.isHeld) {
+      return CleanupAttempt.notNeeded;
+    }
+    final WindowsDataRootLocations at = WindowsDataRootLocations.resolve(
+      folders,
+    ).locations!;
+    final RecordRead<Bootstrap> read = await readRecord(
+      File(at.bootstrapFile),
+      Bootstrap.fromJson,
+    );
+    final RootMove? move = read is RecordFound<Bootstrap>
+        ? read.record.move
+        : null;
+    if (move == null || move.state != MoveState.complete) {
+      return CleanupAttempt.notNeeded;
+    }
+    final RootLock? destination = instance.roots
+        .where((RootLock lock) => p.equals(lock.root, move.destination.path))
+        .firstOrNull;
+    if (destination == null) {
+      return CleanupAttempt.pending;
+    }
+    final MoveFinish finish = await _mover(at)
+        .complete(move, instance: instance, destination: destination);
+    return switch (finish) {
+      MoveFinished(notes: final List<String> notes) when notes.isNotEmpty =>
+        CleanupAttempt.oldFolderLeft,
+      MoveFinished() => CleanupAttempt.done,
+      _ => CleanupAttempt.pending,
+    };
   }
 }
