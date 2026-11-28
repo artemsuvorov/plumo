@@ -890,6 +890,24 @@ HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed
 - **No widget performs HTTP, Git, or secure-storage calls.** Device-flow polling runs in the application layer as async I/O; Git stays on the worker.
 - **Redaction:** one helper (ADR-017, section 6) for every log line, error, and `toString`, applied to the REST client and the Git adapter. Tests assert that no `gh[oupsr]_` token and no `Authorization` value appears in any failure message.
 
+**Found in slice 1 (2026-11-29):**
+- **The gate:** `checkHostedTransport()` (`loaded_libgit2.dart`) finds the `libgit2.dll` module the process loaded (`GetModuleHandleW`, `GetModuleFileNameW`), hashes it, and compares it with `plumoWindowsLibgit2Sha256`, which a test keeps equal to `native/libgit2-windows/libgit2.dll.sha256`. Other platforms are allowed without a check. Nothing user-facing changes until slice 8.
+- **Flutter Driver does not run release builds,** so the release validation is an app entry point of its own, `integration_test_network/transport_release_harness.dart`, like the sync kill harness. With both timeouts at 3 s, through the worker:
+
+  | Case | Windows x64 release, patched | Android, ARM64 release under translation |
+  |---|---|---|
+  | Gate | allowed (hash matches) | allowed |
+  | Server accepts, never answers | 4.0 s | 3.1 s |
+  | Stalled TLS handshake | 4.0 s | 3.2 s |
+  | Unreachable address | 4.0 s | 3.0 s |
+  | Response starts, then stops | 4.0 s | 3.1 s |
+  | Name that does not resolve (`.invalid`) | 4.0 s | 0.03 s, offline |
+  | Upload the server stops reading (24 MB) | 9.7 s, uncertain push | 11.2 s, uncertain push |
+  | Self-signed certificate | refused as TLS | refused as TLS |
+  | github.com over TLS, verification on, no credential | fetched (no such target) | fetched (no such target) |
+
+- **Not yet validated:** an authenticated clone, fetch, and push on github.com, which needs the test credentials (decision 7; slice 10). WinHTTP's proxy behavior was not observable on this machine, which has no proxy; it is recorded as untested.
+
 **Implementation slices** (one short-lived branch each, fast-forwarded when its checks pass):
 0. **Plan and decisions recorded:** this section; ADR-017 amended (decision 6, the credential timing above, decision 4, the layout default); ADR-015, section 5 records the default; ADR-014, section 8 records the runtime gate. The 21 GitHub sources of ADR-017 are read again, and any change is recorded there.
 1. **The hosted-transport gate (hard prerequisite).**

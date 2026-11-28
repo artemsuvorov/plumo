@@ -6,8 +6,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:plumo/features/sync/data/git/libgit2_probe.dart';
+import 'package:plumo/features/sync/data/git/loaded_libgit2.dart';
+import 'package:plumo/features/sync/domain/hosted_transport.dart';
 
-import '../../../../support/patched_libgit2.dart';
 
 /// Windows tests use Plumo's patched libgit2, as the app does
 /// (native/libgit2-windows/README.md); without it, WinHTTP's stalls are
@@ -18,7 +19,7 @@ void main() {
 
     expect(
       p.equals(
-        loadedLibgit2Path(),
+        loadedLibgit2Path()!,
         p.join(
           Directory.current.path,
           'native',
@@ -46,5 +47,9 @@ void main() {
       (r.stdout as String).toLowerCase().replaceAll(' ', ''),
       contains(recorded),
     );
+  });
+
+  test('the hosted-sync gate allows the loaded patched build', () async {
+    expect(await checkHostedTransport(), isA<HostedTransportAllowed>());
   });
 }

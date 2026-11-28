@@ -8,11 +8,13 @@ library;
 import 'dart:convert';
 import 'dart:ffi';
 
-import 'package:ffi/ffi.dart';
 
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+
+export 'package:plumo/features/sync/data/git/loaded_libgit2.dart'
+    show loadedLibgit2Path;
 
 bool _loaded = false;
 
@@ -53,37 +55,4 @@ String _packageRoot(String root, String package) {
     }
   }
   throw StateError('$package is not in the package config');
-}
-
-typedef _GetModuleHandleNative = Pointer<Void> Function(Pointer<Utf16>);
-typedef _GetModuleHandle = Pointer<Void> Function(Pointer<Utf16>);
-typedef _GetModuleFileNameNative = Uint32 Function(
-  Pointer<Void>,
-  Pointer<Utf16>,
-  Uint32,
-);
-typedef _GetModuleFileName = int Function(Pointer<Void>, Pointer<Utf16>, int);
-
-/// The file of the `libgit2.dll` loaded in this process, on Windows.
-String loadedLibgit2Path() {
-  final DynamicLibrary kernel32 = DynamicLibrary.open('kernel32.dll');
-  final _GetModuleHandle handleOf = kernel32
-      .lookupFunction<_GetModuleHandleNative, _GetModuleHandle>(
-        'GetModuleHandleW',
-      );
-  final _GetModuleFileName fileOf = kernel32
-      .lookupFunction<_GetModuleFileNameNative, _GetModuleFileName>(
-        'GetModuleFileNameW',
-      );
-  return using((Arena arena) {
-    final Pointer<Void> module = handleOf(
-      'libgit2.dll'.toNativeUtf16(allocator: arena),
-    );
-    if (module == nullptr) {
-      throw StateError('libgit2.dll is not loaded');
-    }
-    final Pointer<Utf16> buffer = arena<Uint16>(1024).cast<Utf16>();
-    final int length = fileOf(module, buffer, 1024);
-    return buffer.toDartString(length: length);
-  });
 }
