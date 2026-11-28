@@ -183,6 +183,10 @@ void main() {
 
       expect((outcome as SyncDone).report, isNull);
       expect(synced(a), synced(b));
+      // Published: the histories join, so neither device is left behind.
+      expect(outcome.push, isNot(isA<PushRefused>()));
+      expect(await sync(a), isA<SyncDone>());
+      expect((await sync(b) as SyncDone).push, isNull);
     });
 
     test('front matter the merge would break is a conflict', () async {

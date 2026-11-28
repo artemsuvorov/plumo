@@ -768,6 +768,18 @@ final class SyncStep {
       }
     }
     if (planned.isEmpty) {
+      // Nothing to write, but the histories must still join: otherwise the
+      // remote never accepts this device's revisions again (both devices
+      // made the same change, or reconnect found the same files).
+      if (!await _join(
+        binding,
+        backend,
+        local: local,
+        remote: remote,
+        base: base,
+      )) {
+        return const SyncInconsistent('the target moved during the step');
+      }
       return null;
     }
     final MassDeletion? guard = massDeletionOf(
@@ -828,6 +840,42 @@ final class SyncStep {
       return applied;
     }
     return _finish(record.withState(RecordState.applied), backend);
+  }
+
+  static const String _joinAnchor = 'join';
+
+  /// Moves the target onto a revision that has the remote's as an ancestor,
+  /// when integration wrote nothing: the remote's revision itself when this
+  /// device has nothing of its own, else a result with both parents and
+  /// this device's files. Writes nothing to the vault, so it needs no
+  /// record: a crash before the compare-and-swap leaves the target as it
+  /// was, and the next step joins again. False when the target moved.
+  Future<bool> _join(
+    SyncBinding binding,
+    SyncBackend backend, {
+    required Revision local,
+    required Revision remote,
+    required Revision? base,
+  }) async {
+    final Revision joined;
+    if (base == local) {
+      await backend.discardPrepared(const <String>{}, remote);
+      joined = remote;
+    } else {
+      joined = await backend.prepareResult(
+        paths: const <String>{},
+        parents: <Revision>[local, remote],
+        anchor: _joinAnchor,
+        message: CommitMessages.sync,
+      );
+    }
+    final bool moved = await backend.advance(
+      binding.target,
+      expected: local,
+      next: joined,
+    );
+    await backend.dropAnchor(_joinAnchor);
+    return moved;
   }
 
   /// Stops the step before any write because a copy's name is taken, and
