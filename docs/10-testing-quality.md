@@ -239,7 +239,7 @@ Do not hand-edit the same fixture from multiple tests. Copy fixtures into per-te
 ## CI and local quality gates
 
 Run before every commit (the fast gate):
-- `dart format --output=none --set-exit-if-changed lib test integration_test`
+- `dart format --output=none --set-exit-if-changed lib test integration_test integration_test_network`
 - `flutter analyze`
 - `flutter test`
 - `pre-commit run --all-files`
@@ -251,6 +251,17 @@ CI (`.github/workflows/ci.yaml`) runs the complete automated suite on every push
 - Windows job: integration tests on Windows desktop and the release build.
 - Android debug APK build.
 - A separate Android emulator job for the integration tests (x86_64).
+- In both integration jobs, the Git network tests (below).
+
+**Git network tests on a device** (M6, 2026-11-28). The on-device tests that open network connections through libgit2 are in `integration_test_network/`, not `integration_test/`, and run with:
+
+```
+tools/run_network_integration_tests.sh <device id>
+```
+
+It runs each through `flutter drive --debug --no-enable-dart-profiling`. In a debug build the Dart VM's sampling profiler interrupts libgit2's socket calls on Android, and every network attempt fails at once with EINTR ("Interrupted system call"), TLS checks included, so they would pass or fail for the wrong reason. With the profiler off, they behave as in a release build. Release builds have no profiler and are validated separately; profile builds with sampling on are not used for these tests, and the app has no workaround for EINTR. On Windows, `flutter test` would work, but the same script runs there for one invocation everywhere.
+
+On Windows, host tests load Plumo's patched libgit2 (`native/libgit2-windows/`) through `test/flutter_test_config.dart`, as the app ships it; `test/features/sync/data/git/patched_libgit2_test.dart` checks that they do.
 
 Not covered by CI:
 - A physical arm64 Android device. This validation is outstanding; see `docs/09-milestones.md`.

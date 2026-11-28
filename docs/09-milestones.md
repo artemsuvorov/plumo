@@ -617,6 +617,25 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **The sync area and the data root.** The sync subsystem adds a seventh, durable area, `sync`, to both area layouts: the data root on Windows, and Android's support directory (the legacy layout). It is a new folder; **no existing Android path changes.** A data-root move copies and verifies it like every durable area. The one-time migration from the Roaming folder maps `sync` to itself; no installation has sync data there.
 - **The spike is a reference, not production code.** Plumo's sync code is written for Plumo, to its layers and conventions, using the spike's findings. The spike's tests are the checklist of behaviors to cover, rewritten against Plumo's code. Its git_dart adapters, benchmarks, and probes stay in `spikes/git_backend/`. Tests that need command-line Git stay host-only.
 
+**Found in slice 2 (2026-11-28):**
+- **Windows ignored the transport timeouts.** git2dart_binaries' libgit2 uses WinHTTP on Windows, and upstream 1.9.7 sets WinHTTP's resolve, send, and receive timeouts to infinite. **Decided by the owner:** Plumo ships its own build of the same libgit2 with a narrow patch that passes the configured timeouts to WinHTTP (`native/libgit2-windows/`, ADR-014, section 8). Windows sync does not ship without it.
+- **Android debug builds interrupt libgit2's sockets.** The Dart VM's sampling profiler makes every socket call fail with EINTR. **Decided by the owner:** on-device network tests run through `flutter drive --debug --no-enable-dart-profiling` (`tools/run_network_integration_tests.sh`); release builds are validated separately; no workaround in the app (doc 10, "Git network tests on a device").
+- **Measured**, with both timeouts at 3 s, through the worker isolate (`PLUMO_TIMEOUT` lines of the transport tests). Windows: `flutter test` and the desktop app (debug), with the patched DLL. Android: API 37 x86_64 emulator, debug, profiler off.
+
+  | Case | Windows, unpatched | Windows, patched | Android |
+  |---|---|---|---|
+  | Unreachable address (connect) | 21.1 s | 3.9 s | 3.0 s |
+  | Server accepts, never answers | over 6 min | 3.9–4.0 s | 3.0 s |
+  | Response starts, then stops | not measured | 3.9 s | 3.0 s |
+  | Stalled TLS handshake | about 13 min | 3.9 s | 3.0 s |
+  | Name that does not resolve (`.invalid`) | not measured | 3.7–3.9 s, the resolve timeout | 0.1 s, offline |
+  | Upload the server stops reading (24 MB push) | not measured | 9.4–13.8 s, packing included | 7.3 s, packing included |
+  | Self-signed certificate | not measured | 0.1–0.2 s, refused | 0.05 s, refused |
+
+  - A true DNS stall (a resolver that never answers) was not reproduced. On this Windows machine, resolving `.invalid` itself ends at the resolve timeout, which shows that the resolve timeout is applied.
+  - A timeout bounds each wait, not the operation: a transfer that keeps making slow progress is not cut off.
+  - Linux runs the same unit tests in CI; its numbers are not yet measured (the branch is not pushed).
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.
@@ -680,6 +699,7 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **Interruption leaves local notes intact:** offline, failure, a refused push, a cancelled fetch, a push cancelled before it starts, a push whose outcome is uncertain (recognized as done, retried, or reconciled after a fetch, never retried blindly), or a process kill at every sync-record point and at every write of conflict creation and resolution. A re-run converges; it duplicates nothing and loses nothing.
 - **No sync starts beside an unfinished journal or record,** and offers are reported, never applied from a stale plan.
 - **libgit2 loads and runs on every CI platform** that runs the adapter's tests, Ubuntu included (clarifications).
+- **No transfer blocks without bound on any platform:** Windows ships the patched libgit2, and every stall case above ends near its timeout on Windows and Android (and on Linux, once measured).
 - **Validated on both targets with local bare remotes:** Windows x64 release, and the ARM64 release build under the emulator's translation, including the full integration step that M5 validated only on Windows. Hosted tests are optional (below).
 - **The acceptance record keeps these limitations** (owner, 2026-11-28):
   - ARM64 is validated under the x86_64 emulator's translation, not on ARM hardware; a physical arm64 device is the pre-release check (M8);

@@ -107,6 +107,7 @@ Each git2dart upgrade checks, through section 2's gate, whether a release has fi
   - **Transport timeouts:** M6 configures finite, nonzero timeouts for connection establishment and for server reads and writes. They bound waiting on the network only: they are not an operation deadline, they do not necessarily bound a credential callback, and they do not guarantee that every running native operation is interrupted. Whether they cover the TLS handshake is measured on both platforms, not assumed.
   - **Credential callbacks** never block on the UI or on unbounded application work.
   - **No overall operation deadline** is promised unless the implementation can enforce it.
+  - **Measured in M6 slice 2** (both options at 3 s): on Android every stall ends at 3.0 s, and an unresolvable name fails at once. On Windows, upstream 1.9.7's WinHTTP transport ignored both options (resolve, send, and receive were infinite): an unreachable address took 21 s, and a silent server or a stalled TLS handshake blocked for many minutes. With Plumo's patch (section 8), every case ends after about 3.9 s: connect, silent server, partial response, stalled TLS handshake, and name resolution. A stalled upload ends at the send timeout once the connection's buffers are full. The figures are in `docs/09-milestones.md`, M6.
 
 ### 5. Repository configuration Plumo pins
 

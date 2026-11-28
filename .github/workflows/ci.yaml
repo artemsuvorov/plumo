@@ -36,7 +36,7 @@ jobs:
         run: flutter pub get
 
       - name: Verify formatting
-        run: dart format --output=none --set-exit-if-changed lib test integration_test
+        run: dart format --output=none --set-exit-if-changed lib test integration_test integration_test_network
 
       - name: Analyze project source
         run: flutter analyze
@@ -95,6 +95,12 @@ jobs:
 
       - name: Run integration tests (Windows desktop)
         run: flutter test integration_test -d windows
+
+      # M6: the Git network tests, through flutter drive without the Dart
+      # profiler (tools/run_network_integration_tests.sh says why).
+      - name: Run Git network integration tests (Windows desktop)
+        shell: bash
+        run: bash tools/run_network_integration_tests.sh windows
 
       - name: Build Windows (Release)
         run: flutter build windows --release
@@ -244,6 +250,12 @@ jobs:
           set +e
           timeout 30m flutter test integration_test -d emulator-5554
           rc=$?
+          # M6: the Git network tests need the Dart profiler off on Android
+          # (tools/run_network_integration_tests.sh says why).
+          if [ "$rc" -eq 0 ]; then
+            timeout 10m bash tools/run_network_integration_tests.sh emulator-5554
+            rc=$?
+          fi
           $ANDROID_HOME/platform-tools/adb -s emulator-5554 emu kill || true
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
             exit "$rc"
