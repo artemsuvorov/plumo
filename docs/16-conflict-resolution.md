@@ -211,7 +211,7 @@ Approved by the owner for M5 (2026-11-21), with the decisions of 2026-11-22. The
 
 Which version sits at the note's path and which in the copy is decided by a rule every device evaluates alike (the lower content hash; for rename vs. rename, the destination that sorts first), so that every device writes the same files. It does not choose a winner (owner, 2026-11-22):
 - **the conflict stays visibly unresolved,** listed and marked on both files, until the user chooses;
-- **versions are labelled by origin** ("this device's version", "the other device's version"). The labels are computed on each device and never stored;
+- **versions are labelled by origin only where this device detected the conflict** ("this device's version", "the other device's version"); a device that only received it, or no longer has its detection context, says "Version 1" and "Version 2", ordered by hash (owner, 2026-11-28; ADR-018, section 2). Labels are never stored in synchronized data;
 - **nothing is resolved by default,** by timeout, or in a batch the user did not choose;
 - **both versions stay recoverable,** before and after resolution, delete vs. edit included.
 

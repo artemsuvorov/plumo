@@ -63,7 +63,11 @@ Wherever there are two contents, one rule that every device evaluates alike deci
 
 **That rule only places the two versions.** It means nothing beyond "every device writes the same files":
 - **The conflict stays unresolved** until the user chooses. It is listed, and marked on both files with the same "in conflict" badge. Nothing presents the placed version as chosen, newer, or preferred.
-- **The UI labels the versions by origin:** "this device's version" and "the other device's version". Each device computes the labels from its own side of the merge input. They are never written to a file, a record, or an object.
+- **Labels** (owner, 2026-11-28):
+  - only the device that detected the conflict says "this device's version" and "the other device's version", from its merge input. It keeps which version was its own only in its device-local sync report;
+  - every device that only received the conflict says "Version 1" and "Version 2", ordered by content hash. So does the detecting device once it can no longer reconstruct its detection context: in M6, once a later sync report has replaced that one;
+  - provenance is never inferred from the Git reflog, which records local ref movements, not who wrote a version, and there is no device-provenance tracking;
+  - labels are never written to synchronized files, conflict records, or objects, and no sync metadata or Git identity changes for them.
 - **No default resolution:** no timeout, no "keep the placed one" default, and no batch resolve that picks a side unless the user chooses it, per conflict or explicitly for a listed group.
 - **Every version stays recoverable,** before and after resolution (section 8). For `deleteVsEdit`, the edited version stays as a file and the deletion is only recorded.
 
@@ -204,7 +208,7 @@ Other devices receive it as ordinary one-sided changes. The identity record stay
 
 | Case | Choices (`choice`) |
 |---|---|
-| `bothModified`, `addVsAdd`, `noBase` | **Keep this device's version**, or **keep the other device's version**: written to the note's path, copy removed (`keepVersion`; `kept` holds its hash). **Edit a merged result**: written to the note's path, copy removed (`merged`). **Keep both as separate notes**: the user names the copy, which becomes an ordinary note (`keepBoth`) |
+| `bothModified`, `addVsAdd`, `noBase` | **Keep either version** ("this device's" and "the other device's" where this device detected the conflict, otherwise "Version 1" and "Version 2"): written to the note's path, copy removed (`keepVersion`; `kept` holds its hash). **Edit a merged result**: written to the note's path, copy removed (`merged`). **Keep both as separate notes**: the user names the copy, which becomes an ordinary note (`keepBoth`) |
 | `deleteVsEdit` | **Keep the edit**: the note stays, as an ordinary note (`keepEdit`). **Accept the deletion**: the note is deleted; its version stays in `objects/` (`acceptDelete`) |
 | `renameVsEdit` | Keep the edited version at the old name, or the renamed version at the new name (`keepVersion`); keep both (`keepBoth`); or a merged result at either name (`merged`) |
 | `renameVsRename` | Keep either name with its content (`keepVersion`), or keep both (`keepBoth`) |
@@ -266,7 +270,7 @@ Other devices receive it as ordinary one-sided changes. The identity record stay
 
 - **More files during a conflict:** a vault can hold extra Markdown files while a conflict is open. Other editors see them by name; Plumo shows and excludes them by record.
 - **A growing `.plumo/conflicts/`:** it grows with every conflict and never shrinks by itself. Notes are small text, so this is expected to stay small, but its size is shown, and cleanup is an explicit M8 question.
-- **A device may see its own edit at the copy path.** The UI must say "this device's version" plainly, wherever that version sits (section 2).
+- **A device may see its own edit at the copy path.** Where it detected the conflict, the UI says "this device's version" plainly, wherever that version sits; elsewhere the labels are neutral (section 2).
 - **Renames of conflicted files wait** for resolution.
 - **One new input everywhere:** the index, the link resolver, the tree, quick open, and the link updater all gain the set of recorded copies.
 - **Recovery is backend-independent:** it needs no Git history, so a non-Git backend gets it for free (ADR-006).

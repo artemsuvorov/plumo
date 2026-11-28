@@ -65,6 +65,7 @@ final class SyncRecord {
     this.result,
     this.blockedPaths = const <String>[],
     this.copiesBlocked = const <String>[],
+    this.localVersions = const <String, String>{},
   });
 
   final RecordKind kind;
@@ -102,6 +103,12 @@ final class SyncRecord {
   /// (ADR-018, section 3): only their objects are written.
   final List<String> copiesBlocked;
 
+  /// For each conflict this step detects, the hash of this device's own
+  /// version, from its merge input. Device-local, like the whole record:
+  /// only for labelling the versions on the detecting device (owner,
+  /// 2026-11-28); never in synchronized files, records, or objects.
+  final Map<String, String> localVersions;
+
   /// The anchor that keeps [result] reachable until the step ends.
   String get anchor => 'sync/$stepId';
 
@@ -123,6 +130,7 @@ final class SyncRecord {
     result: result ?? this.result,
     blockedPaths: blockedPaths ?? this.blockedPaths,
     copiesBlocked: copiesBlocked,
+    localVersions: localVersions,
   );
 
   List<int> encode() => utf8.encode(
@@ -141,6 +149,7 @@ final class SyncRecord {
       'result': result,
       'blockedPaths': blockedPaths,
       'copiesBlocked': copiesBlocked,
+      'localVersions': localVersions,
     })}\n',
   );
 
@@ -182,6 +191,13 @@ final class SyncRecord {
             in (json['copiesBlocked'] as List<Object?>?) ?? const <Object?>[])
           p! as String,
       ],
+      localVersions: <String, String>{
+        for (final MapEntry<String, Object?> e
+            in ((json['localVersions'] as Map<String, Object?>?) ??
+                    const <String, Object?>{})
+                .entries)
+          e.key: e.value! as String,
+      },
     );
   }
 }
@@ -198,6 +214,7 @@ final class SyncReport {
     required this.offers,
     this.conflicts = const <String>[],
     this.copiesBlocked = const <String>[],
+    this.localVersions = const <String, String>{},
     this.completedAfterInterruption = false,
   });
 
@@ -217,12 +234,18 @@ final class SyncReport {
   /// not be created" (ADR-018, section 3).
   final List<String> copiesBlocked;
 
+  /// The detecting device's own version of each conflict the step
+  /// recorded, by hash: what labels "this device's version" (owner,
+  /// 2026-11-28). The next report replaces it, and the labels are then
+  /// neutral.
+  final Map<String, String> localVersions;
+
   /// The step was finished by recovery after an interruption: the UI says
   /// so (doc 16, "Interrupted sync").
   final bool completedAfterInterruption;
 
   List<int> encode() => utf8.encode(
-    '${const JsonEncoder.withIndent('  ').convert(<String, Object?>{'format': syncRecordFormat, 'stepId': stepId, 'added': added, 'changed': changed, 'deleted': deleted, 'offers': offers, 'conflicts': conflicts, 'copiesBlocked': copiesBlocked, 'completedAfterInterruption': completedAfterInterruption})}\n',
+    '${const JsonEncoder.withIndent('  ').convert(<String, Object?>{'format': syncRecordFormat, 'stepId': stepId, 'added': added, 'changed': changed, 'deleted': deleted, 'offers': offers, 'conflicts': conflicts, 'copiesBlocked': copiesBlocked, 'localVersions': localVersions, 'completedAfterInterruption': completedAfterInterruption})}\n',
   );
 
   static SyncReport decode(List<int> bytes) {
@@ -245,6 +268,13 @@ final class SyncReport {
       copiesBlocked: m['copiesBlocked'] == null
           ? const <String>[]
           : list('copiesBlocked'),
+      localVersions: <String, String>{
+        for (final MapEntry<String, Object?> e
+            in ((m['localVersions'] as Map<String, Object?>?) ??
+                    const <String, Object?>{})
+                .entries)
+          e.key: e.value! as String,
+      },
       completedAfterInterruption: m['completedAfterInterruption']! as bool,
     );
   }

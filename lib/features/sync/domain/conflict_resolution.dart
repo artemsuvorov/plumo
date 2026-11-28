@@ -152,3 +152,43 @@ ResolutionPlan acceptDelete(ConflictRecord r) => (
   choice: ResolutionChoice.acceptDelete,
   outcome: <String, Uint8List?>{r.placed.path!: null},
 );
+
+/// How a version of a conflict is labelled (owner, 2026-11-28).
+enum VersionLabel { thisDevice, otherDevice, version1, version2 }
+
+/// The label of each version of [r], by hash. Only the device that
+/// detected the conflict, and still has its detection context
+/// ([localVersion]: the hash of its own version, or empty when its side was
+/// the deletion), says "this device's version" and "the other device's
+/// version". Every other device, and the detecting one once the context is
+/// gone, says "Version 1" and "Version 2", ordered by hash. Labels are
+/// never stored in synchronized files, records, or objects.
+Map<String, VersionLabel> versionLabelsOf(
+  ConflictRecord r, {
+  String? localVersion,
+}) {
+  final List<String> hashes = <String>{
+    for (final ConflictSide s in r.sides) ?s.hash,
+  }.toList()..sort();
+  if (localVersion != null &&
+      (localVersion.isEmpty || hashes.contains(localVersion))) {
+    return <String, VersionLabel>{
+      for (final String h in hashes)
+        h: h == localVersion
+            ? VersionLabel.thisDevice
+            : VersionLabel.otherDevice,
+    };
+  }
+  return <String, VersionLabel>{
+    for (final (int i, String h) in hashes.indexed)
+      h: i == 0 ? VersionLabel.version1 : VersionLabel.version2,
+  };
+}
+
+/// The words for a label.
+String labelText(VersionLabel label) => switch (label) {
+  VersionLabel.thisDevice => "This device's version",
+  VersionLabel.otherDevice => "The other device's version",
+  VersionLabel.version1 => 'Version 1',
+  VersionLabel.version2 => 'Version 2',
+};

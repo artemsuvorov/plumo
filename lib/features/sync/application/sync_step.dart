@@ -439,6 +439,8 @@ final class SyncStep {
     final List<String> unsupported = <String>[];
     final List<String> conflicts = <String>[];
     final List<String> copiesBlocked = <String>[];
+    // Conflict ID to this device's own version (side a is always local).
+    final Map<String, String> localVersions = <String, String>{};
 
     // Conflicts the other device already recorded: a side that is this
     // device's own version means its files are the same logical conflict
@@ -521,6 +523,10 @@ final class SyncStep {
         planned[gone] = null;
       }
       conflicts.add(w.record.conflictId);
+      // Empty when this device's side was the deletion.
+      localVersions[w.record.conflictId] = a.bytes == null
+          ? ''
+          : contentHash(a.bytes!);
     }
 
     /// Plans the files of a conflict detected between two changes.
@@ -788,6 +794,7 @@ final class SyncStep {
       offersBefore: await hooks.pendingOffers(),
       state: RecordState.prepared,
       copiesBlocked: copiesBlocked,
+      localVersions: localVersions,
     );
     await records.save(record, versions: versions);
     fail('prepared');
@@ -1106,6 +1113,7 @@ final class SyncStep {
             conflictIdOfRecordPath(t.path)!,
       ],
       copiesBlocked: r.copiesBlocked,
+      localVersions: r.localVersions,
       completedAfterInterruption: afterInterruption,
     );
     await records.saveReport(r.bindingId, report);

@@ -686,6 +686,13 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **Renaming, moving, and deleting** a file of an unresolved conflict, or a folder holding one, is refused with "Resolve the conflict first." through `NoteService.relocationGuard`. Deleting is offered as a resolution instead (slice 10).
 - **Left to slice 10:** marking copies and conflicted notes in the tree, tabs, and search results. Wiring the guard into the app is slice 11's composition.
 
+**Found in slice 10 (2026-11-28):**
+- **Labels decided by the owner:** origin only on the detecting device, from its merge input, kept in its device-local sync report; "Version 1" and "Version 2" by hash everywhere else, and on the detecting device once a later report has replaced that one. No reflog, no provenance tracking, nothing new in synchronized data (ADR-018, section 2).
+- **Resolving** runs under a record of kind resolution: this device's own changes first, then the objects of what it removes or overwrites, the event, and the file changes, as one revision with one parent, published by the next sync. The event's bytes are fixed in the record, so a re-run reuses them.
+- **Two devices resolving one conflict differently:** the device that placed the other choice would otherwise see a one-sided change. Instead, every file the two events leave differently is recorded as a new conflict (ADR-018, section 7).
+- **The views** (`conflict_views.dart`): the conflicts list with its reasons; the resolution view with both versions, no version preselected, and every choice (keep either, a merged result that starts empty or from a version, keep both under a name, keep the edit, accept the deletion after a confirmation); recently resolved (90 days, uncertain dates flagged) and all resolved, with restore as a new note or over the note after a confirmation; the badge and the banner. Widget tests cover them through a controller.
+- **Left to slice 11's composition:** showing the badges in the tree, tabs, and search, the banner in the editor, and the views in the workspace, for bound vaults.
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.
