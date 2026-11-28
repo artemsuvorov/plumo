@@ -133,6 +133,8 @@ It also:
 - **Certificate verification is never disabled** (owner, 2026-11-22). No setting, build flag, debug mode, or test turns it off, and the certificate callback never accepts a certificate the platform refused.
 - **Windows:** libgit2 uses the operating system's TLS and certificate store.
 - **Android, first release:** the CA bundle shipped with git2dart_binaries. It is refreshed only with a package update, which is part of the upgrade gate (section 2).
+  - **How the app applies it** (M6, 2026-11-29): the composition root extracts the bundle once at startup (`androidCaBundle()` in the Git adapter, through git2dart_binaries' `AndroidSSLHelper`). It hands the path to `GitSyncBackends`, and each worker sets it with `Libgit2.setSSLCertLocations` before its first transfer.
+  - Without it, libgit2 on Android trusts no root and refuses every certificate, which fails closed. `integration_test_network/tls_roots_test.dart` checks the 148 roots, and that a public HTTPS remote is trusted with them. A control run without the bundle was refused.
 - **Known limitation, Android, accepted for the first release (owner, 2026-11-22):** user-installed and enterprise roots are not trusted. Pointing libgit2 at Android's system certificate folder is possible in principle (`GIT_OPT_SET_SSL_CERT_LOCATIONS`) but was not validated. It is a later item, and verification stays on in any change.
 
 ### 8. Packaging

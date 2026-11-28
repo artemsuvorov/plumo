@@ -20,6 +20,7 @@ import 'features/data_root/domain/data_area.dart';
 import 'features/links/data/isolate_vault_scanner.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/sync/application/sync_services.dart';
+import 'features/sync/data/git/android_ca_bundle.dart';
 import 'features/sync/data/git/git_sync_backends.dart';
 import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/local_vault_locations.dart';
@@ -57,11 +58,20 @@ Future<void> main() async {
   // releases them when it ends, after the workspace's own exit handling
   // has flushed its last saves, which an earlier release would race.
 
+  // Android's TLS roots for libgit2 (ADR-014, section 7). Without them
+  // every certificate is refused, which fails closed; the app still opens.
+  String? caBundle;
+  try {
+    caBundle = await androidCaBundle();
+  } on Object catch (error) {
+    debugPrint('The CA bundle for sync could not be prepared: $error');
+  }
+
   runApp(
     StartupGate(
       startup: startup,
       appFor: (StartupReady ready, DataLocationHost host) =>
-          _appOver(ready, host, documents),
+          _appOver(ready, host, documents, caBundle),
       pickFolder: Platform.isWindows ? getDirectoryPath : null,
     ),
   );
@@ -72,6 +82,7 @@ Widget _appOver(
   StartupReady ready,
   DataLocationHost host,
   Directory documents,
+  String? caBundle,
 ) {
   final AppStores stores = AppStores.over(
     ready.root,
@@ -131,8 +142,8 @@ Widget _appOver(
 
   // Sync of the vaults bound on this device (M6). Bindings come only from
   // test fixtures until M7 (M6, decision 1); without one, nothing runs.
-  // TLS to hosted remotes on Android needs a CA bundle, which M7 adds with
-  // its provider; M6 syncs with local bare remotes.
+  // M6 syncs only with remotes on this device (SyncServices refuses any
+  // other); TLS is set up as ADR-014 says, ready for M7.
   final RegistryVaultLocator located = RegistryVaultLocator(
     stores.registry,
     vaultService,
@@ -140,7 +151,11 @@ Widget _appOver(
   final SyncServices sync = SyncServices(
     bindings: stores.syncBindings,
     records: stores.syncRecords,
-    backends: GitSyncBackends(stores.syncBindings, folderOf: located.folderOf),
+    backends: GitSyncBackends(
+      stores.syncBindings,
+      folderOf: located.folderOf,
+      caBundle: caBundle,
+    ),
     vaults: located,
   );
   stores.stopSync = sync.stopAll;
