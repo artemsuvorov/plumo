@@ -35,6 +35,11 @@ final class SyncServices {
   );
 
   final Map<VaultId, VaultSync> _open = <VaultId, VaultSync>{};
+
+  /// What each opened vault's sync runs over, bound or not, so that Relink
+  /// can start sync on a vault that opened without a binding.
+  final Map<VaultId, ({SerializedVaultStorage storage, SyncHooks hooks})>
+  _opened = <VaultId, ({SerializedVaultStorage storage, SyncHooks hooks})>{};
   bool _stopped = false;
 
   /// The sync of [vault] once [attach] found it bound; null otherwise.
@@ -51,6 +56,7 @@ final class SyncServices {
     if (_stopped) {
       return null;
     }
+    _opened[vault] = (storage: storage, hooks: hooks);
     final VaultSync? known = _open[vault];
     if (known != null) {
       return known;
@@ -79,6 +85,52 @@ final class SyncServices {
     // opens meanwhile.
     unawaited(sync.recover());
     return sync;
+  }
+
+  /// For an opened vault without a binding: Relink, when a binding of the
+  /// same vault ID has lost its own folder (it is missing, or no longer
+  /// that vault) and this folder can take its place (ADR-015, section 3).
+  /// Reads only; null when Relink is not offered.
+  Future<RelinkPreview?> relinkOffer(VaultId vault) async {
+    if (_stopped || _open.containsKey(vault)) {
+      return null;
+    }
+    await vaults.vaults();
+    for (final SyncBinding b in (await bindings.load()).bindings) {
+      if (b.vault == vault) {
+        return null;
+      }
+      final BindingReadiness ready = await safety.readiness(b);
+      if (ready is! BindingFolderMissing && ready is! BindingNotTheVault) {
+        continue;
+      }
+      if (await safety.previewRelink(b, vault) case final RelinkPreview p) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  /// Attaches the previewed folder, which the user confirmed (with
+  /// [confirmedDeletion] for a mass deletion), and starts its sync.
+  Future<VaultSync?> relink(
+    RelinkPreview preview, {
+    bool confirmedDeletion = false,
+  }) async {
+    await safety.relink(preview, confirmedDeletion: confirmedDeletion);
+    await _open.remove(preview.binding.vault)?.close();
+    final ({SerializedVaultStorage storage, SyncHooks hooks})? opened =
+        _opened[preview.candidate];
+    return opened == null
+        ? null
+        : attach(preview.candidate, opened.storage, opened.hooks);
+  }
+
+  /// Gives [vault]'s folder a new identity, so that it is a vault of its
+  /// own and no longer a duplicate (ADR-015, section 3a).
+  Future<void> makeIndependent(VaultId vault) async {
+    await vaults.vaults();
+    await safety.makeIndependent(vault);
   }
 
   /// Why [path] of [storage]'s vault may not be renamed, moved, or deleted

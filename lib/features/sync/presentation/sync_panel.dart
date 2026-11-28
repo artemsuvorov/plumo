@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../vaults/domain/vault.dart';
+import '../../../design/design.dart';
 import '../application/conflict_state.dart';
+import '../application/sync_safety.dart';
+import '../application/sync_step.dart';
 import '../application/sync_services.dart';
 import '../application/vault_sync.dart';
 import 'conflict_views.dart';
@@ -50,6 +53,83 @@ Future<void> openConflicts(BuildContext context, VaultSync sync) async {
   controller.dispose();
 }
 
+/// Offered on a vault without a binding whose folder holds a synced vault
+/// that lost its own folder (ADR-015, section 3).
+class RelinkOffer extends StatelessWidget {
+  const RelinkOffer({super.key, required this.onRelink});
+
+  final VoidCallback onRelink;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.s,
+        vertical: Space.xs,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            'This folder holds a synced vault whose folder was moved or is '
+            'missing.',
+            style: PlumoTypography.of(context).small,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: onRelink,
+              child: const Text('Relink sync to this folder'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What Relink would change, before anything does (ADR-015, section 3,
+/// step 4). More than half of the notes missing is said plainly.
+class RelinkDialog extends StatelessWidget {
+  const RelinkDialog({super.key, required this.preview});
+
+  final RelinkPreview preview;
+
+  @override
+  Widget build(BuildContext context) {
+    String n(int count, String what) =>
+        '$count ${count == 1 ? 'note' : 'notes'} $what';
+    return AlertDialog(
+      title: const Text('Relink sync to this folder?'),
+      content: Text(
+        <String>[
+          'Compared with what was last synced:',
+          n(preview.added.length, 'added'),
+          n(preview.changed.length, 'changed'),
+          n(preview.missing.length, 'missing'),
+          if (preview.massDeletion != null)
+            '\nMost of the notes are missing here. If you relink, the next '
+                'sync deletes them on every device.',
+        ].join('\n'),
+      ),
+      actions: <Widget>[
+        TextButton(
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(
+            preview.massDeletion == null ? 'Relink' : 'Relink and delete them',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// The sync status of [vault] with its actions, or nothing when the vault
 /// is not bound on this device. Keeps the number of unresolved conflicts
 /// current after each step.
@@ -68,6 +148,9 @@ class _SyncPanelState extends State<SyncPanel> {
   StreamSubscription<SyncActivity>? _changes;
   int _conflicts = 0;
   int _localOnly = 0;
+
+  /// Relink offered for this vault, which has no binding of its own.
+  RelinkPreview? _relink;
 
   @override
   void didChangeDependencies() {
@@ -90,7 +173,9 @@ class _SyncPanelState extends State<SyncPanel> {
     }
     _unbind();
     _sync = sync;
-    if (sync != null) {
+    if (sync == null) {
+      unawaited(_offerRelink());
+    } else {
       _status = SyncStatusController(sync);
       _changes = sync.changes.listen((SyncActivity a) {
         if (a is SyncIdle) {
@@ -98,6 +183,64 @@ class _SyncPanelState extends State<SyncPanel> {
         }
       });
       unawaited(_countConflicts());
+    }
+  }
+
+  Future<void> _offerRelink() async {
+    final SyncServices? services = SyncScope.maybeOf(context);
+    final VaultId vault = widget.vault;
+    final RelinkPreview? offer = await services?.relinkOffer(vault);
+    if (mounted && widget.vault == vault && _sync == null) {
+      setState(() => _relink = offer);
+    }
+  }
+
+  Future<void> _doRelink(RelinkPreview preview) async {
+    final SyncServices? services = SyncScope.maybeOf(context);
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => RelinkDialog(preview: preview),
+    );
+    if (!(yes ?? false) || services == null) {
+      return;
+    }
+    await services.relink(
+      preview,
+      confirmedDeletion: preview.massDeletion != null,
+    );
+    if (mounted) {
+      setState(() => _relink = null);
+      _bind();
+    }
+  }
+
+  Future<void> _makeIndependent(VaultId other) async {
+    final SyncServices? services = SyncScope.maybeOf(context);
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Make the other folder an independent copy?'),
+        content: const Text(
+          'The other folder gets a sync identity of its own: it is no '
+          'longer this vault, and it is not synced until you set that up. '
+          'Its notes are not changed. This folder keeps syncing.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Make independent'),
+          ),
+        ],
+      ),
+    );
+    if ((yes ?? false) && services != null) {
+      await services.makeIndependent(other);
+      await _status?.syncNow();
     }
   }
 
@@ -139,16 +282,37 @@ class _SyncPanelState extends State<SyncPanel> {
     final SyncStatusController? status = _status;
     final VaultSync? sync = _sync;
     if (status == null || sync == null) {
-      return const SizedBox.shrink();
+      return switch (_relink) {
+        final RelinkPreview p => RelinkOffer(onRelink: () => _doRelink(p)),
+        null => const SizedBox.shrink(),
+      };
     }
-    return SyncBar(
-      status: status,
-      conflicts: _conflicts,
-      localOnly: _localOnly,
-      onOpenConflicts: () async {
-        await openConflicts(context, sync);
-        await _countConflicts();
-      },
+    return ListenableBuilder(
+      listenable: status,
+      builder: (BuildContext context, Widget? _) => SyncBar(
+        status: status,
+        conflicts: _conflicts,
+        localOnly: _localOnly,
+        onOpenConflicts: () async {
+          await openConflicts(context, sync);
+          await _countConflicts();
+        },
+        // Two folders carry this vault's identity: one of them (the
+        // other) can become an independent copy (ADR-015, section 3a).
+        extraActions: <({String label, VoidCallback run})>[
+          if (status.activity case SyncIdle(
+            last: SyncNotStarted(
+              detail: BindingDuplicated(:final List<VaultId> vaults),
+            ),
+          ))
+            for (final VaultId other in vaults)
+              if (other != widget.vault)
+                (
+                  label: 'Make the other folder independent',
+                  run: () => unawaited(_makeIndependent(other)),
+                ),
+        ],
+      ),
     );
   }
 }

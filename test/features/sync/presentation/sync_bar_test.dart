@@ -12,6 +12,12 @@ import 'package:plumo/features/sync/presentation/sync_status.dart';
 
 import '../../../support/plumo_test_theme.dart';
 
+import 'package:plumo/features/vaults/domain/vault.dart';
+import 'package:plumo/features/sync/presentation/sync_panel.dart';
+import 'package:plumo/features/sync/domain/vault_identity.dart';
+import 'package:plumo/features/sync/domain/sync_binding.dart';
+import 'package:plumo/features/sync/application/sync_safety.dart';
+
 final class _FakeSync implements SyncControls {
   final StreamController<SyncActivity> _changes =
       StreamController<SyncActivity>.broadcast(sync: true);
@@ -301,6 +307,36 @@ void main() {
       await pump(tester, conflicts: 2);
       expect(find.text('2 conflicts'), findsOneWidget);
     });
+  });
+
+  testWidgets('Relink shows what it changes, and a mass deletion plainly', (
+    WidgetTester tester,
+  ) async {
+    final RelinkPreview preview = RelinkPreview(
+      binding: SyncBinding(
+        bindingId: StableVaultId.generate().value,
+        vault: const VaultId('00000000000000000000000000000001'),
+        vaultId: StableVaultId.generate(),
+      ),
+      candidate: const VaultId('00000000000000000000000000000002'),
+      added: const <String>['a.md'],
+      changed: const <String>[],
+      missing: const <String>['b.md', 'c.md'],
+      massDeletion: const MassDeletion(
+        deleted: <String>['b.md', 'c.md'],
+        tracked: 3,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: plumoTestTheme,
+        home: Scaffold(body: RelinkDialog(preview: preview)),
+      ),
+    );
+
+    expect(find.textContaining('1 note added'), findsOneWidget);
+    expect(find.textContaining('2 notes missing'), findsOneWidget);
+    expect(find.text('Relink and delete them'), findsOneWidget);
   });
 
   test('a report with conflicts says they need a choice', () {

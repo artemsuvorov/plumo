@@ -16,6 +16,7 @@ class SyncBar extends StatelessWidget {
     this.conflicts = 0,
     this.onOpenConflicts,
     this.localOnly = 0,
+    this.extraActions = const <({String label, VoidCallback run})>[],
   });
 
   final SyncStatusController status;
@@ -26,6 +27,9 @@ class SyncBar extends StatelessWidget {
 
   /// How many files of the vault stay on this device only.
   final int localOnly;
+
+  /// Actions the panel adds for the current state.
+  final List<({String label, VoidCallback run})> extraActions;
 
   Future<void> _sync(BuildContext context) async {
     final SyncOutcome outcome = await status.syncNow();
@@ -156,6 +160,8 @@ class SyncBar extends StatelessWidget {
                       onPressed: () => unawaited(_review(context, review)),
                       child: const Text('Review files'),
                     ),
+                  for (final (:String label, :VoidCallback run) in extraActions)
+                    TextButton(onPressed: run, child: Text(label)),
                   if (status.canRetry)
                     TextButton(
                       onPressed: () => unawaited(status.retry()),
