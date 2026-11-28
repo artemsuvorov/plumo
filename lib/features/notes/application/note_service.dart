@@ -157,6 +157,19 @@ class NoteService {
   /// The notes currently open for editing.
   final List<NoteDocument> _open = <NoteDocument>[];
 
+  /// After sync wrote or deleted [paths]: each open note among them looks
+  /// at its file again. One without unsaved edits reloads silently; one
+  /// with unsaved edits waits for the user's choice (doc 16, "Editing
+  /// during sync"; M6 slice 7 merges it instead).
+  Future<void> checkOpenNotes(Iterable<VaultPath> paths) async {
+    final Set<VaultPath> changed = paths.toSet();
+    for (final NoteDocument document in List<NoteDocument>.of(_open)) {
+      if (changed.contains(document.path)) {
+        await document.checkDisk();
+      }
+    }
+  }
+
   /// Read access to the vault's files, for listing.
   VaultStorage get storage => _storage;
 

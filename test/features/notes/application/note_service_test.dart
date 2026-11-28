@@ -666,4 +666,40 @@ void main() {
       );
     });
   });
+
+  group('after sync wrote files', () {
+    test('an open note without unsaved edits reloads', () async {
+      File(p.join(root.path, 'a.md')).writeAsStringSync('before');
+      final NoteDocument doc = await open('a.md');
+      File(p.join(root.path, 'a.md')).writeAsStringSync('from sync');
+
+      await notes.checkOpenNotes(<VaultPath>[_p('a.md')]);
+
+      expect(doc.text, 'from sync');
+      expect(doc.hasUnsavedChanges, isFalse);
+    });
+
+    test('one with unsaved edits keeps them and waits for a choice', () async {
+      File(p.join(root.path, 'a.md')).writeAsStringSync('before');
+      final NoteDocument doc = await open('a.md');
+      doc.edit('mine');
+      File(p.join(root.path, 'a.md')).writeAsStringSync('from sync');
+
+      await notes.checkOpenNotes(<VaultPath>[_p('a.md')]);
+
+      expect(doc.text, 'mine');
+      expect(doc.state, SaveState.changedOnDisk);
+      expect(File(p.join(root.path, 'a.md')).readAsStringSync(), 'from sync');
+    });
+
+    test('notes that sync did not write are left alone', () async {
+      File(p.join(root.path, 'a.md')).writeAsStringSync('before');
+      final NoteDocument doc = await open('a.md');
+      File(p.join(root.path, 'a.md')).writeAsStringSync('changed elsewhere');
+
+      await notes.checkOpenNotes(<VaultPath>[_p('b.md')]);
+
+      expect(doc.text, 'before');
+    });
+  });
 }
