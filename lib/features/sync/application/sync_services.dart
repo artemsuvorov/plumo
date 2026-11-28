@@ -6,6 +6,7 @@ import '../../vaults/domain/vault_path.dart';
 import '../domain/sync_backend.dart';
 import '../domain/sync_binding.dart';
 import '../domain/sync_hooks.dart';
+import '../domain/remote_scope.dart';
 import '../domain/sync_record.dart';
 import 'conflict_state.dart';
 import 'sync_safety.dart';
@@ -21,12 +22,22 @@ final class SyncServices {
     required this.records,
     required this.backends,
     required this.vaults,
+    this.remoteAllowed = isRemoteOnThisDevice,
   });
+
+  /// Which remotes sync may reach. M6: only a repository on this device,
+  /// so no hosted remote is ever exposed (owner, 2026-11-29).
 
   final SyncBindingStore bindings;
   final SyncRecordStore records;
   final SyncBackends backends;
   final VaultLocator vaults;
+  final bool Function(String url) remoteAllowed;
+
+  bool _reachable(SyncBinding b) {
+    final String? url = b.remoteUrl;
+    return url != null && remoteAllowed(url);
+  }
 
   late final SyncSafety safety = SyncSafety(
     vaults: vaults,
@@ -63,7 +74,11 @@ final class SyncServices {
     }
     await vaults.vaults(); // The registry as it is now.
     final BindingsRead read = await bindings.load();
-    if (!read.bindings.any((SyncBinding b) => b.vault == vault)) {
+    final SyncBinding? bound = read.bindings
+        .where((SyncBinding b) => b.vault == vault)
+        .firstOrNull;
+    if (bound == null || !_reachable(bound)) {
+      // Not bound, or bound to a remote M6 does not reach: no sync runs.
       return null;
     }
     final VaultSync sync = _open[vault] = VaultSync(
@@ -99,6 +114,9 @@ final class SyncServices {
     for (final SyncBinding b in (await bindings.load()).bindings) {
       if (b.vault == vault) {
         return null;
+      }
+      if (!_reachable(b)) {
+        continue;
       }
       final BindingReadiness ready = await safety.readiness(b);
       if (ready is! BindingFolderMissing && ready is! BindingNotTheVault) {

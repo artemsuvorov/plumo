@@ -7,6 +7,7 @@ import 'package:plumo/features/sync/application/sync_safety.dart';
 import 'package:plumo/features/sync/application/sync_services.dart';
 import 'package:plumo/features/sync/application/sync_step.dart';
 import 'package:plumo/features/sync/application/vault_sync.dart';
+import 'package:plumo/features/sync/domain/remote_scope.dart';
 import 'package:plumo/features/sync/domain/sync_binding.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
 
@@ -65,6 +66,48 @@ void main() {
     expect(await sync.sync(), isA<SyncDone>());
     final SyncBinding b = (await a.bindings.load()).bindings.single;
     expect(b.vault, moved);
+  });
+
+  group('no hosted remote in M6 (owner, 2026-11-29)', () {
+    test('only a repository on this device counts', () {
+      for (final String url in <String>[
+        r'C:\Users\me\remote.git',
+        'C:/remote.git',
+        '/data/user/0/app/remote.git',
+        'file:///C:/remote.git',
+      ]) {
+        expect(isRemoteOnThisDevice(url), isTrue, reason: url);
+      }
+      for (final String url in <String>[
+        'https://github.com/me/notes.git',
+        'http://127.0.0.1:8080/notes.git',
+        'ssh://git@github.com/me/notes.git',
+        'git@github.com:me/notes.git',
+        'git://example.com/notes.git',
+        r'\\server\share\notes.git',
+        '//server/share/notes.git',
+        'file://server/share/notes.git',
+        'notes.git',
+      ]) {
+        expect(isRemoteOnThisDevice(url), isFalse, reason: url);
+      }
+    });
+
+    test('a vault bound to a hosted remote gets no sync, and no Relink is '
+        'offered for it', () async {
+      final SyncBinding b = (await a.bindings.load()).bindings.single;
+      await a.bindings.save(
+        b.copyWith(remoteUrl: 'https://github.com/me/notes.git'),
+      );
+
+      expect(await services.attach(a.vault.id, a.storage, a.hooks), isNull);
+      expect(services.of(a.vault.id), isNull);
+
+      final String to = p.join(fixture.root, 'Moved');
+      Directory(a.folder).renameSync(to);
+      a.unregister(a.vault.id);
+      expect(await services.relinkOffer(a.register(to)), isNull);
+    });
   });
 
   test(

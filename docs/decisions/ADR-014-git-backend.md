@@ -141,6 +141,8 @@ It also:
 
 - **Android:** the app ships only the ABIs it supports, and the Gradle excludes for the plugin's prebuilt libraries do the same in Plumo's build (slice 4). Release builds carry the INTERNET permission, which Flutter's template grants only to debug builds.
 - **Windows:** the DLLs ship beside the executable. **libgit2.dll is Plumo's own build** (owner, 2026-11-28): libgit2 1.9.7, the same release, with one patch so that WinHTTP honors the transport timeouts (section 4). Built reproducibly by `native/libgit2-windows/build.ps1` from pinned sources and committed with its SHA-256; the Windows build replaces the plugin's copy and stops if the hash does not match. libssh2 and OpenSSL stay git2dart_binaries' own. Details in `native/libgit2-windows/README.md`.
+  - **Deferred to M7 as a hard prerequisite** (owner, 2026-11-29). M6 reaches no hosted remote: `SyncServices` refuses every binding whose remote is not a repository on this device. So M6's acceptance does not rest on the patch, and the patch stays in the tree as built.
+  - No hosted sync on Windows ships until M7 has validated the patched DLL against the hosted provider: every stall case ending near its timeout, TLS verification on, and the build's hash check.
 - **License notices** for libgit2, OpenSSL, libssh2, git2dart, and git2dart_binaries appear in the app's licenses page. Whether the plugin registers them with Flutter's `LicenseRegistry` was not checked; M6 verifies it and adds them if needed.
 
 ### 9. Fallback
