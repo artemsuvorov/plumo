@@ -44,6 +44,10 @@ flutter:
   assets:
     - assets/fonts/inter/LICENSE.txt
     - assets/fonts/jetbrains_mono/OFL.txt
+    # The bundled native libraries of the Git backend (ADR-014, section 8).
+    - assets/licenses/libgit2/COPYING
+    - assets/licenses/openssl/LICENSE.txt
+    - assets/licenses/libssh2/COPYING
 
   fonts:
     - family: Inter

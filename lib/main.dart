@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/app_stores.dart';
 import 'app/data_location.dart';
+import 'app/native_library_licenses.dart';
 import 'app/plumo_app.dart';
 import 'app/startup_gate.dart';
 import 'core/directory_sync.dart';
@@ -29,6 +30,7 @@ import 'features/vaults/domain/vault_registry.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
+  registerNativeLibraryLicenses();
   final Directory documents = await getApplicationDocumentsDirectory();
 
   final DataRootStartup startup = Platform.isWindows
