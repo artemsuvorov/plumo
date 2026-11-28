@@ -44,6 +44,17 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      # M6 slice 1: libgit2 must load and run here, not only be packaged
+      # (ADR-014, section 2). The probe test prints one line; the step fails
+      # unless that line appears, so a skipped or filtered test cannot pass.
+      - name: Prove libgit2 loads and runs on Linux
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test test/features/sync/data/git/libgit2_probe_test.dart --reporter expanded | tee libgit2_probe.log
+          grep -F 'PLUMO_LIBGIT2_PROBE linux libgit2 1.9.7, bare repository: true' libgit2_probe.log
+          rm libgit2_probe.log
+
       - name: Run pre-commit checks
         run: |
           pip install pre-commit

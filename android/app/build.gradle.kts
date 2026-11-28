@@ -28,6 +28,21 @@ android {
         versionName = flutter.versionName
     }
 
+    // git2dart_binaries ships prebuilt libgit2, OpenSSL, and libssh2 for four
+    // ABIs, and abiFilters does not remove a plugin's prebuilt libraries
+    // (ADR-014, section 8). Flutter has no 32-bit x86 engine, so its copies
+    // are never packaged. PLUMO_ABI=<abi> packages that ABI only, for the
+    // ARM64-only release build run under the emulator's translation.
+    packaging {
+        jniLibs {
+            val abis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            val keep = System.getenv("PLUMO_ABI")
+            require(keep == null || keep in abis) { "PLUMO_ABI must be one of $abis" }
+            abis.filter { if (keep == null) it == "x86" else it != keep }
+                .forEach { excludes += "lib/$it/**" }
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

@@ -22,6 +22,11 @@ dependencies:
   crypto: ^3.0.6
   ffi: 2.2.0
   yaml: 3.1.4
+  # The Git backend (ADR-014): exact pins, upgraded only through the
+  # regression gate of ADR-014, section 2. Only the Git adapter in
+  # lib/features/sync/data/git/ imports them.
+  git2dart: 0.5.6
+  git2dart_binaries: 1.14.1
 
 dev_dependencies:
   flutter_test:
