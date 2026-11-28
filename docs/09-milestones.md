@@ -559,7 +559,7 @@ Estimate: 2–4 weeks (was 1–3; the layout comparison, working-tree ownership,
 
 **Goal:** safe, recoverable Git synchronization of a vault with a remote, with conflicts handled as `docs/16-conflict-resolution.md` specifies, without full account automation (M7).
 
-Status: **plan structure approved by the owner (2026-11-28); not started.** Scope revised at the end of M5 (2026-11-22). Slice 0 records the owner's decisions and clarifications below. The owner reviews this revised plan before implementation begins.
+Status: **built on the `m6-sync` branch (2026-11-29); awaiting the owner's review.** Slices 0 to 12 are done, and every acceptance item is covered (see "Acceptance as validated" below). Nothing is pushed or fast-forwarded into `master` until the owner has reviewed the milestone. Plan structure approved by the owner on 2026-11-28; scope revised at the end of M5 (2026-11-22).
 
 **Prerequisites** (all met, 2026-11-28):
 - **M5 complete,** with ADR-014, ADR-015, and ADR-018 accepted.
@@ -776,6 +776,34 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **The acceptance record keeps these limitations** (owner, 2026-11-28):
   - ARM64 is validated under the x86_64 emulator's translation, not on ARM hardware; a physical arm64 device is the pre-release check (M8);
   - power loss is best effort, as doc 18 ("Durability and limits") says: real process termination is covered, power loss is not tested, and on Windows nothing beyond crash consistency is guaranteed.
+
+**Acceptance as validated (2026-11-29), on the `m6-sync` branch, for the owner's review:**
+- **Two devices converge.** `sync_convergence_test.dart` runs every doc 16 case on two fresh devices, once with each device syncing first. Both devices end with the same synced files and the same unresolved conflicts, and both orders end byte-identical. Sequential edits and merges are also covered in `sync_step_test.dart`.
+- **Every doc 16 conflict case** produces its specified files and data on both devices (`sync_conflicts_test.dart`), and neither version is lost.
+  - The record the other device receives is byte-identical, so one logical conflict forms.
+  - A receiving device applies the exclusions (`conflict_exclusions_test.dart`) and marks the note and its copy (`workspace_conflicts_test.dart`).
+- **Unrelated changes sync** while a note is in conflict: the both-modified cases in `sync_conflicts_test.dart` and `sync_convergence_test.dart`.
+- **Interruption leaves local notes intact.** Each of these is tested on its own:
+  - offline and failed transfers (`vault_sync_test.dart`, `sync_step_test.dart`);
+  - a refused push starting a new step, up to three rounds;
+  - a cancelled fetch, and Cancel unavailable once the push starts (`vault_sync_test.dart`, `sync_bar_test.dart`);
+  - a push cancelled before it starts (`git_transport_test.dart`);
+  - an uncertain push, recorded and settled by a fetch, never resent blindly;
+  - a crash at every record point and at every write of conflict creation and resolution, in process (`sync_step_test.dart`, `sync_conflicts_test.dart`, `sync_resolution_test.dart`);
+  - **real kills** (SIGKILL, and TerminateProcess on Windows) of a release build at every point of a sync step that writes conflict data, a merge, an addition, and a deletion, and at every point of a resolution (`integration_test/sync_kill_harness.dart`, doc 10). On the Windows x64 release build, 26 of 26 points pass (16 in the sync step, 10 in the resolution). On the ARM64 release build under the emulator's translation (ABI `android_arm64`), the same 26 of 26 pass.
+  - After each kill, recovery and the next syncs converge, and nothing is lost, duplicated, or left behind.
+- **No sync starts beside an unfinished journal or record,** and offers are reported, never applied from a stale plan: the journal and offer tests in `sync_step_test.dart`, and `note_sync_hooks_test.dart` over the real journals, offers, and open notes.
+- **libgit2 loads and runs on every CI platform,** Ubuntu included: the probe step and the adapter's tests in CI (slice 1).
+- **No transfer blocks without bound:** Windows ships the patched libgit2. The stall cases end near their timeouts on Windows and Android (`integration_test_network/git_transport_test.dart`, slice 2).
+- **Validated on both targets with local bare remotes:** Windows x64 release, and the ARM64 release build under the emulator's translation. The kill harness's runs include the full integration step on both: apply through Plumo's storage, conflict creation, the merge commit, compare-and-swap, and push. M5 validated that step only on Windows.
+- **Limitations kept** (owner, 2026-11-28):
+  - ARM64 is validated under the x86_64 emulator's translation, not on ARM hardware; a physical arm64 device is the pre-release check (M8).
+  - Power loss is best effort, as doc 18 ("Durability and limits") says: real process termination is covered, power loss is not tested, and on Windows nothing beyond crash consistency is guaranteed.
+  - A kill during the native push itself is not among the named points: an interrupted push is the uncertain-push case, tested in process.
+- **Not in M6, as planned:**
+  - user setup (connecting an account and a remote, then enabling sync) is M7's;
+  - reconnecting a vault whose binding is gone needs the remote address that setup provides;
+  - hosted tests were optional and were not run.
 
 **Remote and credential boundary for M6** (owner, 2026-11-22):
 - **No user-facing credentials or remote configuration in M6.** There is no personal-access-token UI, no token persistence, and no manual remote URL in Plumo, not even temporarily. Connecting an account and a remote is M7's (ADR-017: GitHub device flow and repository provisioning).
