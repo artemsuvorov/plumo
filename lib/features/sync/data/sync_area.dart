@@ -2,16 +2,21 @@ import 'dart:io';
 
 import '../../data_root/domain/data_area.dart';
 import '../domain/sync_binding.dart';
+import '../domain/sync_record.dart';
 import 'git/git_directory_check.dart';
 import 'json_sync_bindings.dart';
+import 'json_sync_records.dart';
 
 /// The sync subsystem's area of the data root (ADR-016, section 1;
 /// ADR-015, section 1): bindings and their Git directories. Durable: the Git
 /// directory is the only copy of unpushed history, never a cache.
 final class SyncArea implements DataArea {
-  SyncArea(this._bindings, {required this.path, this.stopWork});
+  SyncArea(this._bindings, {required this.path, this.records, this.stopWork});
 
   final JsonSyncBindings _bindings;
+
+  /// The sync records, closed with the bindings for a move.
+  final JsonSyncRecords? records;
 
   /// The sync area's folder, relative to the root.
   final String path;
@@ -32,6 +37,7 @@ final class SyncArea implements DataArea {
   @override
   Future<void> prepare() async {
     await stopWork?.call();
+    await records?.closeForMove();
     await _bindings.closeForMove();
   }
 
@@ -45,8 +51,16 @@ final class SyncArea implements DataArea {
       Directory(resolveAreaPath(root, path)),
     );
     final BindingsRead read = await there.load();
+    final JsonSyncRecords recordsThere = JsonSyncRecords(there.folder);
     final Map<String, String> problems = <String, String>{
       ...read.problems,
+      // A record that cannot be read is kept for diagnosis (doc 18, rule
+      // 2), and blocks a move rather than being left behind or dropped.
+      for (final SyncBinding b in read.bindings)
+        if (await recordsThere.load(b.bindingId) case RecordUnreadable(
+          :final String reason,
+        ))
+          '${b.bindingId}.record': reason,
       ...await gitDirectoryProblems(<GitDirectoryExpectation>[
         for (final SyncBinding b in read.bindings)
           // A history set aside is not there to check; recovery replaces it.

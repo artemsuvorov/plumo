@@ -1,0 +1,875 @@
+/// One sync step and its recovery (doc 18, "The step" and "Recovery").
+/// Provider-neutral: it reaches the history only through [SyncBackend],
+/// Plumo's state only through [SyncHooks], and the vault only through
+/// Plumo's serialized storage.
+///
+/// Slice 6 of M6 integrates one-sided changes: a note changed on both
+/// devices stops the step before its record, changing nothing, until the
+/// merge engine (slice 7) and conflict data (slice 8).
+library;
+
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+import '../../vaults/application/serialized_vault_storage.dart';
+import '../../vaults/domain/vault_path.dart';
+import '../../vaults/domain/vault_storage.dart';
+import '../domain/commit_messages.dart';
+import '../domain/history.dart';
+import '../domain/mass_deletion.dart';
+import '../domain/remote_transport.dart';
+import '../domain/sync_backend.dart';
+import '../domain/sync_binding.dart';
+import '../domain/sync_hooks.dart';
+import '../domain/sync_record.dart';
+import '../domain/sync_repository.dart';
+import '../domain/sync_scope.dart';
+import 'sync_safety.dart';
+
+/// Called at each named crash point; tests throw from it to simulate a
+/// process killed there (doc 18, "States").
+typedef FailurePoint = void Function(String point);
+
+void _noFailure(String _) {}
+
+/// Why a step changed nothing.
+enum SyncStopReason {
+  /// The binding is not ready: see [SyncNotStarted.detail].
+  notReady,
+
+  /// The history was set aside or reset; only recovery may run (slice 11).
+  historyNotIntact,
+
+  /// The target has no revision yet.
+  noHistory,
+
+  /// The two histories share no base: the reconnect flow (slice 11).
+  noCommonHistory,
+
+  /// A note changed on both sides; merging is slice 7.
+  changedOnBothSides,
+
+  /// A touched file changed between the plan and the apply; the next sync
+  /// starts from the new state.
+  changedMeanwhile,
+}
+
+sealed class SyncOutcome {
+  const SyncOutcome();
+}
+
+/// The step finished: integrated what came in (if anything) and published.
+final class SyncDone extends SyncOutcome {
+  const SyncDone({this.report, this.push});
+
+  /// What the integration did; null when nothing came in.
+  final SyncReport? report;
+
+  /// The publish, when there was something to send.
+  final PushOutcome? push;
+
+  @override
+  String toString() => 'SyncDone($report, $push)';
+}
+
+final class SyncNotStarted extends SyncOutcome {
+  const SyncNotStarted(this.reason, [this.detail]);
+  final SyncStopReason reason;
+  final Object? detail;
+
+  @override
+  String toString() => 'SyncNotStarted(${reason.name}, $detail)';
+}
+
+/// More than half of the tracked notes would be deleted: stops before
+/// anything changes and asks (ADR-015, section 3).
+final class SyncNeedsConfirmation extends SyncOutcome {
+  const SyncNeedsConfirmation(this.deletion);
+  final MassDeletion deletion;
+
+  @override
+  String toString() => 'SyncNeedsConfirmation($deletion)';
+}
+
+/// An unfinished link update; nothing changes until it is finished or
+/// undone (doc 18, recovery rule 5).
+final class SyncWaiting extends SyncOutcome {
+  const SyncWaiting(this.reason);
+  final String reason;
+
+  @override
+  String toString() => 'SyncWaiting($reason)';
+}
+
+/// Another program changed files the step touched: sync's own writes were
+/// rolled back, the record is kept with both versions, and no sync of the
+/// vault runs until the user acts.
+final class SyncBlocked extends SyncOutcome {
+  const SyncBlocked(this.paths);
+  final List<String> paths;
+
+  @override
+  String toString() => 'SyncBlocked($paths)';
+}
+
+/// The target moved by something other than this step (doc 18, rule 3).
+final class SyncInconsistent extends SyncOutcome {
+  const SyncInconsistent(this.reason);
+  final String reason;
+
+  @override
+  String toString() => 'SyncInconsistent($reason)';
+}
+
+/// "Interrupted sync could not be recovered automatically" (doc 18, rule
+/// 2): the record is kept for diagnosis, nothing changes.
+final class SyncRecoveryFailed extends SyncOutcome {
+  const SyncRecoveryFailed(this.reason);
+  final String reason;
+
+  @override
+  String toString() => 'SyncRecoveryFailed($reason)';
+}
+
+final class SyncTransportFailed extends SyncOutcome {
+  const SyncTransportFailed(this.failure);
+  final TransportFailure failure;
+
+  @override
+  String toString() => 'SyncTransportFailed($failure)';
+}
+
+final class SyncCancelled extends SyncOutcome {
+  const SyncCancelled();
+
+  @override
+  String toString() => 'SyncCancelled';
+}
+
+/// Recovery found no record.
+final class NothingToRecover extends SyncOutcome {
+  const NothingToRecover();
+
+  @override
+  String toString() => 'NothingToRecover';
+}
+
+/// Recovery finished an interrupted step.
+final class RecoveryCompleted extends SyncOutcome {
+  const RecoveryCompleted(this.report);
+  final SyncReport report;
+
+  @override
+  String toString() => 'RecoveryCompleted($report)';
+}
+
+/// The bytes a step needs, SHA-256 to bytes.
+typedef _Versions = Map<String, Uint8List>;
+
+final class SyncStep {
+  SyncStep({
+    required this.bindings,
+    required this.records,
+    required this.backends,
+    required this.safety,
+    required this.storage,
+    required this.hooks,
+    this.fail = _noFailure,
+    Random? random,
+  }) : _random = random ?? Random.secure();
+
+  final SyncBindingStore bindings;
+  final SyncRecordStore records;
+  final SyncBackends backends;
+  final SyncSafety safety;
+
+  /// The bound vault's storage; every vault write goes through it.
+  final SerializedVaultStorage storage;
+  final SyncHooks hooks;
+  final FailurePoint fail;
+  final Random _random;
+
+  static const String _localAnchor = 'local';
+
+  /// How many refused pushes start a new step before giving up for now.
+  static const int maxPublishRounds = 3;
+
+  String _newStepId() => List<String>.generate(
+    16,
+    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+
+  static Revision _rev(String id) => Revision(id, DateTime.utc(1970));
+
+  // -------------------------------------------------------------------------
+  // The step
+  // -------------------------------------------------------------------------
+
+  /// One sync of [binding]: preflight, local changes, fetch, integration,
+  /// publish. [massDeletionConfirmed] is the user's explicit yes to a
+  /// [SyncNeedsConfirmation] shown for the same change.
+  Future<SyncOutcome> run(
+    SyncBinding binding, {
+    TransferCancellation? cancellation,
+    bool massDeletionConfirmed = false,
+  }) async {
+    // 1. Preflight.
+    final BindingReadiness ready = await safety.readiness(binding);
+    if (ready is! BindingReady) {
+      return SyncNotStarted(SyncStopReason.notReady, ready);
+    }
+    if (binding.historySetAside != null) {
+      return const SyncNotStarted(SyncStopReason.historyNotIntact);
+    }
+    switch (await records.load(binding.bindingId)) {
+      case RecordUnreadable(:final String reason):
+        return SyncRecoveryFailed(reason);
+      case RecordFound():
+        final SyncOutcome recovered = await recover(binding);
+        if (recovered is! RecoveryCompleted) {
+          return recovered;
+        }
+      case NoRecord():
+        break;
+    }
+    final HistoryState history = await safety.history(binding);
+    if (history is! HistoryIntact) {
+      return SyncNotStarted(SyncStopReason.historyNotIntact, history);
+    }
+    final String? early = await hooks.blocker();
+    if (early != null) {
+      return SyncWaiting(early);
+    }
+    await hooks.saveOpenNotes();
+
+    final SyncBackend backend = await backends.open(binding);
+    try {
+      SyncBinding current = binding;
+      SyncReport? report;
+      for (int round = 0; round < maxPublishRounds; round++) {
+        // 2. Local changes, outside the record.
+        final SyncOutcome? local = await _recordLocal(
+          current,
+          backend,
+          massDeletionConfirmed,
+        );
+        if (local != null) {
+          return local;
+        }
+        // 3. Fetch, and settle an uncertain push from before.
+        final FetchOutcome fetched = await backend.fetch(
+          current.target,
+          cancellation: cancellation,
+        );
+        final Revision? remote;
+        switch (fetched) {
+          case Fetched(remote: final Revision? r):
+            remote = r;
+          case FetchCancelled():
+            return const SyncCancelled();
+          case FetchFailed(:final TransportFailure failure):
+            return SyncTransportFailed(failure);
+        }
+        current = await _settleUncertain(current, remote);
+
+        // 4–10. Integrate what came in.
+        final Object? integrated = await _integrate(
+          current,
+          backend,
+          remote,
+          massDeletionConfirmed,
+        );
+        if (integrated is SyncOutcome) {
+          return integrated;
+        }
+        report = (integrated as SyncReport?) ?? report;
+
+        // 11. Publish.
+        final PushOutcome? push = await _publish(
+          current,
+          backend,
+          remote,
+          cancellation,
+        );
+        current = (await _bindingOf(current)) ?? current;
+        if (push is PushRefused) {
+          continue; // The remote moved on: a new step from it.
+        }
+        return SyncDone(report: report, push: push);
+      }
+      return SyncDone(report: report, push: const PushRefused('retry later'));
+    } finally {
+      await backend.close();
+    }
+  }
+
+  Future<SyncBinding?> _bindingOf(SyncBinding b) async {
+    for (final SyncBinding x in (await bindings.load()).bindings) {
+      if (x.bindingId == b.bindingId) {
+        return x;
+      }
+    }
+    return null;
+  }
+
+  /// Records this device's changes to synced paths as a revision on the
+  /// target, in one exclusive step after the journal check, so that a
+  /// half-applied link update is never recorded.
+  Future<SyncOutcome?> _recordLocal(
+    SyncBinding binding,
+    SyncBackend backend,
+    bool massDeletionConfirmed,
+  ) {
+    return storage.barrier<SyncOutcome?>((VaultStorage _) async {
+      final String? blocked = await hooks.blocker();
+      if (blocked != null) {
+        return SyncWaiting(blocked);
+      }
+      final Revision? tip = await backend.revisionOf(binding.target);
+      if (tip == null) {
+        return const SyncNotStarted(SyncStopReason.noHistory);
+      }
+      final List<WorkingChange> changes = <WorkingChange>[
+        for (final WorkingChange c in await backend.changes())
+          if (isSyncedPath(c.path)) c,
+      ];
+      if (changes.isEmpty) {
+        return null;
+      }
+      final MassDeletion? guard = massDeletionOf(
+        tracked: <String>[
+          for (final TreeFile f in await backend.filesOf(tip)) f.path,
+        ],
+        deleted: <String>[
+          for (final WorkingChange c in changes)
+            if (c.kind == WorkingChangeKind.deleted) c.path,
+        ],
+      );
+      if (guard != null && !massDeletionConfirmed) {
+        return SyncNeedsConfirmation(guard);
+      }
+      final Revision next = await backend.prepareResult(
+        paths: <String>{for (final WorkingChange c in changes) c.path},
+        parents: <Revision>[tip],
+        anchor: _localAnchor,
+        message: CommitMessages.sync,
+      );
+      if (!await backend.advance(binding.target, expected: tip, next: next)) {
+        return const SyncInconsistent(
+          'the target moved during the local commit',
+        );
+      }
+      await backend.dropAnchor(_localAnchor);
+      return null;
+    });
+  }
+
+  /// The owner's rule for an uncertain push (2026-11-28): after the fetch,
+  /// the remote at the intended revision is success; anything else is no
+  /// longer uncertain, and integration goes on from what the remote has.
+  Future<SyncBinding> _settleUncertain(
+    SyncBinding binding,
+    Revision? remote,
+  ) async {
+    final UncertainPush? u = binding.uncertainPush;
+    if (u == null) {
+      return binding;
+    }
+    final SyncBinding settled = remote?.id == u.intended
+        ? binding.copyWith(lastPushed: u.intended, clearUncertainPush: true)
+        : binding.copyWith(clearUncertainPush: true);
+    await bindings.save(settled);
+    return settled;
+  }
+
+  /// Steps 4–10: the plan, the record, the two exclusive steps, the
+  /// advance, the report. Returns a [SyncOutcome] to stop with, a
+  /// [SyncReport] when something was integrated, or null when nothing came
+  /// in.
+  Future<Object?> _integrate(
+    SyncBinding binding,
+    SyncBackend backend,
+    Revision? remote,
+    bool massDeletionConfirmed,
+  ) async {
+    if (remote == null) {
+      return null;
+    }
+    final Revision local = (await backend.revisionOf(binding.target))!;
+    if (local == remote) {
+      return null;
+    }
+    final Revision? base = await backend.mergeBase(local, remote);
+    if (base == null) {
+      return const SyncNotStarted(SyncStopReason.noCommonHistory);
+    }
+    if (base == remote) {
+      return null; // Only this device has new revisions.
+    }
+
+    // 4. The plan: one-sided remote changes only in this slice.
+    final Set<String> localPaths = base == local
+        ? <String>{}
+        : _pathsOf(await backend.diff(base, local));
+    final List<TreeChange> incoming = <TreeChange>[
+      for (final TreeChange c in await backend.diff(base, remote))
+        if (_scoped(c)) c,
+    ];
+    final Set<String> both = _pathsOf(incoming).intersection(localPaths);
+    if (both.isNotEmpty) {
+      return SyncNotStarted(
+        SyncStopReason.changedOnBothSides,
+        both.toList()..sort(),
+      );
+    }
+    final Map<String, String?> plannedIds = <String, String?>{};
+    for (final TreeChange c in incoming) {
+      switch (c.kind) {
+        case TreeChangeKind.added || TreeChangeKind.modified:
+          plannedIds[c.newPath!] = c.newContent;
+        case TreeChangeKind.deleted:
+          plannedIds[c.oldPath!] = null;
+        case TreeChangeKind.renamed:
+          plannedIds[c.oldPath!] = null;
+          plannedIds[c.newPath!] = c.newContent;
+      }
+    }
+    if (plannedIds.isEmpty) {
+      return null;
+    }
+    final MassDeletion? guard = massDeletionOf(
+      tracked: <String>[
+        for (final TreeFile f in await backend.filesOf(local)) f.path,
+      ],
+      deleted: <String>[
+        for (final MapEntry<String, String?> e in plannedIds.entries)
+          if (e.value == null) e.key,
+      ],
+    );
+    if (guard != null && !massDeletionConfirmed) {
+      return SyncNeedsConfirmation(guard);
+    }
+
+    // 5. Prepare: versions, then the record.
+    final _Versions versions = <String, Uint8List>{};
+    String? keep(Uint8List? bytes) {
+      if (bytes == null) {
+        return null;
+      }
+      final String hash = sha256.convert(bytes).toString();
+      versions[hash] = bytes;
+      return hash;
+    }
+
+    final List<TouchedPath> touched = <TouchedPath>[];
+    for (final String path in _writeOrder(plannedIds.keys)) {
+      final String? id = plannedIds[path];
+      touched.add(
+        TouchedPath(
+          path,
+          original: keep(await _bytesAt(storage, path)),
+          planned: keep(id == null ? null : await backend.content(id)),
+        ),
+      );
+    }
+    final SyncRecord record = SyncRecord(
+      kind: RecordKind.sync,
+      stepId: _newStepId(),
+      bindingId: binding.bindingId,
+      vaultId: binding.vaultId.value,
+      target: binding.target,
+      start: local.id,
+      remote: remote.id,
+      touched: touched,
+      offersBefore: await hooks.pendingOffers(),
+      state: RecordState.prepared,
+    );
+    await records.save(record, versions: versions);
+    fail('prepared');
+
+    // 6. Apply, in one exclusive step.
+    final Object? applied = await _apply(record, checkOriginals: true);
+    if (applied is SyncOutcome) {
+      await records.delete(binding.bindingId);
+      return applied;
+    }
+    return _finish(record.withState(RecordState.applied), backend);
+  }
+
+  /// Every path a set of changes touches, on either side of a rename.
+  static Set<String> _pathsOf(List<TreeChange> changes) => <String>{
+    for (final TreeChange c in changes)
+      ...<String?>[c.oldPath, c.newPath].nonNulls,
+  };
+
+  static bool _scoped(TreeChange c) =>
+      (c.oldPath == null || isSyncedPath(c.oldPath!)) &&
+      (c.newPath == null || isSyncedPath(c.newPath!));
+
+  /// ADR-018's order: conflict objects, records, resolution events, the
+  /// rest of `.plumo/`, then the notes.
+  static List<String> _writeOrder(Iterable<String> paths) {
+    int rank(String p) => p.startsWith('.plumo/conflicts/objects/')
+        ? 0
+        : p.startsWith('.plumo/conflicts/resolutions/')
+        ? 2
+        : p.startsWith('.plumo/conflicts/')
+        ? 1
+        : p.startsWith('.plumo/')
+        ? 3
+        : 4;
+    return paths.toList()..sort((String a, String b) {
+      final int r = rank(a).compareTo(rank(b));
+      return r != 0 ? r : a.compareTo(b);
+    });
+  }
+
+  static Future<Uint8List?> _bytesAt(VaultStorage s, String path) async {
+    final VaultPath vp = VaultPath.parse(path);
+    final VaultEntry? e = await s.stat(vp);
+    if (e == null) {
+      return null;
+    }
+    if (e.isDirectory) {
+      throw StateError('$path is a folder');
+    }
+    return s.readBytes(vp);
+  }
+
+  static Future<String?> _hashAt(VaultStorage s, String path) async {
+    final Uint8List? bytes = await _bytesAt(s, path);
+    return bytes == null ? null : sha256.convert(bytes).toString();
+  }
+
+  Future<void> _ensureFolder(VaultStorage s, VaultPath folder) async {
+    if (folder.isRoot || await s.stat(folder) != null) {
+      return;
+    }
+    await _ensureFolder(s, folder.parent);
+    await s.createDirectory(folder);
+  }
+
+  /// Writes every touched path's planned state in one exclusive step,
+  /// after the journal check. With [checkOriginals], every path must still
+  /// hold its original bytes, or nothing is written. Paths already planned
+  /// are skipped, so this is safe to repeat. Returns a [SyncOutcome] to
+  /// stop with, or null.
+  Future<SyncOutcome?> _apply(SyncRecord r, {required bool checkOriginals}) {
+    return storage.barrier<SyncOutcome?>((VaultStorage s) async {
+      final String? blocked = await hooks.blocker();
+      if (blocked != null) {
+        return SyncWaiting(blocked);
+      }
+      if (checkOriginals) {
+        for (final TouchedPath t in r.touched) {
+          if (await _hashAt(s, t.path) != t.original) {
+            return SyncNotStarted(SyncStopReason.changedMeanwhile, t.path);
+          }
+        }
+      }
+      int n = 0;
+      final List<String> written = <String>[];
+      for (final TouchedPath t in r.touched) {
+        if (await _hashAt(s, t.path) == t.planned) {
+          continue;
+        }
+        written.add(t.path);
+        final VaultPath vp = VaultPath.parse(t.path);
+        if (t.planned == null) {
+          await s.delete(vp);
+        } else {
+          await _ensureFolder(s, vp.parent);
+          await s.writeBytes(
+            vp,
+            await records.version(r.bindingId, t.planned!),
+          );
+        }
+        fail('applying:${n++}');
+      }
+      if (written.isNotEmpty) {
+        await hooks.filesChanged(written);
+      }
+      return null;
+    });
+  }
+
+  /// From `applied` on: the result, the advance, the report, done.
+  Future<Object?> _finish(
+    SyncRecord applied,
+    SyncBackend backend, {
+    bool afterInterruption = false,
+  }) async {
+    SyncRecord r = applied;
+    if (r.state == RecordState.applied) {
+      await records.save(r);
+      fail('applied');
+      // 7. The result, in a second exclusive step.
+      final Object outcome = await storage.barrier<Object>((
+        VaultStorage s,
+      ) async {
+        final String? blocked = await hooks.blocker();
+        if (blocked != null) {
+          return SyncWaiting(blocked);
+        }
+        for (final TouchedPath t in r.touched) {
+          if (await _hashAt(s, t.path) != t.planned) {
+            return _Changed(t.path);
+          }
+        }
+        final Revision start = _rev(r.start);
+        final Revision remote = _rev(r.remote!);
+        final Set<String> paths = <String>{
+          for (final TouchedPath t in r.touched) t.path,
+        };
+        if (await backend.mergeBase(start, remote) == start) {
+          // A fast-forward: the result is the remote's revision itself.
+          await backend.discardPrepared(paths, remote);
+          return remote;
+        }
+        return backend.prepareResult(
+          paths: paths,
+          parents: <Revision>[start, remote],
+          anchor: r.anchor,
+          message: CommitMessages.sync,
+        );
+      });
+      switch (outcome) {
+        case final SyncWaiting w:
+          return w;
+        case _Changed():
+          return _block(r, backend);
+      }
+      fail('result created');
+      r = r.withState(RecordState.committed, result: (outcome as Revision).id);
+      await records.save(r);
+      fail('committed');
+    }
+    // 8. Advance by compare-and-swap.
+    final Revision? at = await backend.revisionOf(r.target);
+    if (at?.id != r.result) {
+      if (at?.id != r.start ||
+          !await backend.advance(
+            r.target,
+            expected: _rev(r.start),
+            next: _rev(r.result!),
+          )) {
+        return SyncInconsistent(
+          'the target is at ${at?.id}, not the step\'s start or result',
+        );
+      }
+    }
+    fail('advanced');
+    return _close(r, backend, afterInterruption: afterInterruption);
+  }
+
+  /// 9–10. Recount offers, save the report, remove the record. Safe to
+  /// repeat: the report is derived from the record and the current files.
+  Future<SyncReport> _close(
+    SyncRecord r,
+    SyncBackend backend, {
+    required bool afterInterruption,
+  }) async {
+    final Map<String, String> after = await hooks.recountOffers();
+    final SyncReport report = SyncReport(
+      stepId: r.stepId,
+      added: <String>[
+        for (final TouchedPath t in r.touched)
+          if (t.original == null) t.path,
+      ],
+      changed: <String>[
+        for (final TouchedPath t in r.touched)
+          if (t.original != null && t.planned != null) t.path,
+      ],
+      deleted: <String>[
+        for (final TouchedPath t in r.touched)
+          if (t.planned == null) t.path,
+      ],
+      offers: <String, String>{
+        for (final MapEntry<String, String> b in r.offersBefore.entries)
+          b.key: after.containsKey(b.key)
+              ? 'pending: ${after[b.key]}'
+              : 'no longer offered, no broken links left',
+        for (final MapEntry<String, String> a in after.entries)
+          if (!r.offersBefore.containsKey(a.key)) a.key: 'new: ${a.value}',
+      },
+      completedAfterInterruption: afterInterruption,
+    );
+    await records.saveReport(r.bindingId, report);
+    fail('recounted');
+    await backend.dropAnchor(r.anchor);
+    await records.delete(r.bindingId);
+    fail('done');
+    return report;
+  }
+
+  /// Roll back sync's own writes, leave every other change alone, reset
+  /// the prepared state to the start, and keep the record as blocked.
+  Future<SyncOutcome> _block(SyncRecord r, SyncBackend backend) async {
+    final List<String> changed = <String>[];
+    final List<String> restored = <String>[];
+    await storage.barrier<void>((VaultStorage s) async {
+      for (final TouchedPath t in r.touched) {
+        final String? now = await _hashAt(s, t.path);
+        if (now == t.original) {
+          continue;
+        }
+        if (now != t.planned) {
+          changed.add(t.path); // Another program's change: left alone.
+          continue;
+        }
+        final VaultPath vp = VaultPath.parse(t.path);
+        if (t.original == null) {
+          await s.delete(vp);
+        } else {
+          await _ensureFolder(s, vp.parent);
+          await s.writeBytes(
+            vp,
+            await records.version(r.bindingId, t.original!),
+          );
+        }
+        restored.add(t.path);
+      }
+      if (restored.isNotEmpty) {
+        await hooks.filesChanged(restored);
+      }
+    });
+    await backend.discardPrepared(<String>{
+      for (final TouchedPath t in r.touched) t.path,
+    }, _rev(r.start));
+    await backend.dropAnchor(r.anchor);
+    await records.save(r.withState(RecordState.blocked, blockedPaths: changed));
+    return SyncBlocked(changed);
+  }
+
+  // -------------------------------------------------------------------------
+  // Publishing
+  // -------------------------------------------------------------------------
+
+  /// Sends the target when the remote does not have it yet. A refusal is
+  /// returned for a new step; an uncertain outcome is recorded first.
+  Future<PushOutcome?> _publish(
+    SyncBinding binding,
+    SyncBackend backend,
+    Revision? remote,
+    TransferCancellation? cancellation,
+  ) async {
+    final Revision tip = (await backend.revisionOf(binding.target))!;
+    if (remote == tip) {
+      if (binding.lastPushed != tip.id) {
+        await bindings.save(binding.copyWith(lastPushed: tip.id));
+      }
+      return null;
+    }
+    final PushOutcome push = await backend.push(
+      binding.target,
+      cancellation: cancellation,
+    );
+    switch (push) {
+      case PushSucceeded():
+        await bindings.save(binding.copyWith(lastPushed: tip.id));
+      case PushUncertain():
+        await bindings.save(
+          binding.copyWith(
+            uncertainPush: UncertainPush(
+              expected: remote?.id,
+              intended: tip.id,
+            ),
+          ),
+        );
+      case PushRefused() || PushNotStarted():
+        break;
+    }
+    return push;
+  }
+
+  // -------------------------------------------------------------------------
+  // Recovery
+  // -------------------------------------------------------------------------
+
+  /// Finishes or rolls back an interrupted step of [binding] (doc 18,
+  /// "Recovery"). Runs before anything else, and on demand. Safe to repeat,
+  /// and safe to interrupt and repeat.
+  Future<SyncOutcome> recover(SyncBinding binding) async {
+    final SyncRecord r;
+    switch (await records.load(binding.bindingId)) {
+      case NoRecord():
+        return const NothingToRecover();
+      case RecordUnreadable(:final String reason):
+        return SyncRecoveryFailed(reason);
+      case RecordFound(:final SyncRecord record):
+        r = record;
+    }
+    if (r.state == RecordState.blocked) {
+      return SyncBlocked(r.blockedPaths);
+    }
+    if (r.vaultId != binding.vaultId.value) {
+      return const SyncRecoveryFailed('the record is for another vault');
+    }
+    if (await safety.readiness(binding) is! BindingReady) {
+      return const SyncRecoveryFailed('the vault folder is not the synced one');
+    }
+    final SyncBackend backend = await backends.open(binding);
+    try {
+      final Revision? at = await backend.revisionOf(r.target);
+      // Rule 4: committed and advanced: only the report and cleanup remain.
+      if (r.state == RecordState.committed && at?.id == r.result) {
+        return RecoveryCompleted(
+          await _close(r, backend, afterInterruption: true),
+        );
+      }
+      // Rule 3: moved by someone else.
+      if (at?.id != r.start) {
+        return SyncInconsistent('the target moved during the step');
+      }
+      // Rule 5: an unfinished link update.
+      final String? blocked = await hooks.blocker();
+      if (blocked != null) {
+        return SyncWaiting(blocked);
+      }
+      // Rule 6: every touched path is original or planned, or roll back.
+      for (final TouchedPath t in r.touched) {
+        final String? now = await _hashAt(storage, t.path);
+        if (now != t.original && now != t.planned) {
+          return await _block(r, backend);
+        }
+      }
+      if (r.state == RecordState.prepared) {
+        final SyncOutcome? applied = await _apply(r, checkOriginals: false);
+        if (applied != null) {
+          return applied;
+        }
+      }
+      final Object? finished = await _finish(
+        r.state == RecordState.committed ? r : r.withState(RecordState.applied),
+        backend,
+        afterInterruption: true,
+      );
+      return finished is SyncReport
+          ? RecoveryCompleted(finished)
+          : finished! as SyncOutcome;
+    } finally {
+      await backend.close();
+    }
+  }
+
+  /// A blocked record: drop it and its versions, so that the next sync
+  /// plans again from the current files (doc 18, "retry"). Every version
+  /// it kept is still a file in the vault or in the provider's history.
+  Future<void> retryBlocked(SyncBinding binding) async {
+    if (await records.load(binding.bindingId)
+        case RecordFound(:final SyncRecord record)
+        when record.state == RecordState.blocked) {
+      await records.delete(binding.bindingId);
+      return;
+    }
+    throw StateError('there is no blocked record');
+  }
+}
+
+/// A touched path holds neither the planned bytes nor what the apply wrote.
+final class _Changed {
+  const _Changed(this.path);
+  final String path;
+}

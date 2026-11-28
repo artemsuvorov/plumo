@@ -10,6 +10,9 @@ import 'package:git2dart/git2dart.dart' as g2;
 import 'package:path/path.dart' as p;
 import 'package:plumo/features/sync/application/sync_enabler.dart';
 import 'package:plumo/features/sync/application/sync_safety.dart';
+import 'package:plumo/features/sync/application/sync_step.dart';
+import 'package:plumo/features/sync/data/json_sync_records.dart';
+import 'package:plumo/features/sync/domain/sync_hooks.dart';
 import 'package:plumo/features/sync/data/git/git_sync_backends.dart';
 import 'package:plumo/features/sync/data/git/git_vault_repository.dart';
 import 'package:plumo/features/sync/data/json_sync_bindings.dart';
@@ -49,6 +52,23 @@ final class SyncDevice implements VaultLocator {
 
   SyncSafety get safety =>
       SyncSafety(vaults: this, bindings: bindings, backends: backends);
+
+  /// The device's sync records, beside its bindings.
+  late final JsonSyncRecords records = JsonSyncRecords(bindings.folder);
+
+  /// Plumo's state as the step sees it; tests change it.
+  final FakeSyncHooks hooks = FakeSyncHooks();
+
+  /// A sync step for this device's vault, failing at [fail] if given.
+  SyncStep step({FailurePoint? fail}) => SyncStep(
+    bindings: bindings,
+    records: records,
+    backends: backends,
+    safety: safety,
+    storage: storage,
+    hooks: hooks,
+    fail: fail ?? (_) {},
+  );
 
   /// Registers another folder as a vault of this device, as adding a copied
   /// or moved folder does.
@@ -115,4 +135,35 @@ final class SyncFixture {
       r.free();
     }
   }
+}
+
+/// The step's view of link-update journals, offers, and open notes.
+final class FakeSyncHooks implements SyncHooks {
+  /// Why a link update blocks sync now, or null.
+  String? blocking;
+
+  /// Offers pending now, ID to how each stands.
+  Map<String, String> offers = <String, String>{};
+
+  int saves = 0;
+
+  @override
+  Future<String?> blocker() async => blocking;
+
+  @override
+  Future<Map<String, String>> pendingOffers() async =>
+      Map<String, String>.of(offers);
+
+  @override
+  Future<Map<String, String>> recountOffers() async =>
+      Map<String, String>.of(offers);
+
+  @override
+  Future<void> saveOpenNotes() async => saves++;
+
+  /// Every path sync reported as written, in order.
+  final List<String> changed = <String>[];
+
+  @override
+  Future<void> filesChanged(List<String> paths) async => changed.addAll(paths);
 }

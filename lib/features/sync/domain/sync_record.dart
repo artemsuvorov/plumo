@@ -1,0 +1,270 @@
+/// The sync record: what makes one sync step, or one conflict resolution,
+/// recoverable (doc 18). Device-local, in the sync area, never in a vault.
+/// Provider-neutral: revisions are opaque IDs.
+library;
+
+import 'dart:convert';
+
+/// The newest record format this Plumo reads and writes.
+const int syncRecordFormat = 1;
+
+enum RecordKind { sync, resolution }
+
+/// The stored states (doc 18, "States"). The others are crash points that
+/// recovery recognizes from the disk and the provider.
+enum RecordState { prepared, applied, committed, blocked }
+
+/// One vault path the step changes: the SHA-256 of its bytes before and of
+/// its planned bytes, either null for "does not exist".
+final class TouchedPath {
+  const TouchedPath(this.path, {required this.original, required this.planned});
+
+  /// Vault-relative, with `/` separators.
+  final String path;
+  final String? original;
+  final String? planned;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'path': path,
+    'original': original,
+    'planned': planned,
+  };
+
+  static TouchedPath fromJson(Map<String, Object?> m) => TouchedPath(
+    m['path']! as String,
+    original: m['original'] as String?,
+    planned: m['planned'] as String?,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is TouchedPath &&
+      other.path == path &&
+      other.original == original &&
+      other.planned == planned;
+
+  @override
+  int get hashCode => Object.hash(path, original, planned);
+
+  @override
+  String toString() => 'TouchedPath($path)';
+}
+
+final class SyncRecord {
+  const SyncRecord({
+    required this.kind,
+    required this.stepId,
+    required this.bindingId,
+    required this.vaultId,
+    required this.target,
+    required this.start,
+    required this.remote,
+    required this.touched,
+    required this.offersBefore,
+    required this.state,
+    this.result,
+    this.blockedPaths = const <String>[],
+  });
+
+  final RecordKind kind;
+
+  /// Random, unique per step; names its anchor.
+  final String stepId;
+  final String bindingId;
+
+  /// The stable vault ID; recovery refuses a folder that does not carry it.
+  final String vaultId;
+  final String target;
+
+  /// The target's revision when the step began.
+  final String start;
+
+  /// For a sync, the fetched revision being integrated; null for a
+  /// resolution.
+  final String? remote;
+
+  /// In the order the apply writes them.
+  final List<TouchedPath> touched;
+
+  /// The relocation offers pending at the start, ID to how each stood.
+  final Map<String, String> offersBefore;
+
+  final RecordState state;
+
+  /// The result revision, once the record names it.
+  final String? result;
+
+  /// For a blocked record, the paths another program changed.
+  final List<String> blockedPaths;
+
+  /// The anchor that keeps [result] reachable until the step ends.
+  String get anchor => 'sync/$stepId';
+
+  SyncRecord withState(
+    RecordState state, {
+    String? result,
+    List<String>? blockedPaths,
+  }) => SyncRecord(
+    kind: kind,
+    stepId: stepId,
+    bindingId: bindingId,
+    vaultId: vaultId,
+    target: target,
+    start: start,
+    remote: remote,
+    touched: touched,
+    offersBefore: offersBefore,
+    state: state,
+    result: result ?? this.result,
+    blockedPaths: blockedPaths ?? this.blockedPaths,
+  );
+
+  List<int> encode() => utf8.encode(
+    '${const JsonEncoder.withIndent('  ').convert(<String, Object?>{
+      'format': syncRecordFormat,
+      'kind': kind.name,
+      'stepId': stepId,
+      'bindingId': bindingId,
+      'vaultId': vaultId,
+      'target': target,
+      'start': start,
+      'remote': remote,
+      'touched': <Object?>[for (final TouchedPath t in touched) t.toJson()],
+      'offersBefore': offersBefore,
+      'state': state.name,
+      'result': result,
+      'blockedPaths': blockedPaths,
+    })}\n',
+  );
+
+  /// Throws [FormatException] on anything it cannot read exactly.
+  static SyncRecord decode(List<int> bytes) {
+    final Object? json = jsonDecode(utf8.decode(bytes));
+    if (json is! Map<String, Object?>) {
+      throw const FormatException('not a JSON object');
+    }
+    final int format = json['format']! as int;
+    if (format > syncRecordFormat) {
+      throw FormatException('written by a newer Plumo (format $format)');
+    }
+    return SyncRecord(
+      kind: RecordKind.values.byName(json['kind']! as String),
+      stepId: json['stepId']! as String,
+      bindingId: json['bindingId']! as String,
+      vaultId: json['vaultId']! as String,
+      target: json['target']! as String,
+      start: json['start']! as String,
+      remote: json['remote'] as String?,
+      touched: <TouchedPath>[
+        for (final Object? t in json['touched']! as List<Object?>)
+          TouchedPath.fromJson(t! as Map<String, Object?>),
+      ],
+      offersBefore: <String, String>{
+        for (final MapEntry<String, Object?> e
+            in (json['offersBefore']! as Map<String, Object?>).entries)
+          e.key: e.value! as String,
+      },
+      state: RecordState.values.byName(json['state']! as String),
+      result: json['result'] as String?,
+      blockedPaths: <String>[
+        for (final Object? p in json['blockedPaths']! as List<Object?>)
+          p! as String,
+      ],
+    );
+  }
+}
+
+/// What a completed step did (doc 18, "The report"). Saved atomically
+/// before the record is removed, so a crash after the advance gives the
+/// same report.
+final class SyncReport {
+  const SyncReport({
+    required this.stepId,
+    required this.added,
+    required this.changed,
+    required this.deleted,
+    required this.offers,
+    this.completedAfterInterruption = false,
+  });
+
+  final String stepId;
+  final List<String> added;
+  final List<String> changed;
+  final List<String> deleted;
+
+  /// Every offer pending before the step: `pending: …`, `no longer
+  /// offered, no broken links left`, or `new: …`.
+  final Map<String, String> offers;
+
+  /// The step was finished by recovery after an interruption: the UI says
+  /// so (doc 16, "Interrupted sync").
+  final bool completedAfterInterruption;
+
+  List<int> encode() => utf8.encode(
+    '${const JsonEncoder.withIndent('  ').convert(<String, Object?>{'format': syncRecordFormat, 'stepId': stepId, 'added': added, 'changed': changed, 'deleted': deleted, 'offers': offers, 'completedAfterInterruption': completedAfterInterruption})}\n',
+  );
+
+  static SyncReport decode(List<int> bytes) {
+    final Map<String, Object?> m =
+        jsonDecode(utf8.decode(bytes))! as Map<String, Object?>;
+    List<String> list(String key) => <String>[
+      for (final Object? v in m[key]! as List<Object?>) v! as String,
+    ];
+    return SyncReport(
+      stepId: m['stepId']! as String,
+      added: list('added'),
+      changed: list('changed'),
+      deleted: list('deleted'),
+      offers: <String, String>{
+        for (final MapEntry<String, Object?> e
+            in (m['offers']! as Map<String, Object?>).entries)
+          e.key: e.value! as String,
+      },
+      completedAfterInterruption: m['completedAfterInterruption']! as bool,
+    );
+  }
+
+  @override
+  String toString() =>
+      'SyncReport(+${added.length} ~${changed.length} -${deleted.length})';
+}
+
+/// What reading a binding's record found.
+sealed class RecordRead {
+  const RecordRead();
+}
+
+final class NoRecord extends RecordRead {
+  const NoRecord();
+}
+
+final class RecordFound extends RecordRead {
+  const RecordFound(this.record);
+  final SyncRecord record;
+}
+
+/// Damaged, newer, or naming a version whose bytes do not match: reported,
+/// kept for diagnosis, never rolled forward from (doc 18, recovery rule 2).
+final class RecordUnreadable extends RecordRead {
+  const RecordUnreadable(this.reason);
+  final String reason;
+}
+
+/// Where a binding's record, its versions, and its last report live.
+abstract interface class SyncRecordStore {
+  Future<RecordRead> load(String bindingId);
+
+  /// Writes [versions] (SHA-256 to bytes) first, each flushed, then the
+  /// record that names them, atomically.
+  Future<void> save(SyncRecord record, {Map<String, List<int>> versions});
+
+  /// The bytes of a version the record names, checked against its hash.
+  Future<List<int>> version(String bindingId, String sha256);
+
+  Future<void> saveReport(String bindingId, SyncReport report);
+
+  Future<SyncReport?> lastReport(String bindingId);
+
+  /// Removes the record and its versions; the report stays.
+  Future<void> delete(String bindingId);
+}

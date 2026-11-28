@@ -160,6 +160,19 @@ void main() {
     });
   });
 
+  test('an unreadable sync record is invalid, and kept', () async {
+    await bound();
+    final File record = File(
+      p.join(bindings.folder.path, '$bindingId.record', 'record.json'),
+    )..createSync(recursive: true);
+    record.writeAsStringSync('{"format":');
+
+    final AreaValidation v = await area.validate(root);
+
+    expect((v as AreaInvalid).reason, contains('$bindingId.record'));
+    expect(record.readAsStringSync(), '{"format":');
+  });
+
   test('prepare stops sync work and closes the bindings', () async {
     int stops = 0;
     final SyncArea stopping = SyncArea(

@@ -8,6 +8,7 @@ import '../features/links/data/file_link_offer_store.dart';
 import '../features/links/data/file_link_update_journals.dart';
 import '../features/settings/data/json_app_settings_store.dart';
 import '../features/sync/data/json_sync_bindings.dart';
+import '../features/sync/data/json_sync_records.dart';
 import '../features/vaults/data/json_vault_registry.dart';
 import '../features/workspace/data/json_workspace_layout_store.dart';
 import 'data_areas.dart';
@@ -43,6 +44,10 @@ final class AppStores {
       // Bindings and Git directories (ADR-015, section 1).
       syncBindings = JsonSyncBindings(
         Directory(resolveAreaPath(root, layout.sync)),
+      ),
+      // Sync records beside the bindings (doc 18).
+      syncRecords = JsonSyncRecords(
+        Directory(resolveAreaPath(root, layout.sync)),
       );
 
   /// The stores over [root], every one closed before it is returned, for
@@ -67,6 +72,7 @@ final class AppStores {
   final FileLinkUpdateJournals linkJournals;
   final FileLinkOfferStore linkOffers;
   final JsonSyncBindings syncBindings;
+  final JsonSyncRecords syncRecords;
 
   /// The registered areas over these stores (slice 4).
   late final DataRootManager manager = DataRootManager(
@@ -79,6 +85,7 @@ final class AppStores {
       settings: settings,
       registry: registry,
       sync: syncBindings,
+      syncRecords: syncRecords,
     ),
   );
 }

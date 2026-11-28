@@ -654,6 +654,15 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **Make an independent copy** rewrites only that folder's `.plumo/vault.json`, with a new ID and every other field kept; a bound folder is relinked, never made independent.
 - **History checks:** a history that does not open or cannot be read is corrupt; a recorded revision that is missing or not an ancestor of the target means the history was reset or replaced. A corrupt Git directory is renamed `<bindingId>.git.corrupt-<UTC time>`, never deleted, and the binding records that name, so the sync area stays valid until recovery (slice 11) gives it a new history. Setting aside again after a crash finds the same copy.
 
+**Found in slice 6 (2026-11-28):**
+- **This device's changes are recorded in one exclusive storage step,** after the journal check, so a half-applied link update is never recorded. The mass-deletion guard applies to them as to incoming deletions.
+- **The result of a step:** when this device made no revision since the base, the result is the remote's own revision (a fast-forward, no new commit); otherwise a revision with both parents, built from the bytes on disk.
+- **Before the record:** a note changed on both sides, or two histories without a common base, stop the step and change nothing, until the merge engine (slice 7), conflict data (slice 8), and reconnect (slice 11).
+- **Publishing:** a refused push starts a new step from the remote, up to three times in one sync. An uncertain push is settled right after the next fetch, as the owner decided.
+- **Open notes:** the step tells Plumo which files it wrote or restored, and each open note among them looks at its file again (`NoteService.checkOpenNotes`): one without unsaved edits reloads; one with unsaved edits keeps them and waits for the user's choice until slice 7 merges it.
+- **Records in the data root:** `<bindingId>.record/` beside the binding; the sync area's validation reads each one, and an unreadable record blocks a move instead of being left behind.
+- **Deviation:** recovery runs before every step and on demand, but nothing calls it at app start yet, because nothing in the app runs sync until its composition in slice 11; the hooks are wired to the real link-update journals, offers, and open notes there too. The tests drive them through fakes.
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.
