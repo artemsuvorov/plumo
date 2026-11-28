@@ -641,6 +641,12 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **Layout of the sync area:** `<sync>/<bindingId>.binding.json` beside `<sync>/<bindingId>.git`, the same folder name `sync` in both area layouts. The area is registered first, so a move stops sync's work before the indexes.
 - **Validation reads only, on a short-lived isolate:** every binding must read, and its Git directory must open as a bare repository on its target with its recorded revisions. A missing Git directory is invalid, never "no sync data".
 
+**Found in slice 4 (2026-11-28):**
+- **What is synced:** anything under `.plumo/`, and Markdown notes (`.md`, any case) outside dot folders, with names Plumo can address. Everything else stays in the vault, untouched, and shows as a change that is never staged.
+- **First upload:** refused when the remote already holds the vault's target; that is the reconnect flow (slice 11). The identity is written only after the remote has been checked, so a refused upload changes nothing in the vault. A bind that is refused before its binding is saved removes the Git directory it made, which holds nothing of the vault's.
+- **First download:** the remote's `.plumo/vault.json` must carry the expected vault ID, or nothing is written. The folder must be empty, or hold only some of the remote's files byte for byte, which completes an interrupted download. `.plumo/` is written before the notes, in one exclusive storage step.
+- The binding's first revision is the first revision of this device's history: the upload's, or the downloaded one.
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.

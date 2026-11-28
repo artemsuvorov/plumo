@@ -24,6 +24,7 @@ import 'package:git2dart/git2dart.dart' as g2;
 
 import '../../../../core/serial_task_queue.dart';
 import '../../domain/history.dart';
+import '../../domain/sync_backend.dart';
 import '../../domain/remote_transport.dart';
 import '../../domain/sync_repository.dart';
 import 'git_transport.dart';
@@ -65,8 +66,7 @@ final class GitRepositoryLocation {
 }
 
 /// The client side: Plumo's ports over one worker.
-final class GitWorker
-    implements HistoryReader, SyncRepository, RemoteTransport {
+final class GitWorker implements SyncBackend {
   GitWorker._(this.location, this._create, this._caBundle);
 
   final GitRepositoryLocation location;
@@ -144,6 +144,10 @@ final class GitWorker
   Future<Uint8List> content(String id) => _run<Uint8List>(_Content(id));
 
   @override
+  Future<List<TreeFile>> filesOf(Revision revision) =>
+      _run<List<TreeFile>>(_FilesOf(revision));
+
+  @override
   Future<List<WorkingChange>> changes() =>
       _run<List<WorkingChange>>(const _Changes());
 
@@ -151,6 +155,7 @@ final class GitWorker
   /// so that progress is reported and [cancelled] takes effect between
   /// batches (ADR-014, section 4). Returns false when cancelled; batches
   /// already staged stay staged, and the caller resets them.
+  @override
   Future<bool> stageInBatches(
     List<String> paths, {
     int batchSize = 500,
@@ -197,6 +202,7 @@ final class GitWorker
 
   /// Points the repository's remote at [url]. Only test fixtures and
   /// integration harnesses call this in M6 (M6, decision 1).
+  @override
   Future<void> setRemote(String url) => _run<void>(_SetRemote(url));
 
   // -- RemoteTransport -------------------------------------------------------
@@ -265,6 +271,7 @@ final class GitWorker
 
   /// Finishes the running command, fails the queued ones, and stops the
   /// worker. Safe to call more than once.
+  @override
   Future<void> close() async {
     if (_closed) {
       return;
@@ -447,6 +454,11 @@ final class _Content extends _Command {
   final String id;
 }
 
+final class _FilesOf extends _Command {
+  const _FilesOf(this.revision);
+  final Revision revision;
+}
+
 final class _Changes extends _Command {
   const _Changes();
 }
@@ -627,6 +639,8 @@ Object? _runLocal(GitVaultRepository repo, _Command command) {
       return repo.diff(from, to);
     case _Content(:final String id):
       return repo.content(id);
+    case _FilesOf(:final Revision revision):
+      return repo.filesOf(revision);
     case _Changes():
       return repo.changes();
     case _Stage(:final List<String> paths):

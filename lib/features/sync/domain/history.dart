@@ -73,6 +73,27 @@ final class TreeChange {
   };
 }
 
+/// One file of a revision.
+final class TreeFile {
+  const TreeFile(this.path, this.content);
+
+  /// Vault-relative, with `/` separators.
+  final String path;
+
+  /// Its content ID, readable through [HistoryReader.content].
+  final String content;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TreeFile && other.path == path && other.content == content;
+
+  @override
+  int get hashCode => Object.hash(path, content);
+
+  @override
+  String toString() => 'TreeFile($path)';
+}
+
 /// Read-only access to a vault's sync history.
 abstract interface class HistoryReader {
   /// The revision [target] names now, or null when it names none.
@@ -87,4 +108,7 @@ abstract interface class HistoryReader {
 
   /// The exact bytes of the content [id].
   Future<Uint8List> content(String id);
+
+  /// Every file [revision] records, sorted by path.
+  Future<List<TreeFile>> filesOf(Revision revision);
 }

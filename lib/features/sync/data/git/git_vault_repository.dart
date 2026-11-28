@@ -190,6 +190,25 @@ final class GitVaultRepository {
     ];
   }
 
+  List<TreeFile> filesOf(Revision revision) {
+    final List<TreeFile> out = <TreeFile>[];
+    void walk(g2.Tree tree, String prefix) {
+      for (final g2.TreeEntry e in tree.entries) {
+        final String path = '$prefix${e.name}';
+        if (e.filemode == g2.GitFilemode.tree) {
+          walk(g2.Tree.lookup(repo: _repo, oid: e.oid), '$path/');
+        } else if (e.filemode == g2.GitFilemode.blob ||
+            e.filemode == g2.GitFilemode.blobExecutable) {
+          out.add(TreeFile(path, e.oid.sha));
+        }
+        // Links and submodules are not files Plumo syncs.
+      }
+    }
+
+    walk(_commit(revision).tree, '');
+    return out..sort((TreeFile a, TreeFile b) => a.path.compareTo(b.path));
+  }
+
   Uint8List content(String id) =>
       g2.Blob.lookup(repo: _repo, oid: g2.Oid.fromSHA(_repo, id)).contentBytes;
 

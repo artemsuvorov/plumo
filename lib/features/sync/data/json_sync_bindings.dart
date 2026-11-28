@@ -14,18 +14,7 @@ import '../../vaults/domain/vault.dart';
 import '../domain/sync_binding.dart';
 import '../domain/vault_identity.dart';
 
-/// The bindings' files, and what could not be read among them.
-final class BindingsRead {
-  const BindingsRead(this.bindings, this.problems);
-
-  final List<SyncBinding> bindings;
-
-  /// File name to reason, for bindings that cannot be used. They are kept,
-  /// never dropped or rewritten.
-  final Map<String, String> problems;
-}
-
-final class JsonSyncBindings {
+final class JsonSyncBindings implements SyncBindingStore {
   JsonSyncBindings(this.folder);
 
   static const int formatVersion = 1;
@@ -42,6 +31,7 @@ final class JsonSyncBindings {
   Future<void> closeForMove() => _gate.close();
 
   /// Every binding, in the order of their IDs. Reads only.
+  @override
   Future<BindingsRead> load() async {
     if (!await folder.exists()) {
       return const BindingsRead(<SyncBinding>[], <String, String>{});
@@ -68,6 +58,7 @@ final class JsonSyncBindings {
   }
 
   /// Writes [binding], replacing its earlier version atomically.
+  @override
   Future<void> save(SyncBinding binding) => _gate.run(() async {
     await folder.create(recursive: true);
     final String text = const JsonEncoder.withIndent('  ')

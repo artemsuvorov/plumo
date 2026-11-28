@@ -58,7 +58,10 @@ final class SyncBinding {
   /// Never carries credentials (ADR-017, section 8).
   final String? remoteUrl;
 
-  /// The first revision of the vault's history, once there is one.
+  /// The first revision of this device's history: the first upload's
+  /// revision, or the revision a first download brought. Later revisions
+  /// descend from it; one that does not means the history was reset
+  /// (ADR-015, section 4).
   final String? firstRevision;
 
   /// The last revision the remote confirmed (ADR-015, section 4).
@@ -114,4 +117,23 @@ final class SyncBinding {
 
   @override
   String toString() => 'SyncBinding($bindingId, ${vaultId.value})';
+}
+
+/// The bindings on this device, and those that could not be read.
+final class BindingsRead {
+  const BindingsRead(this.bindings, this.problems);
+
+  final List<SyncBinding> bindings;
+
+  /// File name to reason, for bindings that cannot be used. They are kept,
+  /// never dropped or rewritten.
+  final Map<String, String> problems;
+}
+
+/// Where this device keeps its bindings.
+abstract interface class SyncBindingStore {
+  Future<BindingsRead> load();
+
+  /// Writes [binding], replacing its earlier version atomically.
+  Future<void> save(SyncBinding binding);
 }
