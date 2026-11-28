@@ -158,8 +158,14 @@ final class FakeSyncHooks implements SyncHooks {
   Future<Map<String, String>> recountOffers() async =>
       Map<String, String>.of(offers);
 
+  /// Runs while the step saves open notes, before its fetch.
+  void Function()? onSave;
+
   @override
-  Future<void> saveOpenNotes() async => saves++;
+  Future<void> saveOpenNotes() async {
+    saves++;
+    onSave?.call();
+  }
 
   /// Every path sync reported as written, in order.
   final List<String> changed = <String>[];

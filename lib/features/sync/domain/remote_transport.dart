@@ -164,6 +164,7 @@ final class TransferCancellation {
   bool _requested = false;
   bool _started = false;
   final List<void Function()> _listeners = <void Function()>[];
+  final List<void Function()> _pushListeners = <void Function()>[];
 
   /// Whether the caller asked to cancel.
   bool get requested => _requested;
@@ -194,8 +195,15 @@ final class TransferCancellation {
       return false;
     }
     _started = true;
+    for (final void Function() listener in List.of(_pushListeners)) {
+      listener();
+    }
     return true;
   }
+
+  /// [listener] runs when a push starts, from which point [cancel] has no
+  /// effect: for showing Cancel as unavailable.
+  void onPushStart(void Function() listener) => _pushListeners.add(listener);
 
   /// For the transport: [listener] runs when [cancel] takes effect.
   void onCancel(void Function() listener) => _listeners.add(listener);

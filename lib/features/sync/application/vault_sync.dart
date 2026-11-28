@@ -1,0 +1,234 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import '../domain/conflict_resolution.dart';
+import '../domain/remote_transport.dart';
+import '../domain/sync_binding.dart';
+import '../domain/sync_record.dart';
+import '../../vaults/domain/vault.dart';
+import 'sync_step.dart';
+
+/// What a vault's sync is doing now.
+sealed class SyncActivity {
+  const SyncActivity();
+}
+
+/// No step is running.
+final class SyncIdle extends SyncActivity {
+  const SyncIdle({this.last, this.unpublished = false});
+
+  /// How the last step on this device in this session ended; null before
+  /// the first.
+  final SyncOutcome? last;
+
+  /// "Committed locally, not yet synced": this device holds changes the
+  /// remote may not have.
+  final bool unpublished;
+}
+
+/// A step is running.
+final class SyncRunning extends SyncActivity {
+  const SyncRunning({this.pushStarted = false, this.cancelRequested = false});
+
+  /// The native push has started: from now on it cannot be cancelled, and
+  /// it runs to its own end (owner, 2026-11-25).
+  final bool pushStarted;
+
+  /// Cancel was asked for and took effect; the step stops at its next
+  /// cancellation point.
+  final bool cancelRequested;
+
+  /// Whether Cancel can still take effect.
+  bool get canCancel => !pushStarted && !cancelRequested;
+}
+
+/// The sync of one bound vault on this device: one step at a time, its
+/// activity for the UI, and cancellation (doc 18). Every vault write goes
+/// through the step, and so through the vault's serialized storage.
+final class VaultSync {
+  VaultSync({
+    required this.vault,
+    required this.bindings,
+    required this.records,
+    required this._step,
+  });
+
+  final VaultId vault;
+  final SyncBindingStore bindings;
+  final SyncRecordStore records;
+  final SyncStep Function() _step;
+
+  // Synchronous, so that a push start is shown before the push runs on.
+  final StreamController<SyncActivity> _changes =
+      StreamController<SyncActivity>.broadcast(sync: true);
+  SyncActivity _activity = const SyncIdle();
+  TransferCancellation? _cancellation;
+  Future<Object?> _queue = Future<Object?>.value();
+  Future<SyncOutcome>? _running;
+  bool _closed = false;
+
+  SyncActivity get activity => _activity;
+  Stream<SyncActivity> get changes => _changes.stream;
+
+  void _set(SyncActivity a) {
+    _activity = a;
+    if (!_closed) {
+      _changes.add(a);
+    }
+  }
+
+  /// The vault's binding, or null when it is not bound on this device.
+  Future<SyncBinding?> binding() async {
+    for (final SyncBinding b in (await bindings.load()).bindings) {
+      if (b.vault == vault) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  /// The report of the last step that integrated something, kept across
+  /// restarts; null when there is none.
+  Future<SyncReport?> lastReport() async {
+    final SyncBinding? b = await binding();
+    return b == null ? null : records.lastReport(b.bindingId);
+  }
+
+  /// One work item at a time, in order.
+  /// Work queued after [close] does not run: a data-root move may be
+  /// under way, and nothing of sync may touch its area (ADR-016).
+  Future<T> _serial<T>(Future<T> Function() work) {
+    final Future<T> next = _queue.then((_) {
+      if (_closed) {
+        throw const SyncStopped();
+      }
+      return work();
+    });
+    _queue = next.then<Object?>((_) => null, onError: (Object _) => null);
+    return next;
+  }
+
+  /// Runs one sync, or joins the one running. [massDeletionConfirmed] is
+  /// the user's yes to the [SyncNeedsConfirmation] just shown.
+  Future<SyncOutcome> sync({bool massDeletionConfirmed = false}) {
+    final Future<SyncOutcome>? running = _running;
+    if (running != null) {
+      return running;
+    }
+    final Future<SyncOutcome> started = _serial(() async {
+      final SyncBinding? b = await binding();
+      if (b == null) {
+        throw StateError('$vault is not bound');
+      }
+      final TransferCancellation c = _cancellation = TransferCancellation()
+        ..onPushStart(() => _set(const SyncRunning(pushStarted: true)));
+      _set(const SyncRunning());
+      return _finish(
+        () => _step().run(
+          b,
+          cancellation: c,
+          massDeletionConfirmed: massDeletionConfirmed,
+        ),
+      );
+    });
+    _running = started;
+    return started.whenComplete(() => _running = null);
+  }
+
+  /// Asks the running step to stop. False when nothing can be cancelled
+  /// now: no step runs, or its push has started.
+  bool cancel() {
+    final TransferCancellation? c = _cancellation;
+    if (c == null || _activity is! SyncRunning || !c.cancel()) {
+      return false;
+    }
+    _set(const SyncRunning(cancelRequested: true));
+    return true;
+  }
+
+  /// Startup recovery (doc 18, "Recovery"): finishes or rolls back an
+  /// interrupted step before anything else of this vault's sync runs.
+  Future<SyncOutcome> recover() => _serial(() async {
+    final SyncBinding? b = await binding();
+    if (b == null) {
+      return const NothingToRecover();
+    }
+    _set(const SyncRunning());
+    return _finish(() => _step().recover(b));
+  });
+
+  /// Drops a blocked record so the next sync plans again (doc 18).
+  Future<void> retryBlocked() => _serial(() async {
+    final SyncBinding? b = await binding();
+    if (b != null) {
+      await _step().retryBlocked(b);
+      _set(SyncIdle(unpublished: await _unpublished(b)));
+    }
+  });
+
+  /// Resolves the conflict [conflictId] with [choice] (ADR-018, section 7).
+  Future<SyncOutcome> resolve(
+    String conflictId,
+    ResolutionChoice choice,
+    Map<String, Uint8List?> outcome,
+  ) => _serial(() async {
+    final SyncBinding? b = await binding();
+    if (b == null) {
+      throw StateError('$vault is not bound');
+    }
+    _set(const SyncRunning());
+    return _finish(
+      () => _step().resolve(
+        b,
+        conflictId: conflictId,
+        choice: choice,
+        outcome: outcome,
+      ),
+    );
+  });
+
+  Future<SyncOutcome> _finish(Future<SyncOutcome> Function() run) async {
+    SyncOutcome outcome;
+    try {
+      outcome = await run();
+    } finally {
+      _cancellation = null;
+    }
+    final SyncBinding? after = await binding();
+    _set(
+      SyncIdle(
+        last: outcome,
+        unpublished: after != null && await _unpublished(after),
+      ),
+    );
+    return outcome;
+  }
+
+  Future<bool> _unpublished(SyncBinding b) async {
+    try {
+      return await _step().hasUnpublished(b);
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Waits for the running step, then refuses new work: for a data-root
+  /// move (ADR-016) and for closing the vault. A running push is never
+  /// interrupted; a fetch is cancelled.
+  Future<void> close() async {
+    _cancellation?.cancel();
+    final Future<Object?> idle = _queue;
+    _closed = true;
+    await idle;
+    await _changes.close();
+  }
+}
+
+/// Sync of this vault was stopped ([VaultSync.close]): for a data-root
+/// move, or because the vault closed. Nothing ran.
+final class SyncStopped implements Exception {
+  const SyncStopped();
+
+  @override
+  String toString() => 'SyncStopped';
+}

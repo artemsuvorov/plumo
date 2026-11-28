@@ -1419,6 +1419,28 @@ final class SyncStep {
   // Publishing
   // -------------------------------------------------------------------------
 
+  /// Whether this device holds changes the remote may not have:
+  /// "committed locally, not yet synced". True after a push whose outcome
+  /// is uncertain, until a later sync settles it.
+  Future<bool> hasUnpublished(SyncBinding binding) async {
+    if (binding.uncertainPush != null) {
+      return true;
+    }
+    // The identity check runs before every Git call (ADR-015); a binding
+    // that is not ready is shown as such, not as unsynced.
+    if (await safety.readiness(binding) is! BindingReady ||
+        await safety.history(binding) is! HistoryIntact) {
+      return false;
+    }
+    final SyncBackend backend = await backends.open(binding);
+    try {
+      final Revision? tip = await backend.revisionOf(binding.target);
+      return tip != null && tip.id != binding.lastPushed;
+    } finally {
+      await backend.close();
+    }
+  }
+
   /// Sends the target when the remote does not have it yet. A refusal is
   /// returned for a new step; an uncertain outcome is recorded first.
   Future<PushOutcome?> _publish(
