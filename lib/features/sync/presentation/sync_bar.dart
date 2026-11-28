@@ -15,6 +15,7 @@ class SyncBar extends StatelessWidget {
     required this.status,
     this.conflicts = 0,
     this.onOpenConflicts,
+    this.localOnly = 0,
   });
 
   final SyncStatusController status;
@@ -22,6 +23,9 @@ class SyncBar extends StatelessWidget {
   /// How many conflicts need a choice.
   final int conflicts;
   final VoidCallback? onOpenConflicts;
+
+  /// How many files of the vault stay on this device only.
+  final int localOnly;
 
   Future<void> _sync(BuildContext context) async {
     final SyncOutcome outcome = await status.syncNow();
@@ -89,6 +93,28 @@ class SyncBar extends StatelessWidget {
                     detail,
                     key: const ValueKey<String>('sync detail'),
                     style: type.small.copyWith(color: colors.textMuted),
+                  ),
+                ),
+              if (localOnly > 0)
+                Tooltip(
+                  message: localOnlyExplanation,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        PlumoIcons.notSynced,
+                        size: PlumoDensity.of(context).iconSize,
+                        color: colors.textMuted,
+                      ),
+                      const SizedBox(width: Space.xs),
+                      Expanded(
+                        child: Text(
+                          localOnly == 1
+                              ? '1 file stays on this device only'
+                              : '$localOnly files stay on this device only',
+                          style: type.small.copyWith(color: colors.textMuted),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               Wrap(

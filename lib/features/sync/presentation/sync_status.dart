@@ -23,6 +23,11 @@ final class SyncStatusText {
 const String pushNotCancellable =
     'Sending has started and cannot be cancelled. It finishes on its own.';
 
+/// What "stays on this device only" means (owner, 2026-11-22).
+const String localOnlyExplanation =
+    'Only notes are synced for now. Attachments, other files, and notes '
+    'whose names cannot be used on every device stay on this device.';
+
 /// The words for the six failure kinds (M6, "Manual Sync and its
 /// states"): offline, connection, authentication, TLS, refused push, disk;
 /// and anything else.

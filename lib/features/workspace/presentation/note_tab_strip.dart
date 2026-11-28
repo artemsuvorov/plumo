@@ -7,6 +7,7 @@ import '../../notes/application/note_document.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../notes/presentation/note_pane.dart';
 import 'workspace_tabs.dart';
+import '../../sync/presentation/vault_marks.dart';
 
 /// The header of the main area: the open notes as tabs, and the controls
 /// of the active note at the end. There is no separate title row; the
@@ -300,11 +301,19 @@ class _TabViewState extends State<_TabView> {
               onDone: widget.onRenameDone,
             ),
           )
-        : Text(
-            _title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: text,
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  _title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text,
+                ),
+              ),
+              PathMarks(path: widget.tab.path, compact: true),
+            ],
           );
     return Listener(
       // A middle click closes a tab, as in browsers and editors.

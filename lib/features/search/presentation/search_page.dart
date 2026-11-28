@@ -9,6 +9,7 @@ import '../../index/domain/tag_summary.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../vaults/domain/vault_path.dart';
 import 'note_search.dart';
+import '../../sync/presentation/vault_marks.dart';
 
 /// Search on a phone: a full screen with the field in the top bar and the
 /// notes whose titles or text contain every word typed below, from the
@@ -143,6 +144,7 @@ class _SearchPageState extends State<SearchPage> {
                       fontWeight: hit.inTitle ? FontWeight.w600 : null,
                     ),
                   ),
+                  trailing: PathMarks(path: hit.note),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[

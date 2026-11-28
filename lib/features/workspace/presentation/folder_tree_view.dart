@@ -4,6 +4,7 @@ import '../../../design/design.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../vaults/domain/vault_path.dart';
 import 'folder_tree_controller.dart';
+import '../../sync/presentation/vault_marks.dart';
 
 /// An action offered on an entry of the tree.
 enum TreeAction {
@@ -253,6 +254,8 @@ class _TreeRowViewState extends State<_TreeRowView> {
                     ),
                     const SizedBox(width: Space.s),
                     Expanded(child: label),
+                    if (!_row.isFolder && !widget.renaming)
+                      PathMarks(path: _row.path, compact: true),
                     Opacity(
                       opacity: showMore ? 1 : 0,
                       child: ContextMenuButton(

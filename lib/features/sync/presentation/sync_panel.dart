@@ -67,6 +67,7 @@ class _SyncPanelState extends State<SyncPanel> {
   SyncStatusController? _status;
   StreamSubscription<SyncActivity>? _changes;
   int _conflicts = 0;
+  int _localOnly = 0;
 
   @override
   void didChangeDependencies() {
@@ -106,8 +107,17 @@ class _SyncPanelState extends State<SyncPanel> {
       return;
     }
     final ConflictState state = await sync.conflicts();
+    int localOnly = _localOnly;
+    try {
+      localOnly = await sync.localOnlyFiles();
+    } on Object {
+      // Shown as before; the count is a hint.
+    }
     if (mounted && identical(sync, _sync)) {
-      setState(() => _conflicts = state.unresolved.length);
+      setState(() {
+        _conflicts = state.unresolved.length;
+        _localOnly = localOnly;
+      });
     }
   }
 
@@ -134,6 +144,7 @@ class _SyncPanelState extends State<SyncPanel> {
     return SyncBar(
       status: status,
       conflicts: _conflicts,
+      localOnly: _localOnly,
       onOpenConflicts: () async {
         await openConflicts(context, sync);
         await _countConflicts();

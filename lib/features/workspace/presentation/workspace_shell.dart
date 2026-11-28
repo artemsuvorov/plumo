@@ -38,6 +38,8 @@ import '../domain/workspace_snapshot.dart';
 import 'workspace_keys.dart';
 import 'workspace_layout.dart';
 import 'workspace_tabs.dart';
+import '../../sync/application/conflict_state.dart';
+import '../../sync/presentation/vault_marks.dart';
 
 /// How long after a change the layout is saved.
 const Duration _saveDelay = Duration(milliseconds: 500);
@@ -365,6 +367,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       case VaultActionDone<NoteService>(:final NoteService value):
         final FolderTreeController tree = FolderTreeController(value);
         final FolderTreeController? old = _tree;
+        // Conflict and "not synced" marks of the open vault (M6).
+        VaultMarks.maybeOf(context)?.show(
+          load: () => readConflictState(value.storage),
+          sync: SyncScope.maybeOf(context)?.of(summary.vault.id),
+        );
         setState(() {
           _vault = summary;
           _notes = value;
@@ -442,7 +449,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       return;
     }
     await _saveLayoutNow();
+    if (!mounted) {
+      return;
+    }
     final FolderTreeController? old = _tree;
+    VaultMarks.maybeOf(context)?.clear();
     setState(() {
       _vault = null;
       _notes = null;

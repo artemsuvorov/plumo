@@ -6,6 +6,7 @@ import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../domain/conflict_resolution.dart';
 import '../domain/sync_hooks.dart';
+import '../domain/sync_scope.dart';
 import 'conflict_state.dart';
 import '../domain/remote_transport.dart';
 import '../domain/sync_binding.dart';
@@ -133,6 +134,28 @@ final class VaultSync implements SyncControls {
     final VaultPath p = VaultPath.parse(path);
     final VaultEntry? e = await storage.stat(p);
     return e == null || e.isDirectory ? null : storage.readBytes(p);
+  }
+
+  /// How many files of the vault sync leaves on this device: everything
+  /// but Markdown notes with portable names and `.plumo/` (attachments are
+  /// local-only until M10). Sync's own data under `.plumo/` is not counted.
+  Future<int> localOnlyFiles() async {
+    int count = 0;
+    Future<void> walk(VaultPath folder) async {
+      for (final VaultEntry e in await storage.list(folder)) {
+        final String path = e.path.toString();
+        if (e.isDirectory) {
+          if (path != '.plumo') {
+            await walk(e.path);
+          }
+        } else if (!isSyncedPath(path)) {
+          count++;
+        }
+      }
+    }
+
+    await walk(VaultPath.root);
+    return count;
   }
 
   /// Writes a removed version back (ADR-018, section 8): as a new note at

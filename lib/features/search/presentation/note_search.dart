@@ -9,6 +9,7 @@ import '../../index/domain/tag_summary.dart';
 import '../../notes/domain/entry_name.dart';
 import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_path.dart';
+import '../../sync/presentation/vault_marks.dart';
 
 /// Where a search stands.
 enum NoteSearchState {
@@ -295,6 +296,7 @@ class SearchResultRow extends StatelessWidget {
                       ),
                     ),
                   ),
+                  PathMarks(path: hit.note),
                   if (!hit.note.parent.isRoot) ...<Widget>[
                     const SizedBox(width: Space.s),
                     Flexible(

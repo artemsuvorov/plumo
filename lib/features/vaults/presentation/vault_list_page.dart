@@ -9,6 +9,9 @@ import '../domain/vault.dart';
 import '../domain/vault_path.dart';
 import 'vault_browser_page.dart';
 import 'vault_list_view_model.dart';
+import '../../sync/application/conflict_state.dart';
+import '../../sync/presentation/sync_panel.dart';
+import '../../sync/presentation/vault_marks.dart';
 
 /// Asks the user for an existing folder. Returns null when cancelled.
 typedef DirectoryPicker = Future<String?> Function();
@@ -211,6 +214,11 @@ class _VaultListPageState extends State<VaultListPage> {
     }
     switch (result) {
       case VaultActionDone<NoteService>(:final NoteService value):
+        // Conflict and "not synced" marks of the open vault (M6).
+        VaultMarks.maybeOf(context)?.show(
+          load: () => readConflictState(value.storage),
+          sync: SyncScope.maybeOf(context)?.of(summary.vault.id),
+        );
         final NavigatorState navigator = Navigator.of(context);
         final Route<void> listRoute = ModalRoute.of(context)! as Route<void>;
         await navigator.push(

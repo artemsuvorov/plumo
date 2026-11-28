@@ -35,6 +35,7 @@ import '../../links/application/link_suggestions.dart';
 import '../../search/domain/title_search.dart';
 import 'link_suggestion_views.dart';
 import 'find_bar.dart';
+import '../../sync/presentation/vault_marks.dart';
 
 export '../domain/editor_mode.dart';
 
@@ -1365,6 +1366,8 @@ class NotePaneState extends State<NotePane> {
                   (final NoteDocument document, _) => Column(
                     children: <Widget>[
                       _Notice(document: document),
+                      // In conflict, or a conflict's copy (ADR-018).
+                      NoteConflictBanner(path: document.path),
                       if (widget.showLinkOffers &&
                           widget.notes.linkUpdates != null)
                         LinkUpdateOfferBar(notes: widget.notes),

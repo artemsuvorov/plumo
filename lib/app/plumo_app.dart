@@ -13,6 +13,7 @@ import '../features/settings/domain/app_settings.dart';
 import '../features/sync/application/note_sync_hooks.dart';
 import '../features/sync/application/sync_services.dart';
 import '../features/sync/presentation/sync_panel.dart';
+import '../features/sync/presentation/vault_marks.dart';
 import '../features/vaults/application/vault_service.dart';
 import '../features/vaults/presentation/vault_list_page.dart';
 import '../features/vaults/presentation/vault_list_view_model.dart';
@@ -131,6 +132,9 @@ class _PlumoAppState extends State<PlumoApp> {
     relocationGuard: SyncServices.relocationReason,
   );
 
+  /// Marks of the vault shown, above every route (M6).
+  final VaultMarksController _marks = VaultMarksController();
+
   late final SettingsController _settings = SettingsController(
     widget.settingsStore ?? InMemoryAppSettingsStore(),
   );
@@ -156,6 +160,7 @@ class _PlumoAppState extends State<PlumoApp> {
   void dispose() {
     _vaults.dispose();
     _settings.dispose();
+    _marks.dispose();
     super.dispose();
   }
 
@@ -202,9 +207,10 @@ class _PlumoAppState extends State<PlumoApp> {
     );
     final DataLocation? location = widget.dataLocation;
     final SyncServices? sync = widget.sync;
+    final Widget marked = VaultMarks(marks: _marks, child: app);
     final Widget synced = sync == null
-        ? app
-        : SyncScope(services: sync, child: app);
+        ? marked
+        : SyncScope(services: sync, child: marked);
     final Widget scoped = location == null
         ? synced
         : DataLocationScope(location: location, child: synced);
