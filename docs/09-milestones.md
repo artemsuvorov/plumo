@@ -671,6 +671,14 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **In the step,** only a note both sides modified at the same path is merged, from its base, local, and remote versions in history. The same change on both sides needs no write. Every other change on both sides, and a merge that needs the user, still stops the step before its record, until conflict data (slice 8).
 - **Open notes:** `NoteService.checkOpenNotes` takes a merge, and the composition passes `mergeUnsavedWithSync`, the same engine with the note's last known file as the base. A clean merge becomes the note's text, still unsaved, and autosave writes it. Without a result, the note waits for the existing keep-mine or load-from-disk choice until the resolution views (slice 10).
 
+**Found in slice 8 (2026-11-28):**
+- **Every change on both sides is now handled** in the step: merged, the same on both sides, a certain rename with an edit (both apply at the new name), or one of ADR-018's conflicts (both modified, add vs. add, delete vs. edit either way, an uncertain rename vs. an edit, rename vs. rename). Only combinations outside ADR-018's cases still stop the step, such as a rename onto a path the other side added.
+- **Both renamed to the same name with different content** merges there from the base, or is a both-modified conflict at that name.
+- **The files of a conflict are planned writes of the record** in ADR-018's order: objects, the identity record, the copy, then the placed version, with a renamed-away destination removed. A kill at any of them recovers to exactly one record and one copy.
+- **A copy name already taken** by another file: no copy and no record are written, the versions are kept as objects, the note stays as this device had it, and the report lists the conflict under "the conflict copy could not be created". The record carries that list so a recovered report keeps it.
+- **A receiving device** takes the other device's files as they are when an incoming record holds its own version. With one remote this arrives as a fast-forward in practice, so the rule is a safeguard.
+- **Not covered yet:** copies of copies, more than two devices diverging at once, receiving devices in separate processes, and Windows path lengths (ADR-018, "Validation"); slice 12 takes up what can be tested before release.
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.

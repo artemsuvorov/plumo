@@ -18,6 +18,7 @@ import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../domain/commit_messages.dart';
+import '../domain/conflict_data.dart';
 import '../domain/history.dart';
 import '../domain/mass_deletion.dart';
 import '../domain/merge/three_way_merge.dart';
@@ -434,29 +435,118 @@ final class SyncStep {
     // Path to planned bytes; null deletes.
     final Map<String, Uint8List?> planned = <String, Uint8List?>{};
     final List<String> unsupported = <String>[];
+    final List<String> conflicts = <String>[];
+    final List<String> copiesBlocked = <String>[];
+
+    // Conflicts the other device already recorded: a side that is this
+    // device's own version means its files are the same logical conflict
+    // (ADR-018, section 10), taken as they come.
+    final List<ConflictRecord> incomingRecords = <ConflictRecord>[
+      for (final TreeChange c in incoming)
+        if (c.kind == TreeChangeKind.added &&
+            conflictIdOfRecordPath(c.newPath!) != null)
+          ?_tryRecord(await backend.content(c.newContent!)),
+    ];
+    bool recordedThere(TreeChange mine) => incomingRecords.any(
+      (ConflictRecord r) => r.sides.any(
+        (ConflictSide s) =>
+            s.path == mine.newPath &&
+            s.hash != null &&
+            mine.newContent != null &&
+            s.op != SideOp.deleted,
+      ),
+    );
+    Future<void> takeRemote(TreeChange c) async {
+      switch (c.kind) {
+        case TreeChangeKind.added || TreeChangeKind.modified:
+          planned[c.newPath!] = await backend.content(c.newContent!);
+        case TreeChangeKind.deleted:
+          planned[c.oldPath!] = null;
+        case TreeChangeKind.renamed:
+          planned[c.oldPath!] = null;
+          planned[c.newPath!] = await backend.content(c.newContent!);
+      }
+    }
+
+    Future<Uint8List?> bytesOf(String? id) async =>
+        id == null ? null : await backend.content(id);
+    SideOp opOf(TreeChange c) => switch (c.kind) {
+      TreeChangeKind.added => SideOp.added,
+      TreeChangeKind.modified => SideOp.modified,
+      TreeChangeKind.deleted => SideOp.deleted,
+      TreeChangeKind.renamed => SideOp.renamed,
+    };
+    Future<Version> versionOf(TreeChange c) async => (
+      op: opOf(c),
+      path: c.kind == TreeChangeKind.deleted ? null : c.newPath,
+      bytes: await bytesOf(c.newContent),
+    );
+
+    /// Plans the files of a detected conflict; false when its copy's name
+    /// is taken by another file, and nothing but its objects is written.
+    Future<void> recordConflict(
+      ConflictKind kind, {
+      required String? basePath,
+      required String? baseContent,
+      required TreeChange mine,
+      required TreeChange theirs,
+    }) async {
+      final ConflictWrites w = conflictWritesOf(
+        vaultId: binding.vaultId.value,
+        kind: kind,
+        basePath: basePath,
+        baseBytes: await bytesOf(baseContent),
+        a: await versionOf(mine),
+        b: await versionOf(theirs),
+      );
+      w.objects.forEach((String hash, Uint8List bytes) {
+        planned[objectPathOf(hash)] = bytes;
+      });
+      final VersionRef? copy = w.record.copy;
+      if (copy != null) {
+        final Uint8List? there = await _bytesAt(storage, copy.path!);
+        if (there != null && contentHash(there) != copy.hash) {
+          // Never written under another name (ADR-018, section 3): the
+          // versions are kept as objects, and the note stays as it is.
+          copiesBlocked.add(w.record.conflictId);
+          return;
+        }
+        planned[copy.path!] = w.copyBytes;
+      }
+      planned[recordPathOf(w.record.conflictId)] = w.record.encode();
+      planned[w.record.placed.path!] = w.placedBytes;
+      for (final String gone in w.deletions) {
+        planned[gone] = null;
+      }
+      conflicts.add(w.record.conflictId);
+    }
+
+    final Set<TreeChange> handled = <TreeChange>{};
     for (final TreeChange c in incoming) {
-      final List<TreeChange> clashes = <TreeChange>[
+      final List<TreeChange> clashes = <TreeChange>{
         for (final String path in <String?>[c.oldPath, c.newPath].nonNulls)
           ?localByPath[path],
-      ];
+      }.toList();
       if (clashes.isEmpty) {
-        switch (c.kind) {
-          case TreeChangeKind.added || TreeChangeKind.modified:
-            planned[c.newPath!] = await backend.content(c.newContent!);
-          case TreeChangeKind.deleted:
-            planned[c.oldPath!] = null;
-          case TreeChangeKind.renamed:
-            planned[c.oldPath!] = null;
-            planned[c.newPath!] = await backend.content(c.newContent!);
-        }
+        await takeRemote(c);
         continue;
       }
       final TreeChange mine = clashes.first;
+      if (clashes.length > 1 || !handled.add(mine)) {
+        unsupported.add(c.newPath ?? c.oldPath!);
+        continue;
+      }
       if (_sameOutcome(c, mine)) {
         continue; // Both made the same change: nothing to write.
       }
-      if (c.kind == TreeChangeKind.modified &&
-          mine.kind == TreeChangeKind.modified &&
+      if (recordedThere(mine)) {
+        await takeRemote(c);
+        continue;
+      }
+      final TreeChangeKind lk = mine.kind;
+      final TreeChangeKind rk = c.kind;
+      if (lk == TreeChangeKind.modified &&
+          rk == TreeChangeKind.modified &&
           c.newPath == mine.newPath) {
         final MergeResult merged = threeWayMerge(
           MergeInput(
@@ -469,10 +559,94 @@ final class SyncStep {
         );
         if (merged is CleanMerge) {
           planned[c.newPath!] = merged.bytes;
-          continue;
+        } else {
+          await recordConflict(
+            ConflictKind.bothModified,
+            basePath: c.oldPath,
+            baseContent: c.oldContent,
+            mine: mine,
+            theirs: c,
+          );
         }
+      } else if (lk == TreeChangeKind.added &&
+          rk == TreeChangeKind.added &&
+          c.newPath == mine.newPath) {
+        await recordConflict(
+          ConflictKind.addVsAdd,
+          basePath: null,
+          baseContent: null,
+          mine: mine,
+          theirs: c,
+        );
+      } else if ((lk == TreeChangeKind.deleted) !=
+              (rk == TreeChangeKind.deleted) &&
+          mine.oldPath == c.oldPath) {
+        // Delete vs. edit, either way: always a conflict (owner,
+        // 2026-11-21); the edit stays, the deletion is only recorded.
+        await recordConflict(
+          ConflictKind.deleteVsEdit,
+          basePath: c.oldPath,
+          baseContent: c.oldContent ?? mine.oldContent,
+          mine: mine,
+          theirs: c,
+        );
+      } else if ((lk == TreeChangeKind.renamed) !=
+              (rk == TreeChangeKind.renamed) &&
+          (lk == TreeChangeKind.modified || rk == TreeChangeKind.modified) &&
+          mine.oldPath == c.oldPath) {
+        final TreeChange renamer = lk == TreeChangeKind.renamed ? mine : c;
+        final TreeChange editor = lk == TreeChangeKind.renamed ? c : mine;
+        if (renamer.oldContent == renamer.newContent) {
+          // A certain rename: the edit applies at the new name.
+          planned[renamer.newPath!] = await backend.content(editor.newContent!);
+          planned[renamer.oldPath!] = null;
+        } else {
+          await recordConflict(
+            ConflictKind.renameVsEdit,
+            basePath: c.oldPath,
+            baseContent: c.oldContent,
+            mine: mine,
+            theirs: c,
+          );
+        }
+      } else if (lk == TreeChangeKind.renamed &&
+          rk == TreeChangeKind.renamed &&
+          mine.oldPath == c.oldPath) {
+        if (mine.newPath == c.newPath) {
+          // Both renamed to one name with different contents: their edits
+          // merge there, from the base.
+          final MergeResult merged = threeWayMerge(
+            MergeInput(
+              path: c.newPath!,
+              base: await backend.content(c.oldContent!),
+              local: await backend.content(mine.newContent!),
+              remote: await backend.content(c.newContent!),
+            ),
+            frontMatter: frontMatter,
+          );
+          if (merged is CleanMerge) {
+            planned[c.newPath!] = merged.bytes;
+          } else {
+            await recordConflict(
+              ConflictKind.bothModified,
+              basePath: c.oldPath,
+              baseContent: c.oldContent,
+              mine: mine,
+              theirs: c,
+            );
+          }
+        } else {
+          await recordConflict(
+            ConflictKind.renameVsRename,
+            basePath: c.oldPath,
+            baseContent: c.oldContent,
+            mine: mine,
+            theirs: c,
+          );
+        }
+      } else {
+        unsupported.add(c.newPath ?? c.oldPath!);
       }
-      unsupported.add(c.newPath ?? c.oldPath!);
     }
     if (unsupported.isNotEmpty) {
       return SyncNotStarted(
@@ -536,6 +710,7 @@ final class SyncStep {
       touched: touched,
       offersBefore: await hooks.pendingOffers(),
       state: RecordState.prepared,
+      copiesBlocked: copiesBlocked,
     );
     await records.save(record, versions: versions);
     fail('prepared');
@@ -573,12 +748,20 @@ final class SyncStep {
     return true;
   }
 
+  static ConflictRecord? _tryRecord(Uint8List bytes) {
+    try {
+      return ConflictRecord.decode(bytes);
+    } on Object {
+      return null; // Not a record this Plumo can read: an ordinary file.
+    }
+  }
+
   static bool _scoped(TreeChange c) =>
       (c.oldPath == null || isSyncedPath(c.oldPath!)) &&
       (c.newPath == null || isSyncedPath(c.newPath!));
 
   /// ADR-018's order: conflict objects, records, resolution events, the
-  /// rest of `.plumo/`, then the notes.
+  /// rest of `.plumo/`, then copies, then the other notes.
   static List<String> _writeOrder(Iterable<String> paths) {
     int rank(String p) => p.startsWith('.plumo/conflicts/objects/')
         ? 0
@@ -588,7 +771,9 @@ final class SyncStep {
         ? 1
         : p.startsWith('.plumo/')
         ? 3
-        : 4;
+        : looksLikeCopy(p)
+        ? 4
+        : 5;
     return paths.toList()..sort((String a, String b) {
       final int r = rank(a).compareTo(rank(b));
       return r != 0 ? r : a.compareTo(b);
@@ -763,6 +948,12 @@ final class SyncStep {
         for (final MapEntry<String, String> a in after.entries)
           if (!r.offersBefore.containsKey(a.key)) a.key: 'new: ${a.value}',
       },
+      conflicts: <String>[
+        for (final TouchedPath t in r.touched)
+          if (t.original == null && conflictIdOfRecordPath(t.path) != null)
+            conflictIdOfRecordPath(t.path)!,
+      ],
+      copiesBlocked: r.copiesBlocked,
       completedAfterInterruption: afterInterruption,
     );
     await records.saveReport(r.bindingId, report);

@@ -64,6 +64,7 @@ final class SyncRecord {
     required this.state,
     this.result,
     this.blockedPaths = const <String>[],
+    this.copiesBlocked = const <String>[],
   });
 
   final RecordKind kind;
@@ -97,6 +98,10 @@ final class SyncRecord {
   /// For a blocked record, the paths another program changed.
   final List<String> blockedPaths;
 
+  /// Conflicts whose copy could not be created because its name was taken
+  /// (ADR-018, section 3): only their objects are written.
+  final List<String> copiesBlocked;
+
   /// The anchor that keeps [result] reachable until the step ends.
   String get anchor => 'sync/$stepId';
 
@@ -117,6 +122,7 @@ final class SyncRecord {
     state: state,
     result: result ?? this.result,
     blockedPaths: blockedPaths ?? this.blockedPaths,
+    copiesBlocked: copiesBlocked,
   );
 
   List<int> encode() => utf8.encode(
@@ -134,6 +140,7 @@ final class SyncRecord {
       'state': state.name,
       'result': result,
       'blockedPaths': blockedPaths,
+      'copiesBlocked': copiesBlocked,
     })}\n',
   );
 
@@ -170,6 +177,11 @@ final class SyncRecord {
         for (final Object? p in json['blockedPaths']! as List<Object?>)
           p! as String,
       ],
+      copiesBlocked: <String>[
+        for (final Object? p
+            in (json['copiesBlocked'] as List<Object?>?) ?? const <Object?>[])
+          p! as String,
+      ],
     );
   }
 }
@@ -184,6 +196,8 @@ final class SyncReport {
     required this.changed,
     required this.deleted,
     required this.offers,
+    this.conflicts = const <String>[],
+    this.copiesBlocked = const <String>[],
     this.completedAfterInterruption = false,
   });
 
@@ -196,12 +210,19 @@ final class SyncReport {
   /// offered, no broken links left`, or `new: …`.
   final Map<String, String> offers;
 
+  /// The conflicts the step recorded, by ID (ADR-018).
+  final List<String> conflicts;
+
+  /// Conflicts whose copy could not be created: "the conflict copy could
+  /// not be created" (ADR-018, section 3).
+  final List<String> copiesBlocked;
+
   /// The step was finished by recovery after an interruption: the UI says
   /// so (doc 16, "Interrupted sync").
   final bool completedAfterInterruption;
 
   List<int> encode() => utf8.encode(
-    '${const JsonEncoder.withIndent('  ').convert(<String, Object?>{'format': syncRecordFormat, 'stepId': stepId, 'added': added, 'changed': changed, 'deleted': deleted, 'offers': offers, 'completedAfterInterruption': completedAfterInterruption})}\n',
+    '${const JsonEncoder.withIndent('  ').convert(<String, Object?>{'format': syncRecordFormat, 'stepId': stepId, 'added': added, 'changed': changed, 'deleted': deleted, 'offers': offers, 'conflicts': conflicts, 'copiesBlocked': copiesBlocked, 'completedAfterInterruption': completedAfterInterruption})}\n',
   );
 
   static SyncReport decode(List<int> bytes) {
@@ -220,6 +241,10 @@ final class SyncReport {
             in (m['offers']! as Map<String, Object?>).entries)
           e.key: e.value! as String,
       },
+      conflicts: m['conflicts'] == null ? const <String>[] : list('conflicts'),
+      copiesBlocked: m['copiesBlocked'] == null
+          ? const <String>[]
+          : list('copiesBlocked'),
       completedAfterInterruption: m['completedAfterInterruption']! as bool,
     );
   }

@@ -185,7 +185,7 @@ void main() {
       expect(synced(a), synced(b));
     });
 
-    test('front matter the merge would break stops the step', () async {
+    test('front matter the merge would break is a conflict', () async {
       const String base = '---\na: 1\nx: 2\ny: 3\n---\nbody\n';
       writeText(a.folder, 'fm.md', base);
       await sync(a);
@@ -205,37 +205,12 @@ void main() {
 
       final SyncOutcome outcome = await sync(b);
 
-      expect(
-        (outcome as SyncNotStarted).reason,
-        SyncStopReason.changedOnBothSides,
-      );
-      expect(outcome.detail, <String>['fm.md']);
-      expect(synced(b), before);
+      // Not merged: a conflict with both versions kept (slice 8).
+      expect((outcome as SyncDone).report!.conflicts, hasLength(1));
+      expect(synced(b), isNot(before));
+      expect(File(p.join(b.folder, 'fm.md')).existsSync(), isTrue);
     });
   });
-
-  test(
-    'a note changed on both devices stops the step and changes nothing',
-    () async {
-      writeText(a.folder, 'n0.md', 'A\n');
-      writeText(b.folder, 'n0.md', 'B\n');
-      await sync(a);
-      final Map<String, List<int>> before = synced(b);
-
-      final SyncOutcome outcome = await sync(b);
-
-      expect(
-        (outcome as SyncNotStarted).reason,
-        SyncStopReason.changedOnBothSides,
-      );
-      expect(outcome.detail, <String>['n0.md']);
-      expect(synced(b), before);
-      expect(
-        await b.records.load((await bindingOf(b)).bindingId),
-        isA<NoRecord>(),
-      );
-    },
-  );
 
   group('the mass-deletion guard', () {
     test('asks before a local deletion of most notes is recorded', () async {
@@ -489,7 +464,11 @@ void main() {
       // A blocked record stops every later sync until the user acts.
       expect(await sync(b), isA<SyncBlocked>());
       await b.step().retryBlocked(bound);
-      expect(await sync(b), isA<SyncNotStarted>(), reason: 'both changed');
+      // Retried from the current files: both added Added.md, so it is a
+      // conflict with both versions kept.
+      final SyncOutcome retried = await sync(b);
+      expect((retried as SyncDone).report!.conflicts, hasLength(1));
+      expect(File(p.join(b.folder, 'Added.md')).existsSync(), isTrue);
     });
 
     test('an unreadable record is reported and kept, never guessed', () async {
