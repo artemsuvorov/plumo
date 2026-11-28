@@ -97,6 +97,13 @@ class _GatedReads implements VaultStorage {
 class _FailingStore implements IndexStore {
   _FailingStore(this.inner);
 
+  @override
+  void replaceConflictCopies(Set<VaultPath> copies) =>
+      _guard(() => inner.replaceConflictCopies(copies));
+
+  @override
+  Set<VaultPath> conflictCopies() => _guard(inner.conflictCopies);
+
   final IndexStore inner;
   Object? failWith;
 

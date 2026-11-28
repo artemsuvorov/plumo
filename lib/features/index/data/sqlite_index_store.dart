@@ -28,7 +28,7 @@ final class SqliteIndexStore implements IndexStore {
   SqliteIndexStore._(this._db);
 
   /// 3: tags (ADR-019).
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 4;
 
   final Database _db;
 
@@ -122,6 +122,7 @@ final class SqliteIndexStore implements IndexStore {
       );
       CREATE INDEX tags_note ON tags(note);
       CREATE INDEX tags_key ON tags(key);
+      CREATE TABLE conflict_copies(path TEXT PRIMARY KEY);
       CREATE VIRTUAL TABLE notes_fts USING fts5(
         title, body, tokenize = 'unicode61 remove_diacritics 2'
       );
@@ -177,6 +178,7 @@ final class SqliteIndexStore implements IndexStore {
       _db.execute('DELETE FROM links');
       _db.execute('DELETE FROM headings');
       _db.execute('DELETE FROM notes');
+      _db.execute('DELETE FROM conflict_copies');
     });
   }
 
@@ -343,9 +345,44 @@ final class SqliteIndexStore implements IndexStore {
   /// Every indexed note, ordered by path.
   @override
   List<VaultPath> notes() => <VaultPath>[
-    for (final Row row in _db.select('SELECT path FROM notes ORDER BY path'))
+    for (final Row row in _db.select(
+      'SELECT path FROM notes WHERE $_notACopy ORDER BY path',
+    ))
       VaultPath.parse(row.columnAt(0) as String),
   ];
+
+  /// Conflict copies are left out of every list a link or a suggestion
+  /// draws from (ADR-018, section 6).
+  static const String _notACopy =
+      'path NOT IN (SELECT path FROM conflict_copies)';
+
+  @override
+  void replaceConflictCopies(Set<VaultPath> copies) {
+    _db.execute('BEGIN');
+    try {
+      _db.execute('DELETE FROM conflict_copies');
+      final PreparedStatement insert = _db.prepare(
+        'INSERT INTO conflict_copies(path) VALUES (?)',
+      );
+      try {
+        for (final VaultPath p in copies) {
+          insert.execute(<Object>['$p']);
+        }
+      } finally {
+        insert.close();
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  @override
+  Set<VaultPath> conflictCopies() => <VaultPath>{
+    for (final Row row in _db.select('SELECT path FROM conflict_copies'))
+      VaultPath.parse(row.columnAt(0) as String),
+  };
 
   /// The notes a wiki-link [target] can name, by ADR-011 section 4,
   /// through the stored keys: a path's whole key, else a unique suffix at
@@ -363,9 +400,10 @@ final class SqliteIndexStore implements IndexStore {
     ]..sort((VaultPath a, VaultPath b) => '$a'.compareTo('$b'));
     if (!t.contains('/')) {
       return paths(
-        _db.select('SELECT path FROM notes WHERE title_key = ?', <Object>[
-          nameKey(_withoutExtension(t)),
-        ]),
+        _db.select(
+          'SELECT path FROM notes WHERE title_key = ? AND $_notACopy',
+          <Object>[nameKey(_withoutExtension(t))],
+        ),
       );
     }
     final List<String> segments = (t.startsWith('/') ? t.substring(1) : t)
@@ -382,7 +420,10 @@ final class SqliteIndexStore implements IndexStore {
       nameKey('$stem$noteExtension'),
     ].join('/');
     final List<VaultPath> exact = paths(
-      _db.select('SELECT path FROM notes WHERE path_key = ?', <Object>[key]),
+      _db.select(
+        'SELECT path FROM notes WHERE path_key = ? AND $_notACopy',
+        <Object>[key],
+      ),
     );
     if (exact.isNotEmpty) {
       return exact;
@@ -391,7 +432,7 @@ final class SqliteIndexStore implements IndexStore {
     return paths(
       _db.select(
         'SELECT path FROM notes WHERE length(path_key) > ? '
-        'AND substr(path_key, -?) = ?',
+        'AND substr(path_key, -?) = ? AND $_notACopy',
         <Object>[suffix.length, suffix.length, suffix],
       ),
     );
@@ -410,7 +451,8 @@ final class SqliteIndexStore implements IndexStore {
       "(l.target_kind = 'path' AND (l.target_key = t.stem_key OR "
       '(length(t.stem_key) > length(l.target_key) AND '
       "substr(t.stem_key, -length(l.target_key) - 1) = '/' || l.target_key)))"
-      ') ORDER BY s.path, l.position',
+      ') AND s.path NOT IN (SELECT path FROM conflict_copies) '
+      'ORDER BY s.path, l.position',
       <Object>[note.toString()],
     ))
       (
@@ -447,10 +489,14 @@ final class SqliteIndexStore implements IndexStore {
         'SELECT n.path, '
         '  f.rowid IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?) '
         '    AS in_title, '
-        "  snippet(notes_fts, 1, char(2), char(3), '…', 10) "
+        "  snippet(notes_fts, 1, char(2), char(3), '…', 10), "
+        '  n.path IN (SELECT path FROM conflict_copies) AS is_copy '
         'FROM notes_fts f JOIN notes n ON n.id = f.rowid '
         'WHERE notes_fts MATCH ? '
-        'ORDER BY in_title DESC, bm25(notes_fts, 10.0, 1.0), n.path '
+        // Copies are found, marked, and grouped after the other notes
+        // (ADR-018, section 6).
+        'ORDER BY is_copy, in_title DESC, bm25(notes_fts, 10.0, 1.0), '
+        'n.path '
         'LIMIT ?',
         <Object>['title : ($terms)', terms, limit],
       ))
@@ -458,6 +504,7 @@ final class SqliteIndexStore implements IndexStore {
           VaultPath.parse(row.columnAt(0) as String),
           inTitle: row.columnAt(1) == 1,
           marked: row.columnAt(2) as String? ?? '',
+          conflictCopy: row.columnAt(3) == 1,
         ),
     ];
   }
@@ -467,6 +514,7 @@ final class SqliteIndexStore implements IndexStore {
     VaultPath note, {
     required bool inTitle,
     required String marked,
+    bool conflictCopy = false,
   }) {
     final StringBuffer text = StringBuffer();
     final List<(int, int)> matched = <(int, int)>[];
@@ -500,6 +548,7 @@ final class SqliteIndexStore implements IndexStore {
       inTitle: inTitle,
       snippet: text.toString(),
       matched: matched,
+      conflictCopy: conflictCopy,
     );
   }
 

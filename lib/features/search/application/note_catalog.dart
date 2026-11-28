@@ -1,3 +1,4 @@
+import '../../sync/application/conflict_state.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../../vaults/domain/visible_entries.dart';
@@ -10,13 +11,15 @@ import '../../vaults/domain/visible_entries.dart';
 /// listed.
 Future<List<VaultPath>> listNotes(VaultStorage storage) async {
   final List<VaultPath> notes = <VaultPath>[];
+  // Conflict copies are never offered as notes (ADR-018, section 6).
+  final Set<VaultPath> copies = (await readConflictState(storage)).copies;
   final List<VaultPath> folders = <VaultPath>[VaultPath.root];
   while (folders.isNotEmpty) {
     final VaultPath folder = folders.removeLast();
     for (final VaultEntry entry in visibleEntries(await storage.list(folder))) {
       if (entry.isDirectory) {
         folders.add(entry.path);
-      } else {
+      } else if (!copies.contains(entry.path)) {
         notes.add(entry.path);
       }
     }

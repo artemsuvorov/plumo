@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../core/serial_task_queue.dart';
+import '../../sync/application/conflict_state.dart';
 import '../../vaults/domain/name_key.dart';
 import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
@@ -353,6 +354,9 @@ final class VaultIndexer {
 
   Future<void> _apply(VaultChange change) async {
     final IndexStore store = _store!;
+    if (_touchesConflicts(change)) {
+      await _refreshConflictCopies();
+    }
     switch (change) {
       case FileWritten(:final VaultPath path):
         if (isIndexedNotePath(path)) {
@@ -366,6 +370,22 @@ final class VaultIndexer {
       case EntryDeleted(:final VaultPath path):
         store.removeWithin(path);
     }
+  }
+
+  static bool _touchesConflicts(VaultChange change) => switch (change) {
+    FileWritten(:final VaultPath path) ||
+    FolderCreated(:final VaultPath path) ||
+    EntryDeleted(:final VaultPath path) => touchesConflictData(path),
+    EntryMoved(:final VaultPath from, :final VaultPath to) =>
+      touchesConflictData(from) || touchesConflictData(to),
+  };
+
+  /// Reads the vault's identity records and stores which files are
+  /// conflict copies (ADR-018, section 5). Records are read before the
+  /// copies they name, in every apply (ADR-018, section 6), so a copy is
+  /// never offered as an ordinary note once its record is known.
+  Future<void> _refreshConflictCopies() async {
+    _store!.replaceConflictCopies((await readConflictState(_storage)).copies);
   }
 
   /// The indexed notes at [path]: the note itself, or every note in the
@@ -501,6 +521,7 @@ final class VaultIndexer {
     if (batch.isNotEmpty) {
       store.putAll(batch);
     }
+    await _refreshConflictCopies();
     if (full) {
       store.markComplete();
       _dirty.clear();
@@ -531,6 +552,7 @@ final class VaultIndexer {
     if (batch.isNotEmpty) {
       store.putAll(batch);
     }
+    await _refreshConflictCopies();
     store.markComplete();
     _rebuilding = false;
     _dirty.clear();

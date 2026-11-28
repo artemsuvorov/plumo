@@ -8,6 +8,7 @@ final class SearchHit {
     required this.inTitle,
     required this.snippet,
     required this.matched,
+    this.conflictCopy = false,
   });
 
   final VaultPath note;
@@ -21,6 +22,10 @@ final class SearchHit {
 
   /// The ranges of [snippet] that matched.
   final List<(int, int)> matched;
+
+  /// A conflict copy: shown marked, after the other notes (ADR-018,
+  /// section 6).
+  final bool conflictCopy;
 
   @override
   String toString() => '$note${inTitle ? ' (title)' : ''}';

@@ -86,6 +86,7 @@ class NoteService {
     String vault = '',
     LinkOfferStore? linkOffers,
     VaultScanner? linkScanner,
+    this.relocationGuard,
   }) : catalog = catalog ?? WalkingNoteCatalog(_storage),
        _scanner = linkScanner ?? InProcessVaultScanner(_storage) {
     if (linkJournals != null) {
@@ -156,6 +157,19 @@ class NoteService {
 
   /// The notes currently open for editing.
   final List<NoteDocument> _open = <NoteDocument>[];
+
+  /// Why [path] may not be renamed, moved, or deleted now, or null. Sync
+  /// passes one that refuses the files of an unresolved conflict and the
+  /// folders holding them (ADR-018, section 6): "Resolve the conflict
+  /// first."
+  final Future<String?> Function(VaultPath path)? relocationGuard;
+
+  Future<void> _guard(VaultPath path) async {
+    final String? reason = await relocationGuard?.call(path);
+    if (reason != null) {
+      throw NoteActionRejected(reason);
+    }
+  }
 
   /// After sync wrote or deleted [paths]: each open note among them looks
   /// at its file again (doc 16, "Editing during sync"). One without unsaved
@@ -237,6 +251,8 @@ class NoteService {
     if (path.isRoot) {
       throw EntryNotFound(path);
     }
+    // Deleting a conflict's file is offered only as a resolution.
+    await _guard(path);
     await _storage.barrier((VaultStorage inner) async {
       await inner.delete(path, recursive: true);
       for (final NoteDocument document in _openWithin(path)) {
@@ -264,6 +280,7 @@ class NoteService {
     if (from == to) {
       return from;
     }
+    await _guard(from);
     for (final NoteDocument document in _openWithin(from)) {
       if (!await document.flush()) {
         throw NoteActionRejected(

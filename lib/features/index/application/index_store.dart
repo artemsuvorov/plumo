@@ -57,6 +57,13 @@ abstract interface class IndexStore {
 
   Map<VaultPath, StoredFileState> fileStates();
   List<VaultPath> notes();
+
+  /// Replaces the set of conflict copies, the files identity records name
+  /// as copies (ADR-018, section 5). They stay indexed, for search, and
+  /// are left out of [notes], [candidates], and link sources.
+  void replaceConflictCopies(Set<VaultPath> copies);
+
+  Set<VaultPath> conflictCopies();
   List<VaultPath> candidates(String target);
 
   /// The links whose target key may name [note], in source order by

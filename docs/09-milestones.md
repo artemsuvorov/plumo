@@ -679,6 +679,13 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **A receiving device** takes the other device's files as they are when an incoming record holds its own version. With one remote this arrives as a fast-forward in practice, so the rule is a safeguard.
 - **Not covered yet:** copies of copies, more than two devices diverging at once, receiving devices in separate processes, and Windows path lengths (ADR-018, "Validation"); slice 12 takes up what can be tested before release.
 
+**Found in slice 9 (2026-11-28):**
+- **The index keeps the set of copies** from the identity records in `.plumo/conflicts/` (schema 4, so existing indexes rebuild). It reads them again on every change under that folder, and on each reconciliation and rebuild. Since a receiving device writes a record before its copy, the copy is marked before it is offered.
+- **A copy stays indexed for search** and is left out of everything a link or a suggestion draws from: the note list (`[[` suggestions and quick open), candidates (link resolution), and link sources (backlinks, and the offers counted from them). The folder walk that stands in for the index, and that the link updater's scanner uses, leaves copies out too. Search marks a copy and puts it after the other notes.
+- **Only a record makes a copy:** a file named like one without a record is an ordinary note, and becomes a copy when its record arrives.
+- **Renaming, moving, and deleting** a file of an unresolved conflict, or a folder holding one, is refused with "Resolve the conflict first." through `NoteService.relocationGuard`. Deleting is offered as a resolution instead (slice 10).
+- **Left to slice 10:** marking copies and conflicted notes in the tree, tabs, and search results. Wiring the guard into the app is slice 11's composition.
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.
