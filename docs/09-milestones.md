@@ -695,6 +695,13 @@ Deliverables:
 - Settings polish. The themes themselves are M3.5.
 - Documentation and release packaging, including MSIX behavior of the app data root if Plumo is packaged that way (ADR-016).
 - Portable mode (ADR-016, section 6): an explicit marker beside the executable, `data\` beside it as the root, an error state when it is not writable, and no trace on the machine. Deferred here by the owner (2026-11-22).
+- **Data-root validations left open at its acceptance (2026-11-28):**
+  - destination checks on real network shares, removable drives, and FAT32 or exFAT volumes;
+  - a move meeting a real full disk and a real permission failure (only injected error codes so far);
+  - a power-loss test on Android, and a written statement for Windows, where nothing beyond crash consistency is guaranteed (doc 10);
+  - real process-kill tests of a move on Android;
+  - Change data location performed by hand in the release app, to a second drive and back.
+- Fix `metadata_smoke_test` for the phone layout, the one integration test that fails on Android (it already did on `master` before the data-root milestone).
 
 Acceptance:
 - The end-to-end workflows are reliable on Windows and Android.
@@ -746,7 +753,21 @@ Estimate: 1–2 weeks (set at the end of M5, 2026-11-22), including the D-07 ADR
 
 **Order (owner, 2026-11-22):** after the metadata milestone and before M6. **A hard prerequisite of M6:** sync integration must not create persistent provider data under the old storage arrangement (`getApplicationSupportDirectory()`, the Roaming folder on Windows).
 
-Status: **specification approved by the owner (2026-11-22); in progress on the `data-root` branch (started 2026-11-28).** Its prerequisites, M5 and the metadata milestone, are complete.
+Status: **complete; accepted by the owner (2026-11-28).** All ten slices are built on the `data-root` branch and accepted. Specification approved 2026-11-22; built 2026-11-28. Its prerequisites, M5 and the metadata milestone, are complete, and M6 may now begin. The implementation plan for M6 is reviewed with the owner before any of it starts.
+
+Validation at acceptance (2026-11-28):
+- 1551 unit and widget tests; analyzer clean.
+- Windows: the whole integration suite on Windows desktop (76), and the Windows and Android release builds.
+- Real process kills on Windows at every persisted step of a move, during recovery, and at random moments of a copy (doc 10).
+- **Android baseline failure:** on the Android emulator (API 37), the whole integration suite passes except `metadata_smoke_test`. It fails the same way on `master` before the data-root work: on the phone layout it looks for the desktop panel's `SearchResultRow`. It is a test written for the Windows layout, to be fixed on its own, not a data-root regression.
+
+Not validated, carried to M8 (listed there):
+- real network, removable, and FAT32 or exFAT drives;
+- real disk-full and permission failures (injected error codes so far);
+- power loss: not tested, and on Windows not guaranteed beyond a crash;
+- real process kills on Android;
+- a change of data location performed by hand in the release app;
+- MSIX packaging and portable mode.
 
 Implementation slices (owner, 2026-11-28), one or more commits each:
 1. Bootstrap and marker model: formats, versions, root ID, move states, atomic writes, torn or newer files refused.
