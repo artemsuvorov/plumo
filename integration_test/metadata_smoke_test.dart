@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/features/markdown/presentation/properties_view.dart';
+import 'package:plumo/features/notes/domain/entry_name.dart';
 import 'package:plumo/features/notes/presentation/find_bar.dart';
 import 'package:plumo/features/notes/presentation/note_editor_page.dart';
 import 'package:plumo/features/search/presentation/note_search.dart';
@@ -113,14 +114,27 @@ void main() {
     expect(find.textContaining('status: draft   # kept as written'), findsOne);
     expect(find.text('Plan'), findsWidgets);
 
-    /// The notes search lists, once the index has them.
+    /// The titles of the notes search lists, once the index has them. The
+    /// desktop panel shows [SearchResultRow]s; a phone's [SearchPage] shows
+    /// list tiles.
     Future<List<String>> found() async {
-      await app.pumpUntilFound(find.byType(SearchResultRow));
+      if (app.workspace) {
+        await app.pumpUntilFound(find.byType(SearchResultRow));
+        return <String>[
+          for (final SearchResultRow r in tester.widgetList<SearchResultRow>(
+            find.byType(SearchResultRow),
+          ))
+            noteTitleOf(r.hit.note),
+        ];
+      }
+      final Finder tiles = find.descendant(
+        of: find.byType(SearchPage),
+        matching: find.byType(ListTile),
+      );
+      await app.pumpUntilFound(tiles);
       return <String>[
-        for (final SearchResultRow r in tester.widgetList<SearchResultRow>(
-          find.byType(SearchResultRow),
-        ))
-          r.hit.note.toString(),
+        for (final ListTile t in tester.widgetList<ListTile>(tiles))
+          (t.title! as Text).data!,
       ];
     }
 
@@ -139,7 +153,7 @@ void main() {
     // 3. A tag chip finds its notes, by key: #Work and #work.
     await tester.tap(find.text('#Work'));
     await tester.pumpAndSettle();
-    expect(await found(), <String>['Other.md', 'Plan.md']);
+    expect(await found(), <String>['Other', 'Plan']);
     // Labeled by the first occurrence by path: Other.md writes #work.
     expect(find.text('2 notes tagged #work'), findsOne);
     await closeSearch();
@@ -165,7 +179,7 @@ void main() {
         .first;
     await tester.tapAt(paragraph.localToGlobal(box.toRect().center));
     await tester.pumpAndSettle();
-    expect(await found(), <String>['Other.md', 'Plan.md']);
+    expect(await found(), <String>['Other', 'Plan']);
     await closeSearch();
 
     // 5. Find in note in Reading searches the properties block first.
@@ -218,7 +232,7 @@ void main() {
       await ctrlClick(at(text.substring(0, text.indexOf('#no') + 2)));
       expect(find.byType(SearchPanel), findsNothing);
       await ctrlClick(at(text.substring(0, text.indexOf('#todo') + 3)));
-      expect(await found(), <String>['Other.md', 'Plan.md']);
+      expect(await found(), <String>['Other', 'Plan']);
       await closeSearch();
     }
 
