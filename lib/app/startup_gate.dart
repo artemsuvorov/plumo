@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../design/design.dart';
 import '../features/data_root/application/data_root_manager.dart';
 import '../features/data_root/application/data_root_startup.dart';
+import '../features/data_root/application/destination_check.dart';
 import '../features/data_root/domain/data_area.dart';
 import '../features/data_root/domain/data_root_records.dart';
 import 'app_stores.dart';
@@ -20,9 +21,14 @@ class StartupGate extends StatefulWidget {
     required this.startup,
     required this.appFor,
     this.readOnlyStores = AppStores.readOnly,
+    this.pickFolder,
   });
 
   final AppStartup startup;
+
+  /// Lets the user choose a folder, or null where there is no picker;
+  /// setup then offers only what needs none.
+  final Future<String?> Function()? pickFolder;
 
   /// The app over a root startup found ready: stores are built here.
   final Widget Function(StartupReady ready) appFor;
@@ -61,6 +67,17 @@ class _StartupGateState extends State<StartupGate> {
     });
   }
 
+  /// Asks for a folder, then runs [step] with it; nothing if the user
+  /// cancels.
+  Future<void> _withFolder(
+    Future<StartupState> Function(String folder) step,
+  ) async {
+    final String? folder = await widget.pickFolder?.call();
+    if (folder != null && mounted) {
+      await _do(() => step(folder));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final Widget? app = _app;
@@ -78,6 +95,7 @@ class _StartupGateState extends State<StartupGate> {
       home: switch (state) {
         null => const _Waiting(),
         StartupVerifying() => VerificationScreen(
+          key: ObjectKey(state),
           state: state,
           readOnlyStores: (String root) =>
               widget.readOnlyStores(root, state.layout),
@@ -87,11 +105,22 @@ class _StartupGateState extends State<StartupGate> {
         StartupReady(notice: MoveNotice.undone) => MoveUndoneScreen(
           onContinue: () => setState(() => _app = widget.appFor(state)),
         ),
+        StartupSetupNeeded() => SetupScreen(
+          state: state,
+          working: _working,
+          canPick: widget.pickFolder != null,
+          onUseFound: () =>
+              _do(() => widget.startup.useExistingRoot(state.defaultRoot)),
+          onBrowse: () => _withFolder(widget.startup.useExistingRoot),
+          onMoveLegacy: () => _do(widget.startup.moveLegacyData),
+          onKeepLegacy: () => _do(widget.startup.useLegacyForNow),
+          onSetUpDefault: () => _do(widget.startup.setUpNewRoot),
+          onSetUpElsewhere: () => _withFolder(widget.startup.setUpNewRoot),
+        ),
         _ => StartupScreen(
           state: state,
           working: _working,
           onTryAgain: () => _do(widget.startup.run),
-          onSetUp: () => _do(widget.startup.setUpNewRoot),
         ),
       },
     );
@@ -111,21 +140,6 @@ class _Waiting extends StatelessWidget {
 ({String title, String body, String? path}) describeStartup(
   StartupState state,
 ) => switch (state) {
-  StartupSetupNeeded(:final String defaultRoot, defaultRootFound: false) => (
-    title: 'Set up Plumo',
-    body:
-        'Plumo keeps its settings and app data in a data folder on this '
-        'computer. Your notes stay in their own folders.',
-    path: defaultRoot,
-  ),
-  StartupSetupNeeded(:final String defaultRoot) => (
-    title: 'A Plumo data folder was found',
-    body:
-        'Plumo found an existing data folder. It is not used before '
-        'Plumo has checked it, which a later version of this screen offers. '
-        'Nothing in it has been changed.',
-    path: defaultRoot,
-  ),
   StartupAlreadyRunning() => (
     title: 'Plumo is already running',
     body: 'Close the other Plumo window, then try again.',
@@ -207,7 +221,8 @@ class _Waiting extends StatelessWidget {
     path: move.source.path,
   ),
   StartupReady() ||
-  StartupVerifying() => (title: 'Plumo', body: '', path: null),
+  StartupVerifying() ||
+  StartupSetupNeeded() => (title: 'Plumo', body: '', path: null),
 };
 
 /// A startup state that stops Plumo before its data opens.
@@ -216,13 +231,11 @@ class StartupScreen extends StatelessWidget {
     super.key,
     required this.state,
     required this.onTryAgain,
-    required this.onSetUp,
     this.working = false,
   });
 
   final StartupState state;
   final VoidCallback onTryAgain;
-  final VoidCallback onSetUp;
   final bool working;
 
   @override
@@ -230,9 +243,6 @@ class StartupScreen extends StatelessWidget {
     final ({String title, String body, String? path}) text = describeStartup(
       state,
     );
-    final bool setUp =
-        state is StartupSetupNeeded &&
-        !(state as StartupSetupNeeded).defaultRootFound;
     final ThemeData theme = Theme.of(context);
     return Scaffold(
       body: Center(
@@ -257,16 +267,10 @@ class StartupScreen extends StatelessWidget {
                 const SizedBox(height: Space.l),
                 Row(
                   children: <Widget>[
-                    if (setUp)
-                      FilledButton(
-                        onPressed: working ? null : onSetUp,
-                        child: const Text('Set up a new data folder'),
-                      )
-                    else
-                      FilledButton(
-                        onPressed: working ? null : onTryAgain,
-                        child: const Text('Try again'),
-                      ),
+                    FilledButton(
+                      onPressed: working ? null : onTryAgain,
+                      child: const Text('Try again'),
+                    ),
                     if (working) ...<Widget>[
                       const SizedBox(width: Space.m),
                       const SizedBox.square(
@@ -340,18 +344,22 @@ class _VerificationScreenState extends State<VerificationScreen> {
   @override
   Widget build(BuildContext context) {
     final RootValidation? result = _result;
+    final bool moved = widget.state.move != null;
+    final String data = moved ? 'The moved data' : 'The data in this folder';
+    final String after = moved
+        ? 'Plumo is moving back to its data as it was.'
+        : 'Plumo does not use it, and nothing was changed.';
     final String body = switch ((result, _failure)) {
       (null, null) =>
-        'Plumo is checking its moved data. Nothing is changed '
-            'while it checks.',
-      (_, final Object _) =>
-        'The moved data could not be checked. Plumo is moving back to its '
-            'data as it was.',
+        moved
+            ? 'Plumo is checking its moved data. Nothing is changed '
+                  'while it checks.'
+            : 'Plumo is checking the data in this folder before using it. '
+                  'Nothing is changed while it checks.',
+      (_, final Object _) => '$data could not be checked. $after',
       (final RootValidation r, _) when r.allowsSwitch =>
-        'The moved data passed every check.',
-      _ =>
-        'The moved data did not pass every check. Plumo is moving back to '
-            'its data as it was.',
+        '$data passed every check.',
+      _ => '$data did not pass every check. $after',
     };
     return Scaffold(
       body: Center(
@@ -366,7 +374,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
                 Semantics(
                   header: true,
                   child: Text(
-                    'Checking moved data',
+                    widget.state.move != null
+                        ? 'Checking moved data'
+                        : 'Checking the data folder',
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                 ),
@@ -426,4 +436,186 @@ class MoveUndoneScreen extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// What a setup problem tells the user, in plain terms.
+String describeSetupProblem(SetupProblem problem) => switch (problem.kind) {
+  SetupProblemKind.unavailable =>
+    'That folder is not there, or its drive is not connected.',
+  SetupProblemKind.notAFolder => 'That is not a folder.',
+  SetupProblemKind.notADataRoot => 'That folder does not hold Plumo data.',
+  SetupProblemKind.retired =>
+    "That folder was replaced when Plumo's data moved, and is no longer "
+        'used.',
+  SetupProblemKind.midMove =>
+    'That folder is in the middle of a move and cannot be used now.',
+  SetupProblemKind.busy => 'Another Plumo is using that folder.',
+  SetupProblemKind.inaccessible => 'That folder cannot be written.',
+  SetupProblemKind.newerPlumo =>
+    "That folder's data is from a newer Plumo. Update Plumo first.",
+  SetupProblemKind.notLocal =>
+    'Plumo keeps its data on a drive of this computer, not on a network '
+        'share.',
+  SetupProblemKind.reservedFolder => "That is one of Plumo's own folders.",
+  SetupProblemKind.failedChecks =>
+    'The data in that folder did not pass the checks. Nothing in it was '
+        'changed.',
+  SetupProblemKind.moveFailed =>
+    "Moving the earlier version's data did not succeed. It is unchanged; "
+        'you can try again, or keep using it as it is for now.',
+  SetupProblemKind.destinationRefused => switch (problem.destination) {
+    DestinationProblem.notEmpty ||
+    DestinationProblem.sourceFolder ||
+    DestinationProblem.vaultFolder =>
+      'That folder is not empty. Choose an empty or new folder.',
+    DestinationProblem.networkShare ||
+    DestinationProblem.notALocalDrive ||
+    DestinationProblem.notALocalPath =>
+      'Plumo keeps its data on a drive of this computer, not on a network '
+          'share.',
+    DestinationProblem.driveMissing || DestinationProblem.parentMissing =>
+      'That folder is not there, or its drive is not connected.',
+    DestinationProblem.notAFolder ||
+    DestinationProblem.isALink => 'That is not a folder.',
+    DestinationProblem.programFolder ||
+    DestinationProblem.bootstrapFolder => "That is one of Plumo's own folders.",
+    DestinationProblem.pathTooLong =>
+      "That folder's path is too long. Choose one closer to the top of "
+          'the drive.',
+    DestinationProblem.notEnoughSpace =>
+      'That drive does not have enough free space.',
+    DestinationProblem.notWritable || null => 'That folder cannot be written.',
+  },
+};
+
+/// Setup without a bootstrap (ADR-016, section 5; doc 09): what was
+/// found, and only explicit choices. Using an existing folder comes first
+/// and is the main action when one was found; a new data folder is never
+/// set up over one that is there.
+class SetupScreen extends StatelessWidget {
+  const SetupScreen({
+    super.key,
+    required this.state,
+    required this.canPick,
+    required this.onUseFound,
+    required this.onBrowse,
+    required this.onMoveLegacy,
+    required this.onKeepLegacy,
+    required this.onSetUpDefault,
+    required this.onSetUpElsewhere,
+    this.working = false,
+  });
+
+  final StartupSetupNeeded state;
+
+  /// Whether a folder picker is there for Browse and Elsewhere.
+  final bool canPick;
+  final VoidCallback onUseFound;
+  final VoidCallback onBrowse;
+  final VoidCallback onMoveLegacy;
+  final VoidCallback onKeepLegacy;
+  final VoidCallback onSetUpDefault;
+  final VoidCallback onSetUpElsewhere;
+  final bool working;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool found = state.defaultRootFound;
+    final bool legacy = state.legacyRoot != null;
+    VoidCallback? action(VoidCallback callback) => working ? null : callback;
+
+    // The first offered choice is the main one.
+    final List<(String, VoidCallback)> choices = <(String, VoidCallback)>[
+      if (found) ('Use the data folder found', onUseFound),
+      if (legacy) ('Move data from the earlier version', onMoveLegacy),
+      if (canPick) ('Browse for an existing data folder', onBrowse),
+      if (!found) ('Set up a new data folder', onSetUpDefault),
+      if (!found && canPick)
+        ('Set up a new data folder elsewhere', onSetUpElsewhere),
+    ];
+    final SetupProblem? problem = state.problem;
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.all(Space.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Set up Plumo',
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                  ),
+                  const SizedBox(height: Space.m),
+                  const Text(
+                    'Plumo keeps its settings and app data in a data folder '
+                    'on this computer. Your notes stay in their own folders.',
+                  ),
+                  if (found) ...<Widget>[
+                    const SizedBox(height: Space.m),
+                    const Text('A Plumo data folder was found:'),
+                    SelectableText(state.defaultRoot),
+                  ],
+                  if (legacy) ...<Widget>[
+                    const SizedBox(height: Space.m),
+                    const Text(
+                      'Data from an earlier version of Plumo was found. '
+                      'Moving it keeps your vaults and settings.',
+                    ),
+                  ],
+                  if (state.notice == MoveNotice.undone) ...<Widget>[
+                    const SizedBox(height: Space.m),
+                    const Text(
+                      "Moving the earlier version's data did not finish. It "
+                      'is unchanged, and nothing you did was lost.',
+                    ),
+                  ],
+                  if (problem != null) ...<Widget>[
+                    const SizedBox(height: Space.m),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        describeSetupProblem(problem),
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                    SelectableText(problem.path),
+                  ],
+                  const SizedBox(height: Space.l),
+                  for (int i = 0; i < choices.length; i++) ...<Widget>[
+                    if (i == 0)
+                      FilledButton(
+                        onPressed: action(choices[i].$2),
+                        child: Text(choices[i].$1),
+                      )
+                    else
+                      OutlinedButton(
+                        onPressed: action(choices[i].$2),
+                        child: Text(choices[i].$1),
+                      ),
+                    const SizedBox(height: Space.s),
+                  ],
+                  if (legacy)
+                    TextButton(
+                      onPressed: action(onKeepLegacy),
+                      child: const Text(
+                        'Keep using the earlier data as it is for now',
+                      ),
+                    ),
+                  if (working) const LinearProgressIndicator(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

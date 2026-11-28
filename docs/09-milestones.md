@@ -785,6 +785,17 @@ Clarifications found while building slice 7, the move state machine (2026-11-28)
 - **A recovery that cannot finish**, because a root is busy or missing, the source is no longer the original, or the copy cannot be deleted yet, keeps the record and the leases and shows "Plumo is finishing moving its data" with Try again. Nothing is opened normally until it finishes.
 - **The restart** is the startup protocol run again after the switch: it takes the locks again, finds `switched`, and opens the destination read-only for verification. How the app restarts after "Change data location" is slice 9's.
 
+Clarifications found while building slice 8, setup without a bootstrap (2026-11-28):
+- **Roaming data is no longer used by itself.** Without a bootstrap, startup shows setup whenever the Roaming folder holds earlier data. "Keep using the earlier data as it is for now" uses it in place for that run only and writes nothing; it is ADR-016, section 8's fallback when the move fails, and setup offers the move again at the next start.
+- **The Roaming move is an ordinary move.** It uses the same copy, verification, state machine, and recovery as any other move. The differences:
+  - **Layout:** it copies onto the data-root layout with the fixed mapping, and the copy is validated by the areas in that layout.
+  - **Bootstrap:** while the Roaming folder is in use, the bootstrap records it in the mode `legacy`. Undoing the move removes the bootstrap, since there was none before it.
+  - **Lock:** the Roaming folder has no marker, so its lock is taken without one. Its fixed place and the move's lease are the proof that it is the source.
+  - **Cleanup:** only Plumo's own areas, then the lease and the lock file, are deleted there. Other files in the folder stay, and so does the folder if it still holds anything.
+- **Adopting an existing folder** is checked in this order: its place, then its records read-only, then its lock, then its records again under the lock, then the read-only verification phase. The bootstrap is written only after every area passes, and only if none was written meanwhile. A folder that cannot be used gets nothing written into it, not even a lock file.
+- **A new data folder** at a chosen place passes the same destination checks as a move's destination: empty or new, local, not one of Plumo's own folders, short enough paths, enough space, and a probe write.
+- **A Roaming folder holding a lease without a bootstrap** is reported as in the middle of a move and is not offered.
+
 Scope:
 - **Windows data-root resolver and fixed bootstrap.**
   - `%LOCALAPPDATA%\Plumo\bootstrap.json` holds only what ADR-016, section 3, allows, and is never part of a data root.

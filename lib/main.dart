@@ -13,6 +13,7 @@ import 'core/directory_sync.dart';
 import 'design/font_licenses.dart';
 import 'features/data_root/application/data_root_startup.dart';
 import 'features/data_root/data/win32_known_folders.dart';
+import 'features/data_root/domain/data_area.dart';
 import 'features/links/data/isolate_vault_scanner.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/vaults/application/vault_service.dart';
@@ -36,6 +37,10 @@ Future<void> main() async {
       ? DataRootStartup.windows(
           knownFolders: Win32KnownFolders.system(),
           syncDirectory: platformDirectorySync(),
+          // Stores over a root only to prepare or validate its areas,
+          // for the move from the Roaming folder.
+          areasOver: (String root, AreaLayout layout) =>
+              AppStores.over(root, layout).manager,
         )
       // Android keeps its support directory and paths as they are.
       : DataRootStartup.android(
@@ -50,6 +55,7 @@ Future<void> main() async {
     StartupGate(
       startup: startup,
       appFor: (StartupReady ready) => _appOver(ready, documents),
+      pickFolder: Platform.isWindows ? getDirectoryPath : null,
     ),
   );
 }

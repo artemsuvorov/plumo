@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:plumo/app/app_stores.dart';
 import 'package:plumo/app/startup_gate.dart';
 import 'package:plumo/features/data_root/application/data_root_startup.dart';
+import 'package:plumo/features/data_root/application/destination_check.dart';
 import 'package:plumo/features/data_root/domain/data_area.dart';
 import 'package:plumo/features/data_root/domain/data_root_records.dart';
 
@@ -78,6 +79,7 @@ void main() {
     WidgetTester tester,
     AppStartup startup, {
     Future<AppStores> Function(String root, AreaLayout layout)? stores,
+    Future<String?> Function()? pickFolder,
   }) async {
     await tester.pumpWidget(
       StartupGate(
@@ -90,6 +92,7 @@ void main() {
           );
         },
         readOnlyStores: stores ?? AppStores.readOnly,
+        pickFolder: pickFolder,
       ),
     );
     await tester.pumpAndSettle();
@@ -106,37 +109,176 @@ void main() {
     expect(built, hasLength(1));
   });
 
-  testWidgets('a first launch is set up only on the user\'s choice', (
-    tester,
-  ) async {
-    final _ScriptedStartup startup = _ScriptedStartup(<StartupState>[
-      const StartupSetupNeeded(
-        defaultRoot: r'C:\L\Plumo\Data',
-        defaultRootFound: false,
-      ),
-    ], afterSetUp: const StartupReady(root: 'R', layout: AreaLayout.dataRoot));
-    await show(tester, startup);
-    expect(find.text('Set up Plumo'), findsOne);
-    expect(find.text(r'C:\L\Plumo\Data'), findsOne);
-    expect(startup.setUps, 0, reason: 'nothing is created by itself');
-    expect(built, isEmpty);
-    await tester.tap(find.text('Set up a new data folder'));
-    await tester.pumpAndSettle();
-    expect(startup.setUps, 1);
-    expect(find.text('The app'), findsOne);
-  });
-
-  testWidgets('a found root is never replaced from the setup screen', (
-    tester,
-  ) async {
-    await show(
-      tester,
-      _ScriptedStartup(<StartupState>[
-        const StartupSetupNeeded(defaultRoot: 'D', defaultRootFound: true),
-      ]),
+  group('setup', () {
+    const StartupReady ready = StartupReady(
+      root: 'R',
+      layout: AreaLayout.dataRoot,
     );
-    expect(find.text('Set up a new data folder'), findsNothing);
-    expect(find.text('Try again'), findsOne);
+    const StartupSetupNeeded fresh = StartupSetupNeeded(
+      defaultRoot: r'C:\L\Plumo\Data',
+      defaultRootFound: false,
+    );
+
+    testWidgets("a first launch is set up only on the user's choice", (
+      tester,
+    ) async {
+      final _ScriptedStartup startup = _ScriptedStartup(<StartupState>[
+        fresh,
+      ], afterSetUp: ready);
+      await show(tester, startup);
+      expect(find.text('Set up Plumo'), findsOne);
+      expect(startup.setUps, 0, reason: 'nothing is created by itself');
+      expect(built, isEmpty);
+      await tester.tap(find.text('Set up a new data folder'));
+      await tester.pumpAndSettle();
+      expect(startup.setUpAt, <String?>[null]);
+      expect(find.text('The app'), findsOne);
+    });
+
+    testWidgets('a new folder elsewhere, or an existing one, is picked', (
+      tester,
+    ) async {
+      final _ScriptedStartup startup = _ScriptedStartup(<StartupState>[
+        fresh,
+      ], afterSetUp: fresh)..afterUse = (String _) => fresh;
+      String? picked = r'D:\Plumo Data';
+      await show(tester, startup, pickFolder: () async => picked);
+      await tester.tap(find.text('Set up a new data folder elsewhere'));
+      await tester.pumpAndSettle();
+      expect(startup.setUpAt, <String?>[r'D:\Plumo Data']);
+      await tester.tap(find.text('Browse for an existing data folder'));
+      await tester.pumpAndSettle();
+      expect(startup.used, <String>[r'D:\Plumo Data']);
+      // Cancelling the picker does nothing.
+      picked = null;
+      await tester.tap(find.text('Browse for an existing data folder'));
+      await tester.pumpAndSettle();
+      expect(startup.used, hasLength(1));
+    });
+
+    testWidgets('without a folder picker, only the default is offered', (
+      tester,
+    ) async {
+      await show(tester, _ScriptedStartup(<StartupState>[fresh]));
+      expect(find.text('Browse for an existing data folder'), findsNothing);
+      expect(find.text('Set up a new data folder elsewhere'), findsNothing);
+      expect(find.text('Set up a new data folder'), findsOne);
+    });
+
+    testWidgets('a found folder is offered first and never replaced', (
+      tester,
+    ) async {
+      final _ScriptedStartup startup = _ScriptedStartup(<StartupState>[
+        const StartupSetupNeeded(defaultRoot: 'D', defaultRootFound: true),
+      ])..afterUse = (String _) => ready;
+      await show(tester, startup, pickFolder: () async => 'X');
+      expect(
+        find.widgetWithText(FilledButton, 'Use the data folder found'),
+        findsOne,
+      );
+      expect(find.text('Set up a new data folder'), findsNothing);
+      expect(find.text('Set up a new data folder elsewhere'), findsNothing);
+      await tester.tap(find.text('Use the data folder found'));
+      await tester.pumpAndSettle();
+      expect(startup.used, <String>['D']);
+      expect(find.text('The app'), findsOne);
+    });
+
+    testWidgets('earlier data is offered to move, or to keep for now', (
+      tester,
+    ) async {
+      final _ScriptedStartup startup =
+          _ScriptedStartup(<StartupState>[
+              const StartupSetupNeeded(
+                defaultRoot: 'D',
+                defaultRootFound: false,
+                legacyRoot: 'R',
+              ),
+            ])
+            ..afterLegacy = const StartupSetupNeeded(
+              defaultRoot: 'D',
+              defaultRootFound: false,
+              legacyRoot: 'R',
+            );
+      await show(tester, startup);
+      expect(
+        find.widgetWithText(FilledButton, 'Move data from the earlier version'),
+        findsOne,
+      );
+      await tester.tap(find.text('Move data from the earlier version'));
+      await tester.pumpAndSettle();
+      expect(startup.legacyMoves, 1);
+      await tester.tap(
+        find.text('Keep using the earlier data as it is for now'),
+      );
+      await tester.pumpAndSettle();
+      expect(startup.legacyKept, 1);
+    });
+
+    testWidgets('a refused choice says why, with its folder', (tester) async {
+      await show(
+        tester,
+        _ScriptedStartup(<StartupState>[
+          const StartupSetupNeeded(
+            defaultRoot: 'D',
+            defaultRootFound: false,
+            problem: SetupProblem(
+              SetupProblemKind.destinationRefused,
+              r'E:\Mine',
+              destination: DestinationProblem.notEmpty,
+            ),
+          ),
+        ]),
+      );
+      expect(
+        find.text('That folder is not empty. Choose an empty or new folder.'),
+        findsOne,
+      );
+      expect(find.text(r'E:\Mine'), findsOne);
+    });
+
+    testWidgets('an undone move of the earlier data is said', (tester) async {
+      await show(
+        tester,
+        _ScriptedStartup(<StartupState>[
+          const StartupSetupNeeded(
+            defaultRoot: 'D',
+            defaultRootFound: false,
+            legacyRoot: 'R',
+            notice: MoveNotice.undone,
+          ),
+        ]),
+      );
+      expect(
+        find.text(
+          "Moving the earlier version's data did not finish. It is "
+          'unchanged, and nothing you did was lost.',
+        ),
+        findsOne,
+      );
+    });
+
+    test('every problem has its own words', () {
+      for (final SetupProblemKind kind in SetupProblemKind.values) {
+        expect(
+          describeSetupProblem(SetupProblem(kind, 'p')),
+          isNotEmpty,
+          reason: '$kind',
+        );
+      }
+      for (final DestinationProblem problem in DestinationProblem.values) {
+        expect(
+          describeSetupProblem(
+            SetupProblem(
+              SetupProblemKind.destinationRefused,
+              'p',
+              destination: problem,
+            ),
+          ),
+          isNotEmpty,
+        );
+      }
+    });
   });
 
   group('every stopping state has its screen and Try again', () {
