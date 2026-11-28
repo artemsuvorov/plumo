@@ -14,7 +14,7 @@ These are intentionally unresolved. AI agents should not quietly turn them into 
 
 ## D-02 — One repository per vault vs one repository containing several vaults
 
-**Status: decided by the owner (2026-11-22), recorded in `docs/decisions/ADR-015-sync-repository-layout.md`.** One repository per vault, its Git directory in app support (bare on disk) and the vault folder as its working tree; no vault moves. One remote with a branch per vault stays an option; the default is decided in M7 because all vaults in one remote share its access permissions. The comparison of four layouts is in slice 3 of `docs/spikes/M5-git-backend.md`. The original question is kept below for context.
+**Status: decided by the owner (2026-11-22), recorded in `docs/decisions/ADR-015-sync-repository-layout.md`.** One repository per vault, its Git directory in app support (bare on disk) and the vault folder as its working tree; no vault moves. One remote with a branch per vault stays an option. **Default decided (owner, 2026-11-29): one private repository per vault** (ADR-015, section 5; ADR-017, open decision 1). The comparison of four layouts is in slice 3 of `docs/spikes/M5-git-backend.md`. The original question is kept below for context.
 
 **Owner preference:** one repository containing multiple vaults as separate folders may reduce onboarding/remote setup friction.
 

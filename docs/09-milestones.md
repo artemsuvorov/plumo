@@ -822,27 +822,113 @@ Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic
 
 ## M7 — GitHub authorization and repository provisioning
 
-**Goal:** remove manual Git configuration from the normal user journey.
+**Goal:** remove manual Git configuration from the normal user journey. A user connects GitHub from inside Plumo, picks or creates a private repository, and syncs a vault over HTTPS, on Windows and Android, without a Git client, a personal access token, or a client secret.
 
-**Design:** `docs/decisions/ADR-017-github-auth-and-provisioning.md` (Accepted 2026-11-22): GitHub App device flow without a client secret, permissions, provisioning, token storage, and the open decisions and validations for this milestone.
+Status: **plan approved by the owner (2026-11-29)**, its structure and all eight decisions, with the refinements below. Slices are built without per-slice approval; work stops only for a material architectural or security issue. Nothing is pushed.
 
-**Hard prerequisite from M6** (owner, 2026-11-29): no hosted sync on Windows before Plumo's patched libgit2 (ADR-014, section 8) is validated against the hosted provider. Every stall case must end near its timeout, with TLS verification on. M6 allows only remotes on this device (`isRemoteOnThisDevice` in `SyncServices`). M7 widens that rule to the provider's remotes only after the validation passes.
+**Prerequisites:**
+- **M6 complete** and fast-forwarded to `master`, with the Ubuntu libgit2 proof shown on CI after the first push (M6, "Acceptance as validated").
+- **Hard prerequisite from M6** (owner, 2026-11-29): no hosted sync on Windows before Plumo's patched libgit2 (ADR-014, section 8) is validated against the hosted provider. Every stall case must end near its timeout, with TLS verification on. M6 allows only remotes on this device (`isRemoteOnThisDevice` in `SyncServices`). M7 widens that rule to the provider's remotes only after the validation passes: slice 1 builds the gate, and slice 8 widens the rule through it.
+- **A registered GitHub App** (ADR-017, section 3) before the hosted end-to-end validation (slice 10). Registering it is the owner's action. Slices 1 to 9 do not need it: they run against a fake GitHub server and, for Git over HTTPS, a test-only token (decision 7).
 
-Deliverables (aligned with ADR-017 at the end of M5, 2026-11-22):
-- **"Connect GitHub"** through the GitHub App device flow, with the UX safeguards of ADR-017, section 1. There is no callback or redirect on either platform, and no client secret.
-- **Installation and authorization** as distinct steps (section 2).
-- **Tokens:** expiring user tokens and refresh tokens in platform secure storage, with serialized refresh and crash-safe persistence (section 6).
-- **Disconnect, revoke, and uninstall** as three distinct actions (section 7).
-- **Repositories:** list and select existing ones; create a private repository with Repository creation: write, never Administration (section 3); push Plumo's intended initial branch first, so that it becomes the default (section 5).
-- **The remote-layout default:** one remote per vault, or one shared remote with a branch per vault (ADR-015, section 5).
-- **Git transport** takes credentials only through the credential callback, never in URLs, logs, or the UI (section 8).
-- **The validations of ADR-017, section 9,** on both platforms in release builds, with git2dart (ADR-014).
+**Decided inputs:**
+- ADR-017: device flow, installation versus authorization, permissions, Git over HTTPS with the user token, default branch, tokens and storage, disconnect/revoke/uninstall, layering, the section 9 validations;
+- ADR-014: git2dart, the worker isolate, TLS (section 7), the patched Windows DLL (section 8);
+- ADR-015: one repository per vault, identity, relink, a branch per vault named `vaults/<vaultId>`;
+- ADR-016: the sync area; credentials never in the data root;
+- doc 18 and M6's sync step, record, recovery, and uncertain-push rules, unchanged.
 
-Acceptance:
-- On both platforms, the user can authorize, create or connect a remote, and sync without installing a Git client.
-- No client secret or token is embedded or logged.
+**Owner's refinements (2026-11-29),** recorded in ADR-017 ("Owner decisions for M7"):
+- Repositories are created with `private: true` sent explicitly, and the binding persists the repository's immutable numeric GitHub ID. Permissions are not broadened for organization creation without validating the minimum required set.
+- Windows Credential Manager with `CRED_PERSIST_LOCAL_MACHINE`, the 2,560-byte blob limit accounted for, the complete token pair in one entry, and no file or plaintext fallback.
+- Accounts are identified by the immutable numeric GitHub user ID.
+- The device flow requests `offline_access`. No client secret or private key in the app. Refresh is serialized, a rotated pair is persisted together, and an interrupted rotation is Reconnect required.
+- The DLL hash check looks at the binary actually loaded and gates hosted Windows sync only. It is a compatibility check, not a security boundary.
+- Dedicated, disposable test credentials; no secret in Git or in logs.
+- A local disconnect never claims to revoke Plumo's authorization on GitHub.
+- A project-owned organization owns the GitHub App.
 
-Estimate: 1–3 weeks; provider policy details may change this.
+**Decisions (approved by the owner, 2026-11-29):**
+1. **Remote layout default: one private repository per vault.** A repository is the only access boundary GitHub enforces (ADR-015, section 5), and on a new device the repository's name is what tells the user which vault it is (`.plumo/vault.json` carries no title). The data model keeps a shared remote with a branch per vault possible, but M7 has no UI for it. How a new device lists vaults on a shared remote stays open (ADR-015, "Later").
+2. **Windows secure storage: Plumo's own small adapter over Credential Manager** (`CredWriteW`, `CredReadW`, `CredDeleteW`; generic credentials; `CRED_PERSIST_LOCAL_MACHINE`, so they never roam), through the existing `ffi` dependency. flutter_secure_storage_windows writes DPAPI-encrypted files into a folder the plugin chooses (since its 2.0.0; slice 4 confirms which), most likely the application support folder, where Plumo's legacy data and possibly its data root live; ADR-017 forbids that. A record (two tokens, two expiries, a generation) fits within Credential Manager's 2,560-byte limit, which is checked before every write; a larger record is refused, never split, and there is no file or plaintext fallback. **Android: flutter_secure_storage** (Keystore-backed), after the usual license and maintenance check in slice 4, with its files confirmed to be app-private and outside every vault and data-root area.
+3. **One connected GitHub account per device in M7.** The record and the account reference are keyed by GitHub user ID, so more accounts can come later without a format change. Connecting another account first asks to disconnect the current one.
+4. **Client ID and app slug as non-secret build configuration:** `--dart-define=PLUMO_GITHUB_CLIENT_ID=...` and `PLUMO_GITHUB_APP_SLUG=...`, read only in the composition root. A build without them shows "GitHub is not configured in this build" instead of Connect. The release build script supplies Plumo's values; a fork or test build supplies its own (ADR-017, open decision 3).
+5. **The Windows gate is checked at runtime, not only at build time.** At startup the composition root hashes the `libgit2.dll` the process actually loaded (located from the loaded module) against the committed SHA-256 of Plumo's build. It is a compatibility check, not a security boundary. A mismatch or a missing hash refuses hosted remotes on that installation with a stated reason; local remotes keep working. Slice 1's validation of the patch is recorded in the acceptance; the check makes sure that what shipped is what was validated.
+6. **git_dart is dropped from the ADR-017, section 9 validations.** ADR-014 did not adopt it; M7 validates git2dart only, and ADR-017 is amended to say so.
+7. **Hosted test credentials stay test-only,** as in M6's boundary: a developer token from an environment variable or a git-ignored file, read only by test code, never in `lib/`, logs, URLs, fixtures, or commits. For the refresh tests against GitHub (slice 10), the harness keeps a device-flow refresh token in the same git-ignored file and writes back each rotated pair. A dedicated test GitHub account and installation, with disposable repositories.
+8. **Sync stays manual** (D-10). Automatic sync is not in M7.
+
+**Architecture:**
+
+```text
+UI: Connect GitHub, device-code screen, installation step, repository picker,
+    Enable sync, account status, Disconnect
+  -> SyncAccountController (view model)
+    -> SyncAccounts (application): account states, connect, disconnect, enable sync
+      -> SyncProvider port (ADR-017, section 8):
+           connect / listRemotes / createRemote (optional) / prepare(remote) /
+           credentialsFor(remote) / diagnose(failure) / disconnect
+         -> GitHubProvider (adapter)
+              DeviceFlow                 /login/device/code, /login/oauth/access_token
+              GitHubApi                  /user, /user/installations[/{id}/repositories],
+                                         POST /user/repos, POST /orgs/{org}/repos,
+                                         contents of .plumo/vault.json
+              GitHubCredentialProvider   serialized refresh, cross-process lock, crash marker
+              HttpTransport              dart:io HttpClient, timeouts, redaction
+           -> CredentialStore port -> Windows Credential Manager | Android secure storage
+      -> SyncAccountStore (sync area): non-secret account references
+    -> SyncServices / VaultSync / SyncStep (M6, changed only as below)
+      -> RemoteTransport (git2dart worker): one Credential(user, secret) per transfer
+HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed per platform
+```
+
+- **Credentials are made fresh before a transfer, then handed out at once.** M6's `CredentialProvider.credentialsFor` is synchronous and never waits (M6, clarifications), and the worker client resolves it once per transfer, on the caller's isolate, before the native call. So the provider gets an async `prepare(remote)` that the sync step awaits before its fetch and before its push. It refreshes when the access token expires within the margin (30 minutes of 8 hours, ADR-017, section 4), and `credentialsFor` then returns the held token. This replaces ADR-017, section 4, point 3 ("a fresh token per request"): within one transfer the token is fixed, and the margin keeps it valid. ADR-017 is amended.
+- **A rejected token is refreshed once and the step re-run.** An authentication failure on fetch or push leads to one refresh and one new step (steps are repeatable, doc 18); a second rejection is Reconnect required. Today a push that fails on authentication is reported as uncertain. Where the adapter can prove that nothing was sent, a refused authentication becomes "not started"; otherwise it stays uncertain and the next fetch settles it, as in M6.
+- **Which remotes sync reaches** (`remoteAllowed` in `SyncServices`): a repository on this device, as in M6, or `https://github.com/<owner>/<repo>.git` for a binding whose account is connected on this device, and only where the hosted gate allows this platform. Every other URL stays refused. No credential is ever in a URL (the Git adapter already refuses one).
+- **The binding gains an account reference and the repository's ID** (provider, numeric GitHub user ID; numeric repository ID) in the sync area, never a secret. The login and the repository's full name are kept for display only. Existing bindings without one keep working against local remotes.
+- **Account states,** per account and shown on every binding that uses it: Connected; Reconnect required (refresh token rejected, lost, or expired; a lost Android key; a pair lost by a crash during refresh); Not connected (disconnected on this device, or the data root came from another device); Not installed on this account; Repository not accessible (outside the installation, renamed, deleted); Permissions to approve; Organization requires single sign-on. Each pauses sync for its own bindings only. No account state changes local notes, local repositories, or bindings.
+- **No widget performs HTTP, Git, or secure-storage calls.** Device-flow polling runs in the application layer as async I/O; Git stays on the worker.
+- **Redaction:** one helper (ADR-017, section 6) for every log line, error, and `toString`, applied to the REST client and the Git adapter. Tests assert that no `gh[oupsr]_` token and no `Authorization` value appears in any failure message.
+
+**Implementation slices** (one short-lived branch each, fast-forwarded when its checks pass):
+0. **Plan and decisions recorded:** this section; ADR-017 amended (decision 6, the credential timing above, decision 4, the layout default); ADR-015, section 5 records the default; ADR-014, section 8 records the runtime gate. The 21 GitHub sources of ADR-017 are read again, and any change is recorded there.
+1. **The hosted-transport gate (hard prerequisite).**
+   - Windows: the patched DLL in the Windows x64 release build, its hash checked at build and at runtime (decision 5); M6's stall matrix (connect, silent server, partial response, stalled TLS handshake, unresolvable name, stalled upload) re-run on the release build, each case ending near its timeout; clone, fetch, and push against github.com over TLS with a test token, verification on; WinHTTP's proxy behavior (system proxy settings) observed and written down.
+   - Android, on the ARM64 release build under translation: the shipped CA bundle trusts github.com's chain, and a self-signed server is refused; the stall matrix re-checked in release.
+   - `HostedTransportGate` built and unit-tested. Nothing user-facing changes yet.
+2. **HTTP client and GitHub REST adapter.** `dart:io` `HttpClient` with connection and idle timeouts, TLS verification never off; the redaction helper; error mapping for 401, 403 with `X-Accepted-GitHub-Permissions`, single-sign-on 403s, 404 and 301 for repositories, 422 for a taken name, and rate limits (403 or 429, with `Retry-After` or reset headers). A fake GitHub server (`HttpServer` on localhost) for tests. On Android the REST client uses Dart's trust store, not libgit2's bundle: both are checked against github.com, so a difference shows as a TLS state, not a generic failure.
+3. **Device flow.** The device-code request with `client_id` and `scope=offline_access`; a token response without a refresh token and both expiries refused as an app configuration error, nothing stored. A provider-free state machine (requested, showing the code, polling, slowed down, approved, denied, expired, failed) with injected time; the exact verification-URI check; `interval` and `slow_down` honored; every documented error code, and an unknown one; Cancel; a new code for every attempt; `GET /user` and the confirmation. Tested against the fake server under fake time.
+4. **Credential store.** The `CredentialStore` port; one record per account in one entry; the two-slot write with a pointer where the platform write is not atomic; the refresh-started marker. The Windows adapter (decision 2) and the Android adapter. Contract tests on a fake; the real adapters tested on Windows and Android through restart and app update. A lost Android key and a corrupt entry become Reconnect required, never a crash.
+5. **GitHubCredentialProvider.** `prepare` and `credentialsFor`; refresh serialized in process (one in-flight future) and across processes (a per-account OS lock outside the data root, reusing the data-root lock primitive, then re-reading the generation); persistence before any new token is handed out; recovery from the crash marker; `bad_refresh_token` with and without a marker; refresh-token expiry. Tests: concurrent callers make one request; two processes make one request; a kill between the refresh response and persistence (in process, and a real kill on Windows) ends in Reconnect required with no data change.
+6. **Accounts and Connect.** `SyncAccountStore` in the sync area, validated and moved with it like bindings; the binding's account reference; the account states; Connect GitHub with ADR-017's safeguards (the code only after Connect is pressed, the rule on the screen, the URI as text and opened in the system browser, the countdown, Cancel, the login confirmation); the installation step (open `github.com/apps/<slug>/installations/new`, then read the installations again on resume or on "I've installed it"); Disconnect on this device, whose confirmation says that Plumo's access on GitHub stays until it is revoked there, with the links to revoke on GitHub and to manage repository access. Widget tests through a fake provider.
+7. **Repositories.** The picker from `/user/installations` and their repositories, never `/user/repos`. Creating a private (`private: true`, always sent), empty repository for the user or an organization, its numeric ID persisted: a name suggested from the vault title; a taken name; a policy refusal, never falling back to public; a check that the new repository is in the installation, with the installation link when it is not. Plumo's first push is `vaults/<vaultId>`, and `default_branch` is checked afterwards. Against the fake server; the hosted checks are slice 10's.
+8. **Enable sync, the first user entry point.**
+   - On a vault: Enable sync, choose or create a repository, and the first upload (M6's `SyncEnabler`, now with credentials).
+   - On a new device: pick a repository, read its `.plumo/vault.json` through the REST API to show what it holds, choose a new empty vault, and the first download.
+   - A vault whose binding is gone (app data lost; M6, "Not in M6"): pick its repository, and M6's reconnect without history runs.
+   - `remoteAllowed` widened through the gate. The sync bar and panel show the account state.
+9. **Hosted failures and recovery in the step.** `prepare` before fetch and push; one refresh and a re-run after an authentication failure; "not started" for a provably unsent push; Git 403s diagnosed through the REST API; a repository renamed (Plumo asks, never follows silently), deleted, or no longer accessible; uninstall and revoke shown as their states; rate limits waited out until their reset. Each failure leaves local notes, the record, and the binding as M6 requires, and the next sync converges.
+10. **Validation and acceptance,** with the registered GitHub App, on the Windows x64 release build and the ARM64 release build under translation: every item of ADR-017, section 9 (git2dart only); two devices converging through a github.com repository, whichever syncs first, with a conflict on the way; a token expiring mid-session; revoke and uninstall seen and recovered from; a real kill during refresh; logs and failure messages scanned for tokens; the acceptance record with its limitations.
+
+**Acceptance:**
+- **On both platforms, a user can connect GitHub, create or pick a private repository, enable sync on a vault, download it on a second device, and sync both ways,** through the device flow and the installation step, without a Git client, a personal access token, or a client secret.
+- **The device flow keeps ADR-017's safeguards:** only codes Plumo started, the exact verification URI, a countdown and Cancel, and the login confirmed before any repository is linked.
+- **Credentials:** tokens only in platform secure storage, never in the vault, `.plumo/`, the data root, Git config, URLs, logs, errors, or the UI. One refresh at a time across callers and processes. A crash or kill during refresh leads to Reconnect required, with no change to notes, repositories, or bindings. Reconnecting as the same GitHub user resumes sync without re-linking.
+- **Disconnect, revoke, and uninstall** are distinct and named, each leads to its own state, and none touches local data.
+- **Provisioning:** a created repository is private and empty, needs no Administration permission, appears in an "Only select repositories" installation, and has `vaults/<vaultId>` as its default branch. An organization's refusal is explained, never worked around.
+- **Hosted failures recover:** offline, timeouts, a TLS refusal, an expired or revoked token, a repository that left the installation, rate limits, and an uncertain push each leave local notes intact, and the next sync converges.
+- **Windows hosted sync runs only with the validated DLL:** the stall matrix ends near its timeouts on the release build, TLS verification is on, and the runtime hash check refuses hosted remotes when the DLL is not Plumo's build.
+- **Android TLS:** in release builds, the shipped CA bundle trusts github.com and refuses an untrusted certificate. Verification is never disabled anywhere.
+- **No secret or token is embedded or logged:** no client secret exists; the client ID and app slug are the only GitHub values in the build; redaction tests cover the REST client and the Git adapter.
+- **The acceptance record keeps the limitations:** ARM64 under translation (a physical device in M8); Android trusts only the bundled roots (user and enterprise roots later, ADR-014, section 7); proxies as observed in slice 1; manual sync only.
+
+**Risks:**
+- GitHub's documentation and behavior may differ from ADR-017's reading of 2026-11-22 (Repository creation: write for user tokens, automatic access to created repositories, refresh without a secret for device-flow tokens). Slice 0 reads the sources again; slices 7 and 10 test the behavior; ADR-017 names the fallback for each.
+- The hosted end-to-end validation waits for the GitHub App registration (owner).
+- Credential Manager through FFI is new native code in Plumo: small, but tested on Windows only.
+- Corporate proxies and TLS-inspecting networks are supported only as far as WinHTTP supports them by itself on Windows.
+
+Estimate: 3–5 weeks (was 1–3). M6 showed that each failure path needs its own state and test; the hosted gate, secure storage on two platforms, and refresh under concurrency and crashes are each such paths.
 
 ## M8 — Hardening and daily-use polish
 

@@ -90,6 +90,7 @@ The Git object database is the vault's local history and the only copy of commit
 - **Shared access boundary:** every vault in one remote shares the remote's repository-level permissions. Anyone, or any token, that can read the remote can read every vault in it; write access writes every vault; deleting, transferring, or making the repository public affects all of them; size limits and quotas are shared. Branches separate histories, not access.
 - So vaults that need different access, separate sharing, or a different lifetime use a remote of their own.
 - **Decision (owner, 2026-11-22):** one remote with a branch per vault stays a supported option; whether it or one remote per vault is the default is decided in M7, because of the shared repository-level access permissions.
+- **Default decided (owner, 2026-11-29): one private repository per vault** (ADR-017, open decision 1). A shared remote stays possible in the data model; M7 offers no UI for it.
 - Open for M7: how a new device lists vault names without fetching every vault (branch names carry only IDs).
 
 ### 6. Local app state and synchronized vault metadata

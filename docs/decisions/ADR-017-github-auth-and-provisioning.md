@@ -1,11 +1,11 @@
 # ADR-017: GitHub authentication and repository provisioning
 
-- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22 as the M7 design; revised the same day with the owner's decisions (below), then accepted. Nothing is implemented yet, no GitHub App is registered, and no dependency is added; implementation and the validations in section 9 are M7's.
+- Status: Accepted (2026-11-22, by the owner). Proposed 2026-11-22 as the M7 design; revised the same day with the owner's decisions (below), then accepted. **Amended 2026-11-29** with the owner's M7 decisions and refinements (below), when the M7 plan was approved. No GitHub App is registered yet; implementation and the validations in section 9 are M7's.
 - Date: 2026-11-22
 - Resolves: D-04 (GitHub auth model) and D-05 (callback strategy) in `docs/12-open-decisions.md`.
-- Leaves open: the M7 default between one remote per vault and one shared remote with a branch per vault (ADR-015, section 5).
+- Leaves open: nothing of its original open decisions (all three were decided on 2026-11-29, below). The name of the project organization is chosen when the app is registered.
 - Related: ADR-003 (Git first), ADR-006 (merge engine; a sync must be safely repeatable), ADR-015 (sync layout), ADR-016 (data root; credentials never there), ADR-014 (Git backend: git2dart, accepted 2026-11-22), `docs/06-sync-git-auth.md`, slice 4 of `docs/spikes/M5-git-backend.md`.
-- Sources: official GitHub documentation, read on 2026-11-22 (numbered list at the end). GitHub changes these pages; re-check them when M7 starts.
+- Sources: official GitHub documentation, read on 2026-11-22 (numbered list at the end). GitHub changes these pages. M7's re-read (2026-11-29) could not be done from the development environment, where docs.github.com is not reachable to the agent; the 2026-11-22 reading stands, and M7's behavior tests (slices 7 and 10) check it against GitHub itself.
 
 ## Owner decisions (2026-11-22)
 
@@ -17,6 +17,22 @@
 6. No Administration: write solely to set a default branch; M7 prototypes creating an empty repository and pushing Plumo's intended initial branch first (section 5).
 7. Refresh-token rotation is serialized, credentials are persisted atomically, and a crash during refresh has a defined recovery (section 6).
 8. Disconnecting Plumo, revoking the user's authorization, and uninstalling the app are three different actions (section 7).
+
+## Owner decisions for M7 (2026-11-29)
+
+The M7 plan (`docs/09-milestones.md`, M7) was approved with its eight decisions and these refinements:
+
+1. **Repositories are created explicitly private** (`private: true` in every creation request, never omitted), and Plumo **persists the repository's immutable numeric ID** beside its URL (section 3). Permissions are not broadened for organization creation without first validating the minimum required set.
+2. **Windows Credential Manager** with `CRED_PERSIST_LOCAL_MACHINE`; the 2,560-byte blob limit is accounted for. The complete token pair is stored in one entry, with **no file or plaintext fallback** (section 6).
+3. **Accounts are identified by the immutable numeric GitHub user ID;** the login is only for display (section 6).
+4. **The device flow requests `offline_access`.** No client secret and no private key in the app. Refresh is serialized, a rotated pair is persisted together, and an interrupted rotation is Reconnect required (sections 1 and 6).
+5. **The DLL hash check** looks at the libgit2 binary actually loaded and gates hosted Windows sync only. It is a compatibility check, not a security boundary (ADR-014, section 8).
+6. **Dedicated, disposable test credentials;** no secret in Git or in logs (section 9).
+7. **A local disconnect never claims to revoke** Plumo's authorization on GitHub (section 7).
+8. **A project-owned GitHub organization owns the app** (section 3; open decision 2).
+9. **The remote layout default is one private repository per vault** (open decision 1).
+10. **The client ID and the app's slug are non-secret build configuration** (`--dart-define`), read only in the composition root (open decision 3).
+11. **git_dart is not validated:** ADR-014 did not adopt it, and section 9's validations use git2dart only.
 
 ## Context
 
@@ -36,6 +52,7 @@ Evidence from the M5 spike (slice 4, with a fine-grained personal access token, 
 - The app registration's **Enable Device Flow** setting must be on: "Before you can use the device flow, you must first enable it in your app's settings." Otherwise the token endpoint returns `device_flow_disabled`.
 - Plumo calls `POST https://github.com/login/device/code` with `client_id`. The response has `device_code`, `user_code` (8 characters with a hyphen), `verification_uri` (`https://github.com/login/device`), `expires_in` (default 900 seconds), and `interval` (default 5 seconds).
 - The user opens the verification page, signs in if needed, enters the code, and approves. The consent page asks to verify the user's identity, know which resources the user can access, and act on the user's behalf [8].
+- **Plumo sends `scope=offline_access` with the device-code request** (owner, 2026-11-29). GitHub Apps do not use OAuth scopes, and whether GitHub returns a refresh token is decided by the app's "Expire user authorization tokens" setting (section 3), so the parameter is a statement of intent, not what makes refresh work. What makes it safe is the check on the result: **a token response without `refresh_token`, `expires_in`, and `refresh_token_expires_in` is refused** as an app configuration error, and nothing of it is stored. Plumo never keeps a non-expiring token. Slice 10 confirms on GitHub that the parameter is accepted; if GitHub ever rejects it, that is a material change to raise with the owner, not a silent removal.
 - Plumo polls `POST https://github.com/login/oauth/access_token` with `client_id`, `device_code`, and `grant_type=urn:ietf:params:oauth:grant-type:device_code`, never faster than `interval`.
 - Poll results: `authorization_pending` (keep polling); `slow_down` (5 seconds are added to the interval, and the response carries the new `interval`, which Plumo uses from then on); `expired_token` (the page also calls it `token_expired`; request a new code); `access_denied` (the user cancelled); `incorrect_device_code`; `incorrect_client_credentials`; `unsupported_grant_type`; `device_flow_disabled`; `unverified_user_email`. Unknown codes are a failed attempt with a retry offer, never a crash.
 - The device flow takes the client ID only, and tokens it produces refresh without a client secret [2]. **Plumo needs no client secret anywhere.** The client ID is public; anyone can reuse it to start a device flow that shows Plumo's name, so nothing may trust it as proof of the caller [5].
@@ -73,7 +90,7 @@ These are two separate grants on GitHub [8] [17]:
 
 ## 3. App registration and permissions
 
-**Registration.** A **public** GitHub App, so any GitHub user or organization can install it; a private app "can only be installed on the account that owns the app" [15]. Public does not mean listed in the Marketplace. The preferred owner is a GitHub organization for the Plumo project, not a personal account, so ownership can be shared and outlive one person. Registration settings: Enable Device Flow on; Expire user authorization tokens on (GitHub "strongly recommends" it [7]); no client secret generated for Plumo's use, no private key used on devices; no webhook needed (GitHub sends a `github_app_authorization` event on revocation [1], which Plumo does not need). Nothing is registered by this ADR.
+**Registration.** A **public** GitHub App, so any GitHub user or organization can install it; a private app "can only be installed on the account that owns the app" [15]. Public does not mean listed in the Marketplace. **The owner is a project-owned GitHub organization** (owner, 2026-11-29), not a personal account, so ownership can be shared and outlive one person. Registration settings: Enable Device Flow on; Expire user authorization tokens on (GitHub "strongly recommends" it [7]); no client secret generated for Plumo's use, no private key used on devices; no webhook needed (GitHub sends a `github_app_authorization` event on revocation [1], which Plumo does not need). Nothing is registered by this ADR.
 
 **Repository permissions (least privilege):**
 
@@ -87,7 +104,9 @@ No Administration, no account permissions, no organization permissions, no Workf
 
 GitHub's guidance matches the owner's decision: "If your app only needs 'Administration' permission to create repositories, request the 'Repository creation' permission instead", which "lets your app create repositories without granting access to other repository administration features" [16]. The permissions table lists both endpoints under Repository creation: write for user and installation tokens, with the "additional permissions" mark, meaning the endpoint page has the full rules [6]; the endpoint pages describe only classic scopes [4]. M7 validates that Repository creation: write alone suffices for a user token, and reads `X-Accepted-GitHub-Permissions` if it does not.
 
-**Personal repositories.** `POST /user/repos` with `name`, `private: true`, and `auto_init: false` (empty repository, see section 5) [4]. Requires an installation on the user's personal account.
+**Personal repositories.** `POST /user/repos` with `name`, `private: true`, and `auto_init: false` (empty repository, see section 5) [4]. Requires an installation on the user's personal account. `private: true` is sent explicitly in every creation request, never left to a default (owner, 2026-11-29).
+
+**Repository identity.** Plumo persists the repository's immutable numeric `id` from the creation or listing response, with its HTTPS clone URL, in the binding (owner, 2026-11-29). The ID, not the owner and name, says which repository a binding means: a renamed or transferred repository is found again by ID (`GET /repositories/{id}`), and the user is asked before the binding's URL changes. A repository whose ID no longer resolves is "not accessible", never silently replaced by another repository of the same name.
 
 **Organization repositories.** `POST /orgs/{org}/repos` [4] [6], subject to all of:
 
@@ -95,16 +114,17 @@ GitHub's guidance matches the owner's decision: "If your app only needs 'Adminis
 - The organization's **Member privileges, Repository creation** policy lets members and GitHub Apps create repositories, and allows the requested visibility: owners can allow public and private, public only, or (GitHub Enterprise Cloud) private only. "Organization owners can always create any type of repository" [20].
 - The token's effective rights are the intersection of the user's and the app's [1], so a member whom the policy forbids from creating repositories cannot create one through Plumo.
 - Plumo always requests a private repository and never falls back to public when the policy refuses private. On a refusal Plumo says that the organization's settings do not allow it and offers to pick an existing repository instead.
+- **No broader permission for organizations** (owner, 2026-11-29). If Repository creation: write turns out not to suffice for `POST /orgs/{org}/repos` with a user token, Plumo does not add Administration or an organization permission on that evidence alone: the minimum required set is first validated (from `X-Accepted-GitHub-Permissions` and a test installation) and brought to the owner. Until then, organization creation shows the refusal and offers an existing repository.
 
 ## 4. Git over HTTPS with the user token
 
-GitHub documents it: "If you want your app to use an installation or user access token to authenticate for HTTP-based Git access, you should request the 'Contents' repository permission", and the token is used as the HTTP password, `https://x-access-token:TOKEN@github.com/owner/repo.git` [16]. Plumo uses user name `x-access-token` and the token as password, but never puts the token in the remote URL: it reaches the Git backend only through the credential callback (git2dart) or the per-request authorization (git_dart). M7 still validates clone, fetch, and push with a `ghu_` token on both backends, on Windows and Android release builds.
+GitHub documents it: "If you want your app to use an installation or user access token to authenticate for HTTP-based Git access, you should request the 'Contents' repository permission", and the token is used as the HTTP password, `https://x-access-token:TOKEN@github.com/owner/repo.git` [16]. Plumo uses user name `x-access-token` and the token as password, but never puts the token in the remote URL: it reaches the Git backend only through the credential callback. M7 validates clone, fetch, and push with a `ghu_` token through git2dart (ADR-014; git_dart is not adopted), on Windows and Android release builds.
 
-**Expiry during long operations.** A Git operation authenticates per HTTP request, and a token can expire between requests of one operation (a large first clone; git_dart sends credentials on every request). Plumo:
+**Expiry during long operations.** A Git operation authenticates per HTTP request, and a token can expire between requests of one operation (a large first clone). Plumo:
 
-1. refreshes before a network operation when the access token expires within a margin (proposal: 30 minutes of its 8 hours);
-2. on 401 during an operation, refreshes once and restarts the operation (fetch and push are restartable; M6 requires a sync to be safely repeatable);
-3. hands the backend a fresh token per request from the credential provider, so a refresh during an operation takes effect for its later requests.
+1. refreshes before each network operation when the access token expires within a margin of 30 minutes (of its 8 hours): the sync step awaits the provider's `prepare(remote)` before its fetch and before its push;
+2. on an authentication failure during an operation, refreshes once and runs the step again (fetch and push are restartable; M6 requires a sync to be safely repeatable); a second rejection is Reconnect required;
+3. hands the backend **one token per transfer**, resolved before the native call (amended 2026-11-29). M6's credential provider answers synchronously and never waits (M6, clarifications), and the worker resolves it once per transfer, so "a fresh token per request" is not possible without a blocking callback; the margin in point 1 keeps the token valid for the transfer instead.
 
 ## 5. Default branch without Administration
 
@@ -129,9 +149,12 @@ Existing repositories keep whatever default branch they have; Plumo does not cha
 
 ### Storage
 
-- Only platform secure storage: Windows Credential Manager (DPAPI, per user and machine); Android Keystore-backed encryption of an app-private entry. The plugin is chosen in M7 after the usual license and maintenance check; no dependency is added here.
+- Only platform secure storage, **with no file or plaintext fallback** (owner, 2026-11-29). If secure storage is unavailable, Connect fails with that reason and nothing is stored.
+  - **Windows:** Plumo's own small adapter over Credential Manager (`CredWriteW`, `CredReadW`, `CredDeleteW`; a generic credential; `CRED_PERSIST_LOCAL_MACHINE`, so it stays on this machine and never roams with a profile). It does not use flutter_secure_storage_windows, which writes encrypted files into a folder the plugin chooses. **The blob limit** (`CRED_MAX_CREDENTIAL_BLOB_SIZE`, 2,560 bytes) is checked before every write: the encoded record is compact JSON with no padding (a GitHub token pair is a few hundred bytes), and a record over the limit is refused as an error, never split across entries or truncated.
+  - **Android:** flutter_secure_storage (Keystore-backed encryption of an app-private entry), after the usual license and maintenance check.
+- **Accounts are identified by the immutable numeric GitHub user ID** (owner, 2026-11-29), from `GET /user`'s `id`. The login can change and is kept only for display. The entry's name carries the ID: `Plumo/github/<id>`.
 - Never in the vault, `.plumo/`, the app data root (ADR-016), Git config, remote URLs, the registry, preferences, logs, crash reports, or exception text. The data root's sync area holds only a non-secret account reference (provider, GitHub user ID, login) so a binding finds its credential.
-- **One record per device and account**, stored as **one secure-storage entry**: access token, its expiry, refresh token, its expiry, and a generation number. The access and refresh tokens are never stored in separate entries, so a write replaces the whole pair or nothing. Where the platform API's single-entry write is not atomic, the adapter writes the new record under a second slot, then flips a small pointer entry, and deletes the old slot afterwards; a reader takes the slot the pointer names, falling back to the newest valid slot.
+- **One record per device and account**, stored as **one secure-storage entry**: access token, its expiry, refresh token, its expiry, and a generation number. The access and refresh tokens are never stored in separate entries, so a write replaces the whole pair or nothing. Both platforms write one entry in one call (`CredWriteW` replaces a credential's blob as a whole; flutter_secure_storage writes one key). A record that does not decode is treated as no record: Reconnect required.
 
 ### Serialized refresh
 
@@ -163,7 +186,7 @@ Three different actions, with different effects; the UI names them separately an
 
 | Action | Who and where | Effect |
 | --- | --- | --- |
-| **Disconnect Plumo** (this device) | The user, in Plumo | Plumo deletes the device's credential record and marker from secure storage and marks the account's bindings "Not connected". Vaults, local repositories, and bindings stay; reconnecting resumes. The tokens stay valid on GitHub until they expire (access token at most 8 hours; refresh token until its 6 months run out unused) unless the user also revokes. Other devices are unaffected. |
+| **Disconnect Plumo** (this device) | The user, in Plumo | Plumo deletes the device's credential record and marker from secure storage and marks the account's bindings "Not connected". Vaults, local repositories, and bindings stay; reconnecting resumes. The tokens stay valid on GitHub until they expire (access token at most 8 hours; refresh token until its 6 months run out unused) unless the user also revokes. Other devices are unaffected. **The action is named "Disconnect on this device", and neither it nor its confirmation claims to revoke anything on GitHub** (owner, 2026-11-29): the confirmation says that Plumo's access on GitHub stays until the user revokes it there. |
 | **Revoke authorization** | The user, on GitHub: Settings, Applications, Authorized GitHub Apps, Revoke [10] | Every token of that user for Plumo, on every device, is revoked [9]. The installation and its repository selection stay. Plumo sees 401 and shows Reconnect required. Only the user who authorized can revoke; organization owners cannot revoke a member's authorization [10]. |
 | **Uninstall the app** | The account owner or organization owner, on GitHub: the installation's settings, Uninstall (or Suspend to pause) [18] | Plumo loses access to that account's repositories for every user; authorizations stay, and access to other accounts with installations stays [18]. Plumo sees the repositories disappear from the installation and shows "Plumo is no longer installed on this account". |
 
@@ -182,25 +205,28 @@ UI (Connect, picker, status)  -> SyncAccountController (view model)
 - Everything GitHub-specific (endpoints, client ID, token format, installations, error mapping, refresh) lives in the GitHub provider adapter.
 - The Git transport sees only a callback that returns a user name and secret for a URL, and reports "authentication rejected" as a typed failure. It knows nothing about refresh or GitHub.
 - Vault, merge engine, index, and data-root code know nothing about accounts. A plain Git remote with a user-provided credential on any host stays a supported provider; repository creation is optional in the port.
-- The client ID is non-secret build configuration supplied through the composition root (mechanism chosen in M7), not a constant in domain code, so a fork or test build can use its own app.
+- The client ID and the app's slug are non-secret build configuration, `--dart-define=PLUMO_GITHUB_CLIENT_ID=...` and `--dart-define=PLUMO_GITHUB_APP_SLUG=...`, read only in the composition root, never a constant in domain code, so a fork or test build can use its own app (owner, 2026-11-29). A build without them shows that GitHub is not configured in it, instead of Connect.
+- **The provider's credentials are prepared, then handed out:** `prepare(remote)` is async and may refresh; `credentialsFor(remote)` is synchronous and returns only what `prepare` left (section 4).
 
 **Diagnosing missing access.** On a REST 403 ("Resource not accessible by integration"), `X-Accepted-GitHub-Permissions` lists the required permissions, alternatives separated by `;` [6] [21]. Plumo maps the cases to user-facing states: repository not in the installation (link to the installation's repository access); permission not approved (link to approve updated permissions); organization policy refused creation (section 3); 401 (refresh once, then Reconnect required). Git transport 403s carry no such header, so after a Git 403 the adapter checks the repository through the REST API to tell the cases apart, as slice 4 did by hand.
 
 ## 9. To validate in M7 (both platforms, release builds)
 
-- Clone, fetch, and push with a `ghu_` token through git2dart and git_dart, user name `x-access-token`, credentials only through the callback.
+- Clone, fetch, and push with a `ghu_` token through git2dart (not git_dart, which ADR-014 did not adopt), user name `x-access-token`, credentials only through the callback.
 - `POST /user/repos` and `POST /orgs/{org}/repos` with Repository creation: write and no Administration; the new repository appears in an "Only select repositories" installation; organization policy refusals and their messages.
 - An empty repository plus Plumo's intended first push sets `default_branch` as planned (section 5).
 - Refresh rotation; concurrent token requests produce one refresh; an access token that expires mid-operation; a simulated crash between the refresh response and persistence leads to Reconnect required with no data change; a revoked authorization (401) and an uninstalled app.
 - `X-Accepted-GitHub-Permissions` on a user-token 403.
 - Secure-storage adapters on Windows and Android survive restart and app update; a lost Android Keystore key (app data cleared; Auto Backup is disabled by ADR-007) leads to Reconnect required, never a crash.
 - The Android INTERNET permission in the release manifest (M6 prerequisite).
+- `scope=offline_access` accepted by the device-code endpoint, and a refresh token returned (section 1).
+- **Test credentials** (owner, 2026-11-29): a dedicated, disposable test GitHub account, its own installation, and disposable repositories. Developer tokens and refresh tokens for tests come from an environment variable or a git-ignored file, are read only by test code, and never appear in Git, logs, URLs, or fixtures.
 
 ## Open decisions
 
-1. **Remote layout default (open for M7, ADR-015 section 5):** one private repository per vault, or one shared repository with a branch per vault. The installation grants Contents write per repository, so a separate repository is the only access boundary GitHub enforces; a shared repository needs one setup. For a shared remote, how a new device lists vault names without fetching every branch also stays open.
-2. **Plumo project organization:** its name and owners, created when the app is registered (not by this ADR).
-3. **Client ID delivery:** a build define or checked-in non-secret configuration.
+1. **Remote layout default — decided (owner, 2026-11-29): one private repository per vault.** The installation grants Contents write per repository, so a separate repository is the only access boundary GitHub enforces, and on a new device the repository's name tells the user which vault it is. A shared repository with a branch per vault stays possible in the data model, with no UI in M7; how a new device lists vaults on it stays open (ADR-015, "Later").
+2. **Plumo project organization — decided (owner, 2026-11-29): a project-owned organization owns the app.** Its name and owners are chosen when the app is registered.
+3. **Client ID delivery — decided (owner, 2026-11-29): `--dart-define`** (section 8).
 
 ## Consequences
 
