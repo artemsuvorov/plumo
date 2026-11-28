@@ -9,6 +9,7 @@ import '../features/data_root/application/data_root_startup.dart';
 import '../features/data_root/application/destination_check.dart';
 import '../features/data_root/domain/data_area.dart';
 import '../features/data_root/domain/data_root_records.dart';
+import '../features/data_root/application/cleanup_retrier.dart';
 import 'app_stores.dart';
 
 /// Runs the startup protocol before anything else, then shows the app for
@@ -31,7 +32,8 @@ class StartupGate extends StatefulWidget {
   final Future<String?> Function()? pickFolder;
 
   /// The app over a root startup found ready: stores are built here.
-  final Widget Function(StartupReady ready) appFor;
+  /// [host] lets the app change where its data is.
+  final Widget Function(StartupReady ready, DataLocationHost host) appFor;
 
   /// The stores of a root in its verification phase, all closed.
   final Future<AppStores> Function(String root, AreaLayout layout)
@@ -46,25 +48,115 @@ class _StartupGateState extends State<StartupGate> {
   bool _working = true;
   Widget? _app;
 
+  /// While the data moves, its progress; the app is gone meanwhile.
+  ValueNotifier<MoveProgress>? _moving;
+
+  /// Whether the state shown comes from a move the user just made, whose
+  /// result is said before the app opens again.
+  bool _afterMove = false;
+
+  final ValueNotifier<bool> _cleanupPending = ValueNotifier<bool>(false);
+  final ValueNotifier<CleanupAttempt?> _cleanupResult =
+      ValueNotifier<CleanupAttempt?>(null);
+  CleanupRetrier? _retrier;
+  late final DataLocationHost _host = DataLocationHost._(this);
+
   @override
   void initState() {
     super.initState();
     unawaited(_do(widget.startup.run));
   }
 
+  @override
+  void dispose() {
+    _retrier?.stop();
+    _moving?.dispose();
+    _cleanupPending.dispose();
+    _cleanupResult.dispose();
+    super.dispose();
+  }
+
   Future<void> _do(Future<StartupState> Function() step) async {
     setState(() => _working = true);
     final StartupState state = await step();
-    if (!mounted) {
-      return;
+    if (mounted) {
+      _show(state);
     }
+  }
+
+  void _show(StartupState state) {
     setState(() {
       _state = state;
       _working = false;
-      if (state is StartupReady && state.notice != MoveNotice.undone) {
-        _app = widget.appFor(state);
+      if (state is StartupReady) {
+        _watchCleanup(state);
+        if (!_saysResult(state)) {
+          _afterMove = false;
+          _app = widget.appFor(state, _host);
+        }
       }
     });
+  }
+
+  /// Whether [ready] ends a move with something the user should read
+  /// before the app opens: always an undone move or one that did not
+  /// happen, and the result of a move the user just made.
+  bool _saysResult(StartupReady ready) =>
+      ready.notice == MoveNotice.undone ||
+      ready.problem != null ||
+      (_afterMove && ready.notice != null);
+
+  /// Keeps removing the previous data folder of a finished move while
+  /// Plumo runs, if it could not be removed yet.
+  void _watchCleanup(StartupReady ready) {
+    switch (ready.notice) {
+      case MoveNotice.cleanupPending:
+        _cleanupPending.value = true;
+        _retrier?.stop();
+        _retrier = CleanupRetrier(
+          attempt: widget.startup.retryCleanup,
+          isBusy: () => _moving != null,
+          onFinished: (CleanupAttempt result) {
+            _cleanupPending.value = false;
+            _cleanupResult.value = result;
+          },
+        )..start();
+      case MoveNotice.oldFolderLeft:
+        _cleanupResult.value = CleanupAttempt.oldFolderLeft;
+      default:
+        break;
+    }
+  }
+
+  Future<void> _changeLocation(
+    String folder, {
+    required DataRootManager areas,
+    required List<String> vaultFolders,
+  }) async {
+    _retrier?.stop();
+    final ValueNotifier<MoveProgress> progress = ValueNotifier<MoveProgress>(
+      const MoveProgress(MovePhase.preparing),
+    );
+    setState(() {
+      _app = null;
+      _moving = progress;
+      _afterMove = true;
+    });
+    // The app and everything it holds open is gone before its stores are
+    // closed for the move.
+    await WidgetsBinding.instance.endOfFrame;
+    final StartupState state = await widget.startup.changeLocation(
+      folder,
+      areas: areas,
+      vaultFolders: vaultFolders,
+      onProgress: (MoveProgress p) => progress.value = p,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _moving = null);
+    progress.dispose();
+    _show(state);
   }
 
   /// Asks for a folder, then runs [step] with it; nothing if the user
@@ -84,6 +176,7 @@ class _StartupGateState extends State<StartupGate> {
     if (app != null) {
       return app;
     }
+    final ValueNotifier<MoveProgress>? moving = _moving;
     final PlumoDensity density = PlumoDensity.forPlatform(
       defaultTargetPlatform,
     );
@@ -93,17 +186,26 @@ class _StartupGateState extends State<StartupGate> {
       theme: buildPlumoTheme(PlumoColors.light, density: density),
       darkTheme: buildPlumoTheme(PlumoColors.dark, density: density),
       home: switch (state) {
+        _ when moving != null => MovingScreen(progress: moving),
         null => const _Waiting(),
         StartupVerifying() => VerificationScreen(
           key: ObjectKey(state),
           state: state,
           readOnlyStores: (String root) =>
               widget.readOnlyStores(root, state.layout),
-          onChecked: (bool passed) =>
+          onChecked: (bool passed) {
+            _afterMove = true;
+            unawaited(
               _do(() => widget.startup.finishVerification(passed: passed)),
+            );
+          },
         ),
-        StartupReady(notice: MoveNotice.undone) => MoveUndoneScreen(
-          onContinue: () => setState(() => _app = widget.appFor(state)),
+        StartupReady() => MoveResultScreen(
+          state: state,
+          onContinue: () => setState(() {
+            _afterMove = false;
+            _app = widget.appFor(state, _host);
+          }),
         ),
         StartupSetupNeeded() => SetupScreen(
           state: state,
@@ -395,12 +497,52 @@ class _VerificationScreenState extends State<VerificationScreen> {
   }
 }
 
-/// After a move was undone: the data is where it was, unchanged, and the
-/// user says when to go on (ADR-016, section 7: "the move was undone").
-class MoveUndoneScreen extends StatelessWidget {
-  const MoveUndoneScreen({super.key, required this.onContinue});
+/// What the app over a ready root may ask of the gate about where its data
+/// is: check a folder, move there, and how removing the previous folder
+/// is going.
+final class DataLocationHost {
+  DataLocationHost._(this._gate);
 
-  final VoidCallback onContinue;
+  final _StartupGateState _gate;
+
+  /// Checks [folder], reading only: null if the data can move there.
+  Future<SetupProblem?> check(
+    String folder, {
+    List<String> vaultFolders = const <String>[],
+  }) =>
+      _gate.widget.startup.checkNewLocation(folder, vaultFolders: vaultFolders);
+
+  /// Closes the app, moves its data to [folder] over the running stores'
+  /// [areas], checks it read-only, and opens the app again, on the new
+  /// folder or, if the move did not happen, on the original.
+  Future<void> change(
+    String folder, {
+    required DataRootManager areas,
+    List<String> vaultFolders = const <String>[],
+  }) => _gate._changeLocation(folder, areas: areas, vaultFolders: vaultFolders);
+
+  ValueListenable<bool> get cleanupPending => _gate._cleanupPending;
+
+  ValueListenable<CleanupAttempt?> get cleanupResult => _gate._cleanupResult;
+}
+
+/// What a move's progress tells the user: what Plumo is doing, never how
+/// its data is laid out.
+String describeMoveProgress(MoveProgress progress) => switch (progress.phase) {
+  MovePhase.preparing => 'Closing your notes and getting ready.',
+  MovePhase.copying when progress.filesCopied > 0 =>
+    'Copying Plumo data (${progress.filesCopied} '
+        '${progress.filesCopied == 1 ? 'file' : 'files'} so far).',
+  MovePhase.copying => 'Copying Plumo data.',
+  MovePhase.checking => 'Checking the copy.',
+  MovePhase.switching => 'Switching to the new folder.',
+};
+
+/// While Plumo moves its data: nothing else is open.
+class MovingScreen extends StatelessWidget {
+  const MovingScreen({super.key, required this.progress});
+
+  final ValueListenable<MoveProgress> progress;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -416,19 +558,26 @@ class MoveUndoneScreen extends StatelessWidget {
               Semantics(
                 header: true,
                 child: Text(
-                  'Moving Plumo data was undone',
+                  'Moving Plumo data',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
               ),
               const SizedBox(height: Space.m),
-              const Text(
-                'Plumo keeps using its data where it was, unchanged. '
-                'Nothing you did was lost.',
+              ValueListenableBuilder<MoveProgress>(
+                valueListenable: progress,
+                builder: (BuildContext context, MoveProgress value, _) =>
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(describeMoveProgress(value)),
+                    ),
               ),
               const SizedBox(height: Space.l),
-              FilledButton(
-                onPressed: onContinue,
-                child: const Text('Continue'),
+              const LinearProgressIndicator(),
+              const SizedBox(height: Space.l),
+              const Text(
+                'Your data stays where it was until the copy is checked. '
+                'If Plumo is closed meanwhile, it finishes or undoes the '
+                'move the next time it starts.',
               ),
             ],
           ),
@@ -436,6 +585,94 @@ class MoveUndoneScreen extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// What the end of a move tells the user before the app opens again.
+({String title, String body}) describeMoveResult(StartupReady ready) =>
+    switch ((ready.notice, ready.problem)) {
+      (MoveNotice.undone, _) => (
+        title: 'Moving Plumo data was undone',
+        body:
+            'Plumo keeps using its data where it was, unchanged. Nothing you '
+            'did was lost.',
+      ),
+      (_, final SetupProblem problem) => (
+        title: "Plumo's data was not moved",
+        body:
+            '${describeSetupProblem(problem)} Plumo keeps using its data '
+            'where it was, unchanged.',
+      ),
+      (MoveNotice.cleanupPending, _) => (
+        title: "Plumo's data was moved",
+        body:
+            'Plumo now keeps its data in the new folder. The previous '
+            'folder is still in use by another program; Plumo removes it '
+            'as soon as it can.',
+      ),
+      (MoveNotice.oldFolderLeft, _) => (
+        title: "Plumo's data was moved",
+        body:
+            'Plumo now keeps its data in the new folder. The previous '
+            'folder was left as it is, because it no longer looked like '
+            'the folder Plumo moved from.',
+      ),
+      _ => (
+        title: "Plumo's data was moved",
+        body:
+            'Plumo now keeps its data in the new folder, and the previous '
+            'folder was removed.',
+      ),
+    };
+
+/// The end of a move, said before the app opens again.
+class MoveResultScreen extends StatelessWidget {
+  const MoveResultScreen({
+    super.key,
+    required this.state,
+    required this.onContinue,
+  });
+
+  final StartupReady state;
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    final ({String title, String body}) text = describeMoveResult(state);
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(Space.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Semantics(
+                  header: true,
+                  child: Text(
+                    text.title,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+                const SizedBox(height: Space.m),
+                Text(text.body),
+                if (state.problem != null) ...<Widget>[
+                  const SizedBox(height: Space.s),
+                  SelectableText(state.problem!.path),
+                ],
+                const SizedBox(height: Space.l),
+                FilledButton(
+                  onPressed: onContinue,
+                  child: const Text('Continue'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// What a setup problem tells the user, in plain terms.

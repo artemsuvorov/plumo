@@ -16,6 +16,7 @@ import '../features/vaults/presentation/vault_list_view_model.dart';
 import '../features/workspace/domain/workspace_layout_store.dart';
 import '../features/workspace/presentation/workspace_shell.dart';
 import 'app_shell.dart';
+import 'data_location.dart';
 
 /// How the app arranges vaults and notes.
 enum AppLayout {
@@ -49,6 +50,7 @@ class PlumoApp extends StatefulWidget {
     this.linkJournals,
     this.linkOffers,
     this.linkScanner,
+    this.dataLocation,
   });
 
   final VaultService vaultService;
@@ -83,6 +85,10 @@ class PlumoApp extends StatefulWidget {
 
   /// Reads a vault for link updates; on a background isolate in the app.
   final VaultScannerFactory? linkScanner;
+
+  /// Where Plumo keeps its data, shown and changed in Settings; null where
+  /// it cannot be changed.
+  final DataLocation? dataLocation;
 
   @override
   State<PlumoApp> createState() => _PlumoAppState();
@@ -166,8 +172,12 @@ class _PlumoAppState extends State<PlumoApp> {
         ),
       },
     );
-    return openExternalLink == null
+    final DataLocation? location = widget.dataLocation;
+    final Widget scoped = location == null
         ? app
-        : ExternalLinks(open: openExternalLink, child: app);
+        : DataLocationScope(location: location, child: app);
+    return openExternalLink == null
+        ? scoped
+        : ExternalLinks(open: openExternalLink, child: scoped);
   }
 }

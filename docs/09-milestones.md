@@ -796,6 +796,13 @@ Clarifications found while building slice 8, setup without a bootstrap (2026-11-
 - **A new data folder** at a chosen place passes the same destination checks as a move's destination: empty or new, local, not one of Plumo's own folders, short enough paths, enough space, and a probe write.
 - **A Roaming folder holding a lease without a bootstrap** is reported as in the middle of a move and is not offered.
 
+Clarifications found while building slice 9, Change data location (2026-11-28):
+- **Settings → Data location** shows the folder in use and offers Change location, on Windows only, and not while the earlier version's data is used as it is. The chosen folder is checked first, reading only, against the same destination checks as any move, with the vault folders from the registry. A refused folder is explained, and nothing closes. Otherwise a confirmation says what will happen, and nothing starts until the user confirms.
+- **The move runs over the running app's stores.** The gate removes the app, so that nothing it holds open is in use. The move then prepares the app's areas, which closes them: the dedicated mode of ADR-016, section 7, inside the running process. After that it is `RootMover.start`, unchanged.
+- **The restart is the startup protocol run again:** the read-only verification phase on the new folder, then the app built anew over new stores. A move that did not happen also runs it again, so the app comes back over fresh stores on the untouched original and says why. Relaunching the process was not needed: every handle the old stores held is closed by preparing them.
+- **Progress and results** are said in plain words: closing, copying with a file count, checking, switching; then moved, moved with the old folder still to remove, moved with the old folder left as it is, undone, or not moved with the reason. A result arising from the user's own move is shown before the app opens again. A cleanup still pending at a later start opens the app at once.
+- **Cleanup retries while Plumo runs:** 30 seconds after the move, then twice as long after each failed attempt, up to 30 minutes, skipping a turn while a move is in progress. They stop only when the cleanup is finished; every start tries as well. Settings says while the old folder is still to be removed, and says so if it was left as it is because it could not be proven to be the source. Nothing is abandoned silently.
+
 Scope:
 - **Windows data-root resolver and fixed bootstrap.**
   - `%LOCALAPPDATA%\Plumo\bootstrap.json` holds only what ADR-016, section 3, allows, and is never part of a data root.

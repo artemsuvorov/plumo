@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../design/design.dart';
+import '../features/data_root/application/data_root_startup.dart';
 import '../features/notes/domain/editor_mode.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/domain/app_settings.dart';
 import 'about_page.dart';
+import 'data_location.dart';
+import 'startup_gate.dart' show describeSetupProblem;
 
 /// The width settings rows may take on a wide window.
 const double _settingsMeasure = 640;
@@ -84,6 +87,11 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (DataLocationScope.maybeOf(context)
+                    case final DataLocation location) ...<Widget>[
+                  const SectionLabel('Data location'),
+                  _DataLocationRow(location: location),
+                ],
                 const SectionLabel('Plumo'),
                 ListTile(
                   leading: const Icon(PlumoIcons.info),
@@ -153,4 +161,122 @@ class _SettingRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Where Plumo keeps its data, and Change location (ADR-016, section 7).
+/// The chosen folder is checked before anything closes; the move itself
+/// starts only after the user confirms it.
+class _DataLocationRow extends StatelessWidget {
+  const _DataLocationRow({required this.location});
+
+  final DataLocation location;
+
+  Future<void> _change(BuildContext context) async {
+    final String? folder = await location.pickFolder();
+    if (folder == null || !context.mounted) {
+      return;
+    }
+    final SetupProblem? problem = await location.check(folder);
+    if (!context.mounted) {
+      return;
+    }
+    if (problem != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('Plumo cannot move its data there'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(describeSetupProblem(problem)),
+              const SizedBox(height: Space.s),
+              SelectableText(folder),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final bool? move = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text("Move Plumo's data?"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Plumo closes your notes, copies its data to this folder, '
+              'checks the copy, and opens again. The previous folder is '
+              'removed once the copy is checked. Your notes themselves stay '
+              'where they are.',
+            ),
+            const SizedBox(height: Space.s),
+            SelectableText(folder),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Move'),
+          ),
+        ],
+      ),
+    );
+    if (move ?? false) {
+      await location.change(folder);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge(<Listenable>[
+      location.cleanupPending,
+      location.cleanupResult,
+    ]),
+    builder: (BuildContext context, Widget? _) {
+      final PlumoColors colors = PlumoColors.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ListTile(
+            leading: const Icon(PlumoIcons.folder),
+            title: const Text("Plumo's data folder"),
+            subtitle: SelectableText(location.path),
+            trailing: OutlinedButton(
+              onPressed: () => _change(context),
+              child: const Text('Change location'),
+            ),
+          ),
+          if (location.cleanupPending.value)
+            const ListTile(
+              leading: Icon(PlumoIcons.info),
+              title: Text(
+                'The previous data folder is not removed yet, because '
+                'another program is using it. Plumo keeps trying.',
+              ),
+            ),
+          if (location.cleanupResult.value == CleanupAttempt.oldFolderLeft)
+            ListTile(
+              leading: Icon(PlumoIcons.warning, color: colors.warning),
+              title: const Text(
+                'The previous data folder was left as it is, because it no '
+                'longer looked like the folder Plumo moved from.',
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }

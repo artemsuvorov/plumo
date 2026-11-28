@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,7 @@ final class _ScriptedStartup implements AppStartup {
 
   SetupProblem? checkAnswer;
   StartupState? afterChange;
+  Future<void>? changeGate;
   final List<String> changedTo = <String>[];
   final List<CleanupAttempt> cleanupAnswers = <CleanupAttempt>[];
   int cleanups = 0;
@@ -88,6 +90,7 @@ final class _ScriptedStartup implements AppStartup {
   }) async {
     changedTo.add(destination);
     onProgress?.call(const MoveProgress(MovePhase.copying, filesCopied: 3));
+    await changeGate;
     return afterChange!;
   }
 
@@ -117,7 +120,7 @@ void main() {
     await tester.pumpWidget(
       StartupGate(
         startup: startup,
-        appFor: (StartupReady ready) {
+        appFor: (StartupReady ready, DataLocationHost _) {
           built.add(ready);
           return const Directionality(
             textDirection: TextDirection.ltr,
@@ -381,6 +384,148 @@ void main() {
     });
   });
 
+  group('changing the data location', () {
+    const StartupReady first = StartupReady(
+      root: r'C:\First',
+      layout: AreaLayout.dataRoot,
+    );
+    late DataLocationHost host;
+    late Completer<void> moving;
+
+    /// Mounts the gate on [first]; the move waits for [moving].
+    Future<_ScriptedStartup> mount(
+      WidgetTester tester,
+      StartupReady after,
+    ) async {
+      moving = Completer<void>();
+      final _ScriptedStartup startup = _ScriptedStartup(<StartupState>[first])
+        ..afterChange = after
+        ..changeGate = moving.future;
+      await tester.pumpWidget(
+        StartupGate(
+          startup: startup,
+          appFor: (StartupReady ready, DataLocationHost h) {
+            built.add(ready);
+            host = h;
+            return Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text('The app on ${ready.root}'),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      return startup;
+    }
+
+    Future<void> move(WidgetTester tester, String to) async {
+      unawaited(host.change(to, areas: DataRootManager(const <DataArea>[])));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('the app closes, progress shows, and the result is said '
+        'before the app opens again on the new folder', (tester) async {
+      final _ScriptedStartup startup = await mount(
+        tester,
+        const StartupReady(
+          root: r'E:\Second',
+          layout: AreaLayout.dataRoot,
+          notice: MoveNotice.moved,
+        ),
+      );
+      await move(tester, r'E:\Second');
+      expect(find.text(r'The app on C:\First'), findsNothing);
+      expect(find.text('Moving Plumo data'), findsOne);
+      expect(find.text('Copying Plumo data (3 files so far).'), findsOne);
+      expect(startup.changedTo, <String>[r'E:\Second']);
+
+      moving.complete();
+      await tester.pumpAndSettle();
+      expect(find.text("Plumo's data was moved"), findsOne);
+      expect(find.textContaining('previous folder was removed'), findsOne);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'The app on E:\Second'), findsOne);
+      expect(built.map((StartupReady r) => r.root), <String>[
+        r'C:\First',
+        r'E:\Second',
+      ]);
+    });
+
+    testWidgets('a move that did not happen says why, then reopens the '
+        'original', (tester) async {
+      await mount(
+        tester,
+        const StartupReady(
+          root: r'C:\First',
+          layout: AreaLayout.dataRoot,
+          problem: SetupProblem(SetupProblemKind.moveFailed, r'E:\Second'),
+        ),
+      );
+      await move(tester, r'E:\Second');
+      moving.complete();
+      await tester.pumpAndSettle();
+      expect(find.text("Plumo's data was not moved"), findsOne);
+      expect(find.textContaining('where it was, unchanged'), findsOne);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'The app on C:\First'), findsOne);
+    });
+
+    testWidgets('a cleanup that cannot finish yet is retried, waiting '
+        'longer each time, until it does', (tester) async {
+      final _ScriptedStartup startup = await mount(
+        tester,
+        const StartupReady(
+          root: r'E:\Second',
+          layout: AreaLayout.dataRoot,
+          notice: MoveNotice.cleanupPending,
+        ),
+      );
+      startup.cleanupAnswers.addAll(<CleanupAttempt>[
+        CleanupAttempt.pending,
+        CleanupAttempt.pending,
+        CleanupAttempt.done,
+      ]);
+      await move(tester, r'E:\Second');
+      moving.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('still in use by another program'), findsOne);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(host.cleanupPending.value, isTrue);
+
+      await tester.pump(const Duration(seconds: 30));
+      expect(startup.cleanups, 1);
+      await tester.pump(const Duration(seconds: 59));
+      expect(startup.cleanups, 1, reason: 'the second wait is longer');
+      await tester.pump(const Duration(seconds: 1));
+      expect(startup.cleanups, 2);
+      await tester.pump(const Duration(minutes: 2));
+      expect(startup.cleanups, 3);
+      expect(host.cleanupPending.value, isFalse);
+      expect(host.cleanupResult.value, CleanupAttempt.done);
+      await tester.pump(const Duration(hours: 1));
+      expect(startup.cleanups, 3, reason: 'finished: no more attempts');
+    });
+
+    testWidgets('a cleanup pending at start opens the app at once and is '
+        'retried', (tester) async {
+      final _ScriptedStartup startup = _ScriptedStartup(<StartupState>[
+        const StartupReady(
+          root: r'E:\Second',
+          layout: AreaLayout.dataRoot,
+          notice: MoveNotice.cleanupPending,
+        ),
+      ])..cleanupAnswers.add(CleanupAttempt.done);
+      await show(tester, startup);
+      expect(find.text('The app'), findsOne);
+      await tester.pump(const Duration(seconds: 30));
+      expect(startup.cleanups, 1);
+    });
+  });
+
   group('the verification phase', () {
     late Directory root;
 
@@ -419,7 +564,7 @@ void main() {
       await tester.pumpWidget(
         StartupGate(
           startup: startup,
-          appFor: (StartupReady ready) {
+          appFor: (StartupReady ready, DataLocationHost _) {
             built.add(ready);
             return const Directionality(
               textDirection: TextDirection.ltr,

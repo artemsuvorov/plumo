@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app/app_stores.dart';
+import 'app/data_location.dart';
 import 'app/plumo_app.dart';
 import 'app/startup_gate.dart';
 import 'core/directory_sync.dart';
@@ -54,23 +55,64 @@ Future<void> main() async {
   runApp(
     StartupGate(
       startup: startup,
-      appFor: (StartupReady ready) => _appOver(ready, documents),
+      appFor: (StartupReady ready, DataLocationHost host) =>
+          _appOver(ready, host, documents),
       pickFolder: Platform.isWindows ? getDirectoryPath : null,
     ),
   );
 }
 
 /// The app over a root startup found ready: only now are stores built.
-Widget _appOver(StartupReady ready, Directory documents) {
+Widget _appOver(
+  StartupReady ready,
+  DataLocationHost host,
+  Directory documents,
+) {
   final AppStores stores = AppStores.over(
     ready.root,
     ready.layout,
     syncDirectory: platformDirectorySync(),
   );
+  final String appVaults = p.join(documents.path, 'Plumo');
+
+  // The folders a data root must stay out of: every vault's.
+  Future<List<String>> vaultFolders() async {
+    try {
+      return <String>{
+        appVaults,
+        for (final Vault vault in await stores.registry.load())
+          switch (vault.location) {
+            ExternalVaultLocation(:final String rootPath) => rootPath,
+            AppVaultLocation() => appVaults,
+          },
+      }.toList();
+    } on RegistryUnreadable {
+      return <String>[appVaults];
+    }
+  }
+
+  // Settings can show and change where the data is, for a data root on
+  // Windows (ADR-016); not on Android, nor for the earlier version's
+  // data used as it is.
+  final DataLocation? location = Platform.isWindows && !ready.legacy
+      ? DataLocation(
+          path: ready.root,
+          pickFolder: getDirectoryPath,
+          check: (String folder) async =>
+              host.check(folder, vaultFolders: await vaultFolders()),
+          change: (String folder) async => host.change(
+            folder,
+            areas: stores.manager,
+            vaultFolders: await vaultFolders(),
+          ),
+          cleanupPending: host.cleanupPending,
+          cleanupResult: host.cleanupResult,
+        )
+      : null;
   final VaultService vaultService = VaultService(
     registry: stores.registry,
     locations: LocalVaultLocations(
-      p.join(documents.path, 'Plumo'),
+      appVaults,
       fileManager: Platform.isWindows ? showInExplorer : null,
     ),
     removalBlocker: (VaultId vault) async =>
@@ -114,6 +156,7 @@ Widget _appOver(StartupReady ready, Directory documents) {
     linkOffers: stores.linkOffers,
     // Renames and moves read the whole vault, off the UI isolate.
     linkScanner: IsolateVaultScanner.new,
+    dataLocation: location,
     storageNotice: Platform.isAndroid
         ? 'Notes are stored only inside this app on this device. '
               'Uninstalling the app or clearing its storage deletes them, '
