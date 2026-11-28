@@ -156,6 +156,64 @@ void main() {
     });
   });
 
+  group('merging (slice 7)', () {
+    test('a note both devices edited in different lines merges, and both '
+        'devices end with the same bytes', () async {
+      writeText(a.folder, 'n0.md', 'note 0, A\nline two\nline three\n');
+      writeText(b.folder, 'n0.md', 'note 0\nline two\nline three, B\n');
+      await sync(a);
+
+      final SyncReport report = ((await sync(b)) as SyncDone).report!;
+      expect(report.changed, <String>['n0.md']);
+      await sync(a);
+
+      expect(
+        File(p.join(a.folder, 'n0.md')).readAsStringSync(),
+        'note 0, A\nline two\nline three, B\n',
+      );
+      expect(synced(a), synced(b));
+    });
+
+    test('the same edit on both devices needs no write', () async {
+      writeText(a.folder, 'n0.md', 'same on both\n');
+      writeText(b.folder, 'n0.md', 'same on both\n');
+      await sync(a);
+
+      final SyncOutcome outcome = await sync(b);
+
+      expect((outcome as SyncDone).report, isNull);
+      expect(synced(a), synced(b));
+    });
+
+    test('front matter the merge would break stops the step', () async {
+      const String base = '---\na: 1\nx: 2\ny: 3\n---\nbody\n';
+      writeText(a.folder, 'fm.md', base);
+      await sync(a);
+      await sync(b);
+      writeText(
+        a.folder,
+        'fm.md',
+        '---\na: 1\nstatus: A\nx: 2\ny: 3\n---\nbody\n',
+      );
+      writeText(
+        b.folder,
+        'fm.md',
+        '---\na: 1\nx: 2\ny: 3\nstatus: B\n---\nbody\n',
+      );
+      await sync(a);
+      final Map<String, List<int>> before = synced(b);
+
+      final SyncOutcome outcome = await sync(b);
+
+      expect(
+        (outcome as SyncNotStarted).reason,
+        SyncStopReason.changedOnBothSides,
+      );
+      expect(outcome.detail, <String>['fm.md']);
+      expect(synced(b), before);
+    });
+  });
+
   test(
     'a note changed on both devices stops the step and changes nothing',
     () async {

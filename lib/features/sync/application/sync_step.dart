@@ -3,9 +3,10 @@
 /// Plumo's state only through [SyncHooks], and the vault only through
 /// Plumo's serialized storage.
 ///
-/// Slice 6 of M6 integrates one-sided changes: a note changed on both
-/// devices stops the step before its record, changing nothing, until the
-/// merge engine (slice 7) and conflict data (slice 8).
+/// A note both devices modified goes through the merge engine (slice 7).
+/// Any other change on both sides, or a merge that needs the user, stops
+/// the step before its record, changing nothing, until conflict data
+/// (slice 8).
 library;
 
 import 'dart:math';
@@ -19,6 +20,7 @@ import '../../vaults/domain/vault_storage.dart';
 import '../domain/commit_messages.dart';
 import '../domain/history.dart';
 import '../domain/mass_deletion.dart';
+import '../domain/merge/three_way_merge.dart';
 import '../domain/remote_transport.dart';
 import '../domain/sync_backend.dart';
 import '../domain/sync_binding.dart';
@@ -26,6 +28,7 @@ import '../domain/sync_hooks.dart';
 import '../domain/sync_record.dart';
 import '../domain/sync_repository.dart';
 import '../domain/sync_scope.dart';
+import 'merge_front_matter.dart';
 import 'sync_safety.dart';
 
 /// Called at each named crash point; tests throw from it to simulate a
@@ -177,6 +180,7 @@ final class SyncStep {
     required this.storage,
     required this.hooks,
     this.fail = _noFailure,
+    this.frontMatter = mergedFrontMatterAccepted,
     Random? random,
   }) : _random = random ?? Random.secure();
 
@@ -189,6 +193,9 @@ final class SyncStep {
   final SerializedVaultStorage storage;
   final SyncHooks hooks;
   final FailurePoint fail;
+
+  /// The front-matter rule for merged notes (doc 16).
+  final FrontMatterCheck frontMatter;
   final Random _random;
 
   static const String _localAnchor = 'local';
@@ -409,34 +416,79 @@ final class SyncStep {
       return null; // Only this device has new revisions.
     }
 
-    // 4. The plan: one-sided remote changes only in this slice.
-    final Set<String> localPaths = base == local
-        ? <String>{}
-        : _pathsOf(await backend.diff(base, local));
+    // 4. The plan: remote-only changes are taken; a note both modified
+    // goes through the merge engine; any other change on both sides stops
+    // the step until conflict data (slice 8).
+    final List<TreeChange> outgoing = base == local
+        ? const <TreeChange>[]
+        : await backend.diff(base, local);
+    final Map<String, TreeChange> localByPath = <String, TreeChange>{
+      for (final TreeChange c in outgoing)
+        for (final String path in <String?>[c.oldPath, c.newPath].nonNulls)
+          path: c,
+    };
     final List<TreeChange> incoming = <TreeChange>[
       for (final TreeChange c in await backend.diff(base, remote))
         if (_scoped(c)) c,
     ];
-    final Set<String> both = _pathsOf(incoming).intersection(localPaths);
-    if (both.isNotEmpty) {
+    // Path to planned bytes; null deletes.
+    final Map<String, Uint8List?> planned = <String, Uint8List?>{};
+    final List<String> unsupported = <String>[];
+    for (final TreeChange c in incoming) {
+      final List<TreeChange> clashes = <TreeChange>[
+        for (final String path in <String?>[c.oldPath, c.newPath].nonNulls)
+          ?localByPath[path],
+      ];
+      if (clashes.isEmpty) {
+        switch (c.kind) {
+          case TreeChangeKind.added || TreeChangeKind.modified:
+            planned[c.newPath!] = await backend.content(c.newContent!);
+          case TreeChangeKind.deleted:
+            planned[c.oldPath!] = null;
+          case TreeChangeKind.renamed:
+            planned[c.oldPath!] = null;
+            planned[c.newPath!] = await backend.content(c.newContent!);
+        }
+        continue;
+      }
+      final TreeChange mine = clashes.first;
+      if (_sameOutcome(c, mine)) {
+        continue; // Both made the same change: nothing to write.
+      }
+      if (c.kind == TreeChangeKind.modified &&
+          mine.kind == TreeChangeKind.modified &&
+          c.newPath == mine.newPath) {
+        final MergeResult merged = threeWayMerge(
+          MergeInput(
+            path: c.newPath!,
+            base: await backend.content(c.oldContent!),
+            local: await backend.content(mine.newContent!),
+            remote: await backend.content(c.newContent!),
+          ),
+          frontMatter: frontMatter,
+        );
+        if (merged is CleanMerge) {
+          planned[c.newPath!] = merged.bytes;
+          continue;
+        }
+      }
+      unsupported.add(c.newPath ?? c.oldPath!);
+    }
+    if (unsupported.isNotEmpty) {
       return SyncNotStarted(
         SyncStopReason.changedOnBothSides,
-        both.toList()..sort(),
+        unsupported..sort(),
       );
     }
-    final Map<String, String?> plannedIds = <String, String?>{};
-    for (final TreeChange c in incoming) {
-      switch (c.kind) {
-        case TreeChangeKind.added || TreeChangeKind.modified:
-          plannedIds[c.newPath!] = c.newContent;
-        case TreeChangeKind.deleted:
-          plannedIds[c.oldPath!] = null;
-        case TreeChangeKind.renamed:
-          plannedIds[c.oldPath!] = null;
-          plannedIds[c.newPath!] = c.newContent;
+    // A note already as planned on disk needs no write.
+    for (final String path in planned.keys.toList()) {
+      final Uint8List? bytes = planned[path];
+      final Uint8List? now = await _bytesAt(storage, path);
+      if (bytes != null && now != null && _same(bytes, now)) {
+        planned.remove(path);
       }
     }
-    if (plannedIds.isEmpty) {
+    if (planned.isEmpty) {
       return null;
     }
     final MassDeletion? guard = massDeletionOf(
@@ -444,7 +496,7 @@ final class SyncStep {
         for (final TreeFile f in await backend.filesOf(local)) f.path,
       ],
       deleted: <String>[
-        for (final MapEntry<String, String?> e in plannedIds.entries)
+        for (final MapEntry<String, Uint8List?> e in planned.entries)
           if (e.value == null) e.key,
       ],
     );
@@ -464,13 +516,12 @@ final class SyncStep {
     }
 
     final List<TouchedPath> touched = <TouchedPath>[];
-    for (final String path in _writeOrder(plannedIds.keys)) {
-      final String? id = plannedIds[path];
+    for (final String path in _writeOrder(planned.keys)) {
       touched.add(
         TouchedPath(
           path,
           original: keep(await _bytesAt(storage, path)),
-          planned: keep(id == null ? null : await backend.content(id)),
+          planned: keep(planned[path]),
         ),
       );
     }
@@ -498,11 +549,29 @@ final class SyncStep {
     return _finish(record.withState(RecordState.applied), backend);
   }
 
-  /// Every path a set of changes touches, on either side of a rename.
-  static Set<String> _pathsOf(List<TreeChange> changes) => <String>{
-    for (final TreeChange c in changes)
-      ...<String?>[c.oldPath, c.newPath].nonNulls,
-  };
+  /// Whether two changes leave the same state: both deleted the path, or
+  /// both ended at one path with the same content from the same path.
+  static bool _sameOutcome(TreeChange a, TreeChange b) =>
+      (a.kind == TreeChangeKind.deleted &&
+          b.kind == TreeChangeKind.deleted &&
+          a.oldPath == b.oldPath) ||
+      (a.kind != TreeChangeKind.deleted &&
+          b.kind != TreeChangeKind.deleted &&
+          a.newPath == b.newPath &&
+          a.newContent == b.newContent &&
+          a.oldPath == b.oldPath);
+
+  static bool _same(List<int> a, List<int> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   static bool _scoped(TreeChange c) =>
       (c.oldPath == null || isSyncedPath(c.oldPath!)) &&

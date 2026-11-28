@@ -663,6 +663,14 @@ Status: **plan structure approved by the owner (2026-11-28); not started.** Scop
 - **Records in the data root:** `<bindingId>.record/` beside the binding; the sync area's validation reads each one, and an unreadable record blocks a move instead of being left behind.
 - **Deviation:** recovery runs before every step and on demand, but nothing calls it at app start yet, because nothing in the app runs sync until its composition in slice 11; the hooks are wired to the real link-update journals, offers, and open notes there too. The tests drive them through fakes.
 
+**Found in slice 7 (2026-11-28):**
+- **The engine** finds each side's hunks with Myers' diff and joins hunks that overlap or touch into regions. A region one side changed takes that side's lines; one both sides changed to the same lines takes them once; any other region conflicts. Two additions at the same place conflict (the append rule is M8), and so does an identical change with more beside it on one side: conservative, under decision 5.
+- **Bounded:** past 4,000 edit steps between two versions, they count as entirely different, which can only give a conflict, never a wrong merge. A 6,000-line rewrite on both sides stays within seconds.
+- **`git merge-file`:** on 200 random cases, every result both merge cleanly is byte-identical. Git also merges hunks that touch, which M6 refuses.
+- **Front matter:** a merged result is refused only when its block is malformed, or unclosed where an input had one, and is not exactly as one side wrote it; that case is a one-sided change, taken as written (doc 16).
+- **In the step,** only a note both sides modified at the same path is merged, from its base, local, and remote versions in history. The same change on both sides needs no write. Every other change on both sides, and a merge that needs the user, still stops the step before its record, until conflict data (slice 8).
+- **Open notes:** `NoteService.checkOpenNotes` takes a merge, and the composition passes `mergeUnsavedWithSync`, the same engine with the note's last known file as the base. A clean merge becomes the note's text, still unsaved, and autosave writes it. Without a result, the note waits for the existing keep-mine or load-from-disk choice until the resolution views (slice 10).
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.

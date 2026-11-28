@@ -48,6 +48,16 @@ enum SaveState {
 /// each save it compares them with the file, so a change made by another
 /// program is not overwritten unnoticed (see "External changes" in the same
 /// document, including the limits of this check).
+/// Merges a note's unsaved text with what sync wrote: [base] is the file
+/// as the note last loaded or saved it, [mine] the unsaved text as bytes,
+/// [disk] the file now. The merged bytes, or null when the user must
+/// choose. Plumo passes the sync merge engine's three-way merge.
+typedef NoteMerge = Uint8List? Function(
+  Uint8List base,
+  Uint8List mine,
+  Uint8List disk,
+);
+
 class NoteDocument {
   NoteDocument._(
     this._storage,
@@ -204,6 +214,67 @@ class NoteDocument {
       return;
     }
     await _start(_checkDisk());
+  }
+
+  /// After sync changed this note's file (doc 16, "Editing during sync").
+  /// Without unsaved edits, the new file is loaded, as by [checkDisk]. With
+  /// unsaved edits, they go through [merge] with the file as it was (the
+  /// base) and as sync left it, never through the keep-mine or
+  /// load-from-disk choice, which would discard a side: a clean merge
+  /// becomes the text, still unsaved, and autosave writes it. Only when
+  /// [merge] gives no result does the document wait for the user's choice,
+  /// as [checkDisk] does.
+  Future<void> mergeWithDisk(NoteMerge merge) async {
+    if (_closed || _waitingForChoice || _inFlight != null) {
+      return;
+    }
+    await _start(_mergeWithDisk(merge));
+  }
+
+  Future<void> _mergeWithDisk(NoteMerge merge) async {
+    if (!hasUnsavedChanges) {
+      return _checkDisk();
+    }
+    final Uint8List? current;
+    try {
+      current = await _readIfPresent(_storage);
+    } on StorageFailure {
+      return;
+    }
+    if (_closed || (current != null && _sameBytes(current, _diskBytes))) {
+      return;
+    }
+    if (current != null) {
+      final Uint8List? merged = merge(
+        _diskBytes,
+        encodeNote(_text, _format),
+        current,
+      );
+      if (merged != null) {
+        final DecodedNote mergedNote;
+        final DecodedNote onDisk;
+        try {
+          mergedNote = decodeNote(merged);
+          onDisk = decodeNote(current);
+        } on FormatException {
+          return _checkDisk();
+        }
+        _diskBytes = current;
+        _savedText = onDisk.text;
+        _format = onDisk.format;
+        _text = mergedNote.text;
+        _failureMessage = null;
+        _everSaved = false;
+        if (hasUnsavedChanges) {
+          _set(SaveState.dirty);
+          _schedule();
+        } else {
+          _set(SaveState.clean);
+        }
+        return;
+      }
+    }
+    return _checkDisk();
   }
 
   /// Continues this document at [path] after its file was renamed or moved

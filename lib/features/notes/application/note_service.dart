@@ -158,14 +158,23 @@ class NoteService {
   final List<NoteDocument> _open = <NoteDocument>[];
 
   /// After sync wrote or deleted [paths]: each open note among them looks
-  /// at its file again. One without unsaved edits reloads silently; one
-  /// with unsaved edits waits for the user's choice (doc 16, "Editing
-  /// during sync"; M6 slice 7 merges it instead).
-  Future<void> checkOpenNotes(Iterable<VaultPath> paths) async {
+  /// at its file again (doc 16, "Editing during sync"). One without unsaved
+  /// edits reloads silently. One with unsaved edits goes through [merge],
+  /// and waits for the user's choice only when there is no merged result;
+  /// without [merge], it waits.
+  Future<void> checkOpenNotes(
+    Iterable<VaultPath> paths, {
+    NoteMerge? merge,
+  }) async {
     final Set<VaultPath> changed = paths.toSet();
     for (final NoteDocument document in List<NoteDocument>.of(_open)) {
-      if (changed.contains(document.path)) {
+      if (!changed.contains(document.path)) {
+        continue;
+      }
+      if (merge == null) {
         await document.checkDisk();
+      } else {
+        await document.mergeWithDisk(merge);
       }
     }
   }

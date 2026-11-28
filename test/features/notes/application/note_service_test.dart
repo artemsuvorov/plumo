@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -690,6 +691,45 @@ void main() {
       expect(doc.text, 'mine');
       expect(doc.state, SaveState.changedOnDisk);
       expect(File(p.join(root.path, 'a.md')).readAsStringSync(), 'from sync');
+    });
+
+    test(
+      'unsaved edits go through the merge, and autosave writes it',
+      () async {
+        File(p.join(root.path, 'a.md')).writeAsStringSync('1\n2\n3\n');
+        final NoteDocument doc = await open('a.md');
+        doc.edit('one\n2\n3\n');
+        File(p.join(root.path, 'a.md')).writeAsStringSync('1\n2\nthree\n');
+
+        await notes.checkOpenNotes(
+          <VaultPath>[_p('a.md')],
+          merge: (Uint8List base, Uint8List mine, Uint8List disk) =>
+              Uint8List.fromList('one\n2\nthree\n'.codeUnits),
+        );
+
+        expect(doc.text, 'one\n2\nthree\n');
+        expect(doc.hasUnsavedChanges, isTrue);
+        expect(await doc.flush(), isTrue);
+        expect(
+          File(p.join(root.path, 'a.md')).readAsStringSync(),
+          'one\n2\nthree\n',
+        );
+      },
+    );
+
+    test('without a merged result, the edits wait for the user', () async {
+      File(p.join(root.path, 'a.md')).writeAsStringSync('1\n');
+      final NoteDocument doc = await open('a.md');
+      doc.edit('mine\n');
+      File(p.join(root.path, 'a.md')).writeAsStringSync('sync\n');
+
+      await notes.checkOpenNotes(<VaultPath>[
+        _p('a.md'),
+      ], merge: (Uint8List base, Uint8List mine, Uint8List disk) => null);
+
+      expect(doc.text, 'mine\n');
+      expect(doc.state, SaveState.changedOnDisk);
+      expect(File(p.join(root.path, 'a.md')).readAsStringSync(), 'sync\n');
     });
 
     test('notes that sync did not write are left alone', () async {
