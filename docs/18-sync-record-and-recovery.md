@@ -161,7 +161,8 @@ It runs on every start of the vault's sync subsystem before anything else, and o
   - `no longer offered, no broken links left`;
   - `new:`.
 
-  Nothing is accepted or dropped silently. Whether an incoming remote rename should offer to update local links that still point to the old name is an open decision for M6. Until it is decided, an incoming rename creates no local offer.
+  Nothing is accepted or dropped silently.
+- **An incoming remote rename creates no local offer** (owner, 2026-11-28). Whether it should offer to update local links that still point to the old name is deferred to M8. Sync never rewrites links by itself: it applies remote changes as their exact bytes and the index is updated from the applied files.
 - **The report** also lists what the step did: notes added, changed, deleted, merged, and conflicts recorded. It is saved atomically before the record is removed, so a crash after the advance gives the same report. The UI says when an interrupted sync was completed on start.
 
 ## Conflict resolution as a record

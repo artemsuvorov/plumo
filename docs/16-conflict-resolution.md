@@ -68,6 +68,11 @@ If only local or only remote changed relative to the base, use the changed versi
 
 If both sides changed the same file but modified independent regions, automatically merge them. This is the normal three-way text-merge case.
 
+The M6 rules (owner, 2026-11-28):
+- **A pure-Dart, line-based diff3** in the merge engine, with no Git or package dependency. `git merge-file` is a reference for tests, not a compatibility requirement; where they differ, this document decides, and the test says so.
+- **Exact bytes.** Lines end after each LF and keep their terminators (CRLF, LF, or none at the end of the file); a byte-order mark belongs to the first line. Nothing is normalized before or after the merge.
+- **Independent regions.** Two change hunks conflict when they overlap, or when they touch directly with no unchanged base line between them. Hunks separated by at least one unchanged base line merge.
+
 ### Tier 3 — Identical changes
 
 If both sides made the same change, retain one copy of that change rather than treating it as a conflict. Tests must distinguish identical changes from two independent additions that merely happen to contain the same text where possible.
@@ -162,7 +167,7 @@ These require a visible conflict. Do not silently choose local, remote, newest t
 
 #### Front matter
 
-Proposed in ADR-019, section 11 (2026-11-22, under review). Front matter merges as text under the tiers above; there is no field-level YAML merge. In addition:
+Proposed in ADR-019, section 11 (2026-11-22, under review). Front matter merges as text under the tiers above; there is no field-level YAML merge. It is never parsed and re-serialized to produce a merge result: its bytes come from the inputs (owner, 2026-11-28). In addition:
 - An automatic merge (tiers 2–4) whose result has malformed front matter, or an unclosed block where any input had one (ADR-019, sections 2 and 3), is not accepted. The note becomes a visible conflict, even though the textual merge succeeded. Example: both devices add `status:` on different lines with different values; the lines merge cleanly into a block with a duplicate key.
 - A one-sided change (tier 1) is not a merge, and its text is taken as written, malformed or not.
 - A concurrent append (tier 4) keeps the base, block included, as an exact prefix on both sides, so it never touches front matter.
@@ -396,7 +401,7 @@ CRDTs or operation-based editing may be revisited if real-time collaboration bec
 ### Initial synchronization milestone (M6)
 - The backend-independent merge input/output contract (drafted in M5 slice 5).
 - Preserve a common base and both divergent versions as conflict data (ADR-018).
-- Use standard three-way merge for non-overlapping text changes.
+- Use the line-based three-way merge of tier 2 for non-overlapping text changes.
 - Detect same-region conflicts.
 - Conflict copies, the conflicts list, and the resolution choices of "User-facing conflict handling".
 - The sync record and recovery (doc 18).

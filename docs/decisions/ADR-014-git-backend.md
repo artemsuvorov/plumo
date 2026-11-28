@@ -72,7 +72,8 @@ Both candidates ran the same matrices, on the same layout, from the same tests.
 
 - git2dart and git2dart_binaries are pinned to exact versions in `pubspec.yaml`, with no caret ranges.
 - **An upgrade is a change of its own:** the slice-2 status matrix, the layout, merge-input, apply, and recovery tests, and the TLS checks run again on both platforms before it lands.
-- The spike's tests move into Plumo's test suite with the adapter (M6). The tests that need command-line Git stay host-only.
+- The spike's tests move into Plumo's test suite with the adapter (M6). The tests that need command-line Git stay host-only. **The spike is a reference, not production code** (owner, 2026-11-28): Plumo's adapter is written for Plumo, and the spike's tests are the checklist of behaviors, rewritten against it.
+- **The gate includes Ubuntu CI** (owner, 2026-11-28): libgit2 must load and run in `flutter test` there, shown by a test that ran, not by the Linux binaries being packaged.
 
 ### 3. Direct libgit2 calls, kept few and named
 
@@ -98,12 +99,19 @@ Each git2dart upgrade checks, through section 2's gate, whether a release has fi
 - **Commands are serialized by the owning side.** Shutdown finishes the running command and cancels the queued ones. If the worker dies, its commands fail and a new worker reopens the repository.
 - **Long work is split into commands** (for example, staging in batches) so that progress can be reported and cancellation takes effect between batches. Staging a whole vault takes seconds to tens of seconds on Windows.
 - **Fetch and push:** M6 wires libgit2's transfer-progress callbacks, so a user can cancel them. A status call is not cancellable, and does not need to be: it takes 16–65 ms.
+- **Cancellation, transport timeouts, and an overall deadline are distinct** (owner, 2026-11-28). A running libgit2 call generally cannot be interrupted.
+  - **Cancellation:** a transfer callback that reports cancellation stops fetch or push only at libgit2's next callback; phases that make no callback cannot be cancelled. M6 tests callback cancellation for fetch and for push, on their own (refs unchanged, a retry completes), and documents the phases that cannot be cancelled.
+  - **Transport timeouts:** M6 configures finite, nonzero timeouts for connection establishment and for server reads and writes. They bound waiting on the network only: they are not an operation deadline, they do not necessarily bound a credential callback, and they do not guarantee that every running native operation is interrupted. Whether they cover the TLS handshake is measured on both platforms, not assumed.
+  - **Credential callbacks** never block on the UI or on unbounded application work.
+  - **No overall operation deadline** is promised unless the implementation can enforce it.
 
 ### 5. Repository configuration Plumo pins
 
 On every repository it creates or opens, Plumo sets:
 - `core.autocrlf=false`, and `core.ignorecase` matching the file system (slice 2);
 - no hooks, no filters, no LFS (none configured; libgit2 runs no hooks).
+
+Every commit Plumo makes has `Plumo <sync@plumo.invalid>` as author and committer, and a fixed message with no user or device identifier (owner, 2026-11-28; the formats are in `docs/09-milestones.md`, M6, decision 2).
 
 It also:
 - opens by Git directory only, never by searching (ADR-015, section 1);

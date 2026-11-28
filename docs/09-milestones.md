@@ -490,7 +490,7 @@ Beyond the transport working at all:
 - **Working-tree ownership:** merged and downloaded contents are written through Plumo's serialized storage and visible to the index and to open `NoteDocument`s; the commit is built from exactly the bytes Plumo wrote.
 - **Interruption and recovery:** the process is killed at named points (after fetch, during merge, between note writes, after writing and before commit, after commit and before push, during push). On restart no note is lost or half-written, no side is lost, and the sync finishes or retries cleanly. A successful local merge followed by a failed push stays retryable.
 - **Pending link-update journals (ADR-013):** a sync does not start while a vault has an unfinished link-update journal and says why; a half-applied link update is never committed; once the journal is finished or undone, sync proceeds.
-- **Pending relocation offers:** after a sync changes files, pending offers are counted again from the current files; an offer whose notes were changed, moved, or deleted by the sync is never applied from a stale plan; an incoming remote rename does not by itself create a local offer (open decision below).
+- **Pending relocation offers:** after a sync changes files, pending offers are counted again from the current files; an offer whose notes were changed, moved, or deleted by the sync is never applied from a stale plan; an incoming remote rename does not by itself create a local offer (deferred to M8, below).
 - **Failures are distinct and visible:** offline, timeout, authentication refused, TLS failure, non-fast-forward, and disk errors are told apart.
 - **Conflict recovery:** for every conflict case of slice 5, including delete vs. edit both ways, both versions survive the conflict and each way of resolving it, with the process killed at each step; a conflict copy, where the prototype makes one, is not resolved to by any link and does not change any backlink count.
 - **Credentials:** the spike's token comes from an environment variable or a git-ignored local file; it never appears in a URL, log, commit, fixture, or crash output.
@@ -546,8 +546,8 @@ Open decisions of the plan, and where they went (2026-11-22):
   - delete vs. edit keeps the edited version at its path;
   - discarded versions are recovered from conflict objects.
 - `.git` inside a vault: **decided**. Nothing Git-related is in a vault, and a vault whose root holds a `.git` is refused (ADR-015, sections 1 and 7).
-- Whether an incoming remote rename offers to update local links: **open for M6.** Until decided, it creates no offer (doc 18).
-- Commit author identity and message format for app-made commits: **open for M6.** The default branch: **M7** (ADR-017, section 5; slice 4 found that the first branch pushed into an empty repository becomes GitHub's default).
+- Whether an incoming remote rename offers to update local links: **deferred to M8** (owner, 2026-11-28). In M6 it creates no offer, and sync never rewrites links (M6, decision 3; doc 18).
+- Commit author identity and message format for app-made commits: **decided** (owner, 2026-11-28): `Plumo <sync@plumo.invalid>` and fixed messages (M6, decision 2). The default branch: **M7** (ADR-017, section 5; slice 4 found that the first branch pushed into an empty repository becomes GitHub's default).
 - The first download into an empty folder: **always through Plumo's storage** (M5 constraint 4; ADR-015, section 4). The exact first-download flow is M6's.
 - `.gitignore` or `.gitattributes` content: **none written by default.** Plumo pins what it needs in the repository's own configuration (ADR-014, section 5). Revisit only if M6 finds a need.
 
@@ -559,9 +559,9 @@ Estimate: 2–4 weeks (was 1–3; the layout comparison, working-tree ownership,
 
 **Goal:** safe, recoverable Git synchronization of a vault with a remote, with conflicts handled as `docs/16-conflict-resolution.md` specifies, without full account automation (M7).
 
-Status: **scope revised at the end of M5 (2026-11-22); not started.**
+Status: **plan structure approved by the owner (2026-11-28); not started.** Scope revised at the end of M5 (2026-11-22). Slice 0 records the owner's decisions and clarifications below. The owner reviews this revised plan before implementation begins.
 
-**Prerequisites:**
+**Prerequisites** (all met, 2026-11-28):
 - **M5 complete,** with ADR-014, ADR-015, and ADR-018 accepted.
 - **The metadata milestone,** in the owner's order: after M5, before the data-root milestone (2026-11-22).
 - **The data-root milestone (ADR-016) complete** (owner, 2026-11-22). The sync subsystem registers its own area in the app data root, with prepare and validate through its provider abstraction, and never writes persistent provider data under the old storage arrangement.
@@ -576,6 +576,40 @@ Status: **scope revised at the end of M5 (2026-11-22); not started.**
 - `docs/16-conflict-resolution.md`: the canonical requirements;
 - `docs/18-sync-record-and-recovery.md`: the sync record.
 
+**Owner's decisions for M6 (2026-11-28):**
+1. **No user-facing Enable sync, and no local-only Git history, in M6.** The sync UI appears only for a vault that already has a binding. In M6 only test fixtures and integration harnesses create bindings. User setup (connecting an account and a remote, then enabling sync) is M7's.
+2. **Commit identity:** `Plumo <sync@plumo.invalid>` as both author and committer of every commit Plumo makes. Messages have fixed formats and carry no user or device identifier:
+   - `Plumo: enable sync` for the first commit of a vault;
+   - `Plumo: sync` for this device's own changes, and for a sync step's result;
+   - `Plumo: resolve conflict <first 12 hex of the conflict ID>` for a resolution.
+
+   Git's own commit timestamps are written as libgit2 writes them, from the device clock. Nothing in M6 reads them for a decision; the later append rule may use them only as an ordering hint (doc 16, "Ordering policy for concurrent appends").
+3. **Incoming remote renames create no link-update offer in M6;** whether they should is deferred to M8. Sync never rewrites links by itself: remote changes are applied as their Markdown bytes, unchanged, and the index is updated from the applied files. Pending offers are recounted and reported as doc 18 says.
+4. **The three-way merge is a pure-Dart, line-based diff3** in the merge engine (ADR-006), with no package and no Git dependency.
+   - `git merge-file` is a **test reference** for host-only tests, not a compatibility requirement: where the two differ, doc 16 and these rules decide, and the difference is written down in the test.
+   - Bytes are exact: lines are split after each LF and keep their terminators (CRLF, LF, a missing final newline), and a byte-order mark is part of the first line. Nothing is normalized.
+   - **Front matter is never parsed and re-serialized for a merge.** It merges as text like any other line. The merged result is then checked under ADR-019 (doc 16, "Front matter"), and an invalid result becomes a conflict.
+5. **Adjacent changes:** two change hunks conflict when they overlap, or when they touch directly with no unchanged base line between them. Hunks separated by at least one unchanged base line merge.
+
+**Clarifications (owner, 2026-11-28):**
+- **Cancellation, transport timeouts, and deadlines** are three separate things (ADR-014, section 4). M5 established that a running libgit2 call generally cannot be interrupted.
+  - **Cancellation** of fetch and push goes through libgit2's transfer callbacks (transfer progress, push transfer progress, sideband progress): a callback that reports cancellation makes libgit2 stop at its next callback. Slice 2 tests this for fetch and for push, separately from the timeouts, on a slow local remote: a cancelled operation leaves the vault branch and remote-tracking refs unchanged, and a retry completes. Phases that make no callback cannot be cancelled; slice 2 measures and documents which they are.
+  - **Transport timeouts:** slice 2 configures finite, nonzero timeouts for connection establishment and for server reads and writes (libgit2's server connect and server timeout options), and tests that a remote that stops answering fails within them.
+    - They bound waiting on the network only. They are not an overall deadline for an operation, and they do not guarantee that every running native operation is interrupted.
+    - **The TLS handshake is measured explicitly** on both platforms against a server that stalls it. Whether these timeouts cover it is recorded from that test, never assumed.
+    - **Credential callbacks never block** on the UI or on unbounded application work, because no transport timeout bounds them. They return credentials already held, or none (M6 ships no provider that holds a secret; M7's provider follows the same rule).
+  - **No overall operation deadline** is promised in M6. One is added only where the implementation can enforce it.
+  - Other operations are cancelled only between commands: staging in batches, never inside a status, commit, or ref update.
+  - The UI says when a cancel takes effect only at the next step, and never reports a cancelled operation as done.
+- **Ubuntu CI.** Slice 1 proves that libgit2 actually **loads and runs** in `flutter test` on the Ubuntu job: a test opens a repository through the adapter and checks libgit2's reported version (1.9.7), and the job's log shows that test ran, not skipped. Shipped Linux binaries alone are not proof. If it cannot load there, the Git adapter's tests become Windows-only only with the owner's approval.
+- **Convergence** is defined by vault content and conflict state, never by commit hashes. Two devices have converged when, with no edits in between, both have synced and:
+  - every synced path (Markdown notes and `.plumo/`) exists on both with byte-identical content;
+  - their conflict state is the same: the same identity records, objects, and resolution events, so the same conflicts are unresolved and resolved.
+
+  Commit IDs, commit order, and how many commits each device made may differ. Files that are not synced (attachments, until M10) are not part of the comparison.
+- **The sync area and the data root.** The sync subsystem adds a seventh, durable area, `sync`, to both area layouts: the data root on Windows, and Android's support directory (the legacy layout). It is a new folder; **no existing Android path changes.** A data-root move copies and verifies it like every durable area. The one-time migration from the Roaming folder maps `sync` to itself; no installation has sync data there.
+- **The spike is a reference, not production code.** Plumo's sync code is written for Plumo, to its layers and conventions, using the spike's findings. The spike's tests are the checklist of behaviors to cover, rewritten against Plumo's code. Its git_dart adapters, benchmarks, and probes stay in `spikes/git_backend/`. Tests that need command-line Git stay host-only.
+
 **Deliverables:**
 - **Scope: Markdown notes and `.plumo/` metadata only** (owner, 2026-11-22). Other files stay local, are never committed, and are clearly shown as not synced. Attachment synchronization is a later milestone (M10), under the requirements in the M5 attachment evaluation.
 - **Dependencies:** git2dart and git2dart_binaries added to Plumo at exact versions (ADR-014, section 2), the first Git dependency; the Android INTERNET permission and ABI packaging excludes; license notices.
@@ -583,11 +617,11 @@ Status: **scope revised at the end of M5 (2026-11-22); not started.**
   - `HistoryReader`, the sync repository port, and transport;
   - one worker isolate per binding (section 4);
   - the two isolated direct libgit2 calls, with their regression tests (section 3);
-  - the spike's status, layout, merge-input, apply, recovery, and TLS tests carried over.
-- **Enabling sync for a vault** (ADR-015):
+  - tests covering the spike's status, layout, merge-input, apply, recovery, and TLS behaviors, written against Plumo's code.
+- **Bindings and identity** (ADR-015):
   - the stable vault ID in `.plumo/vault.json`;
   - the binding and a bare Git directory in the sync area;
-  - the first upload, or the first download into an empty folder through Plumo's storage;
+  - the first upload, or the first download into an empty folder through Plumo's storage, both started only by test fixtures in M6 (decision 1);
   - a vault holding `.git` refused, nested repositories reported.
 - **Safety flows** (ADR-015):
   - the identity check before every Git call;
@@ -597,12 +631,12 @@ Status: **scope revised at the end of M5 (2026-11-22); not started.**
   - "Sync history on this device was reset", and Reconnect sync without history;
   - Git directory corruption set aside;
   - never pruning, never forcing.
-- **Manual Sync and its states** (doc 18):
+- **Manual Sync and its states** (doc 18), for bound vaults:
   - preflight, local commit, fetch, merge input, the sync record, the exclusive apply step, the merge commit, compare-and-swap, the report, and push;
-  - progress;
+  - progress and cancellation (clarifications above);
   - distinct failures: offline, connection, authentication, TLS, refused push, disk;
   - "committed locally, not yet synced".
-- **Merge engine:** the backend-independent input/output contract (drafted in M5 slice 5); standard three-way merge for non-overlapping text edits; no speculative semantic rules.
+- **Merge engine:** the backend-independent input/output contract (drafted in M5 slice 5); the diff3 of decisions 4 and 5 for non-overlapping text edits; no speculative semantic rules.
 - **Conflicts** (doc 16; ADR-018):
   - conflict data (identity records, objects, resolution events) and copies;
   - exclusions in the index, link resolver, suggestions, quick open, backlinks, and link updater;
@@ -613,17 +647,36 @@ Status: **scope revised at the end of M5 (2026-11-22); not started.**
   - "Recently resolved conflicts" and restore.
 - **Plumo state:**
   - link-update journals checked at each barrier;
-  - relocation offers recounted and reported;
+  - relocation offers recounted and reported; no offer from an incoming rename (decision 3);
   - open notes saved before the snapshot, and reloaded or merged after (slice 6).
 - **Recovery** on start, on the worker isolate: roll forward, or roll back and block; blocked records shown, with retry and restore.
 
+**Implementation slices** (structure approved by the owner, 2026-11-28). Each is one short-lived branch, fast-forwarded to `master` when accepted, with one or more commits each:
+0. **Plan and decisions** recorded: this section, and the documents it changes (doc 16, doc 18, ADR-014).
+1. **Dependency and packaging.** Exact pins; the Android release INTERNET permission and ABI excludes; the Windows DLLs; license notices, checked in the app's licenses page and registered if the plugin does not. Ends with libgit2 loading and running on the Ubuntu CI job (clarifications), and Windows and Android release builds.
+2. **Git adapter behind ports.** `HistoryReader`, the sync repository port, the remote transport, and a credential-provider interface with no provider that holds a secret. The two direct libgit2 calls in one file with their regression tests. Pinned repository configuration and the commit identity (decision 2). Error classification and the push-update-reference check. The worker isolate with serialized commands and batched staging. Finite, nonzero transport timeouts, the measured TLS handshake, non-blocking credential callbacks, and fetch and push cancellation, each tested on its own (clarifications). Ends with the status matrix, layout 2a, merge-input, interruption, and TLS tests against Plumo's adapter.
+3. **Sync area, bindings, and identity.** The `sync` area in both layouts with prepare and validate through the provider (clarifications); the binding store with atomic writes; `.plumo/vault.json` with unknown fields preserved; the identity check. Ends with area tests and a data-root move that carries sync data.
+4. **Bindings from fixtures.** A vault with `.git` at its root refused; nested repositories reported; staging only Markdown notes and `.plumo/`, in batches with progress; the first upload, and the first download into an empty folder through Plumo's storage. The test fixture that binds a vault to a local bare remote, on Windows and in Android app-private storage. No user entry point (decision 1).
+5. **Safety flows.** Missing folder and foreign identity; Relink with its preview; duplicate identity with Make an independent copy; the mass-deletion guard; a reset or replaced history detected from the binding's first commit and `lastPushed`; a corrupt Git directory set aside. Reconnect without history is slice 11, because it needs conflict data.
+6. **The sync step and record, one-sided changes.** The provider-independent runner and the record store under the sync area; preflight (identity, duplicates, records, journals, open notes saved); local commit; fetch; a plan of one-sided changes; the mass-deletion guard before the record; the exclusive apply; the result and compare-and-swap; offers recounted and the report; a basic push; recovery on start on the worker; blocked records. Until slice 7, a step that finds changes on both sides of a note stops before the record and changes nothing. Open notes without unsaved edits reload. Ends with the 12-point crash matrix, the second-crash convergence, the external-edit rollback, and the journal and offer tests.
+7. **Merge engine.** The `MergeInput` and `MergeResult` contract; tiers 0–3; the diff3 of decisions 4 and 5; the ADR-019 check of merged front matter; the same result whichever side is local. Wired into the sync step, including open notes with unsaved edits. Pure Dart, so it can be built beside slices 2–6. Ends with fixture tests, and host-only tests against `git merge-file`.
+8. **Conflict data and copies.** Conflict IDs, copy names with truncation, identity records and objects, placement, every ADR-018 case (delete vs. edit both ways, rename vs. edit, rename vs. rename, add vs. add) and a taken copy path; all planned as touched paths of the record, in ADR-018's write order; a receiving device holding a copy back during apply until its record is written. Ends with a kill at every write of creation. The pure formats (IDs, names, records) can be built beside slices 2–6.
+9. **Exclusions and blocked renames.** The index reads `.plumo/conflicts/`; copies are excluded from the link resolver, `[[` suggestions, quick open, backlinks, the link updater, and relocation offers, and grouped after ordinary search results; renames and moves of conflicted files and their folders refused. Checked on a receiving device that did not detect the conflict.
+10. **Resolution and the conflict views.** Resolution as a record of `kind: resolution`; every choice and its event and objects; the conflicts list derived from the vault's data; the resolution view with labels by origin and no preselected version; badges and the note's banner; "Recently resolved conflicts" (90 days, uncertain dates flagged), "All resolved conflicts", and restore. Ends with every choice under a kill at every write, and two devices resolving differently.
+11. **Push, failures, and status; reconnect without history.** A refused push starting a new step; `lastPushed` and "committed locally, not yet synced"; the six failure kinds; progress and Cancel; the Sync action and status for bound vaults; the report, including "an interrupted sync was completed"; non-synced files marked. Reconnect sync without history (ADR-015, section 4): the remote tip adopted, differing files as no-base conflicts, files on one side only listed to keep or remove. Widget tests through fixtures.
+12. **Validation and acceptance.** Two-device convergence as defined above, whichever device syncs first; every doc 16 case on both devices; the real-kill matrix on the Windows release build; the full integration step on the ARM64 release build under the emulator's translation; real kills on Android where possible; the acceptance record with the limitations below.
+
 **Acceptance:**
-- **Two devices converge** after sequential edits; non-overlapping concurrent changes merge; the result is identical whichever device syncs first.
+- **Two devices converge,** as defined in the clarifications, after sequential edits; non-overlapping concurrent changes merge; the vault content and conflict state are identical whichever device syncs first.
 - **Every doc 16 conflict case** produces the specified files and data on both devices. Neither version is ever lost. One logical copy forms when both devices detect the conflict. A receiving device applies the exclusions.
 - **Unrelated changes sync** while one note is in conflict.
-- **Interruption leaves local notes intact:** offline, failure, a refused push, or a process kill at every sync-record point and at every write of conflict creation and resolution. A re-run converges; it duplicates nothing and loses nothing.
+- **Interruption leaves local notes intact:** offline, failure, a refused push, a cancelled fetch or push, or a process kill at every sync-record point and at every write of conflict creation and resolution. A re-run converges; it duplicates nothing and loses nothing.
 - **No sync starts beside an unfinished journal or record,** and offers are reported, never applied from a stale plan.
+- **libgit2 loads and runs on every CI platform** that runs the adapter's tests, Ubuntu included (clarifications).
 - **Validated on both targets with local bare remotes:** Windows x64 release, and the ARM64 release build under the emulator's translation, including the full integration step that M5 validated only on Windows. Hosted tests are optional (below).
+- **The acceptance record keeps these limitations** (owner, 2026-11-28):
+  - ARM64 is validated under the x86_64 emulator's translation, not on ARM hardware; a physical arm64 device is the pre-release check (M8);
+  - power loss is best effort, as doc 18 ("Durability and limits") says: real process termination is covered, power loss is not tested, and on Windows nothing beyond crash consistency is guaranteed.
 
 **Remote and credential boundary for M6** (owner, 2026-11-22):
 - **No user-facing credentials or remote configuration in M6.** There is no personal-access-token UI, no token persistence, and no manual remote URL in Plumo, not even temporarily. Connecting an account and a remote is M7's (ADR-017: GitHub device flow and repository provisioning).
@@ -636,21 +689,7 @@ Status: **scope revised at the end of M5 (2026-11-22); not started.**
 - **Hosted tests do not block M6.** M5 already validated authenticated GitHub transport over HTTPS on both targets (slice 4). M6's acceptance rests on local bare remotes.
 - **Consequence:** at the end of M6, a user cannot yet connect a remote from the app. The first user-visible remote sync arrives with M7.
 
-**Open decisions for M6:**
-- whether an incoming remote rename offers to update local links;
-- commit author identity and message format.
-
-**Suggested slices:**
-1. the dependency and ports, the worker, and the carried-over tests;
-2. enabling sync, identity, relink, and duplicates;
-3. the sync step and record, one-sided changes, recovery;
-4. the three-way merge and the merge contract;
-5. conflict data and copies with their exclusions;
-6. resolution and the conflicts views;
-7. the push, failures, and status UX;
-8. two-device and release-build validation.
-
-Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic resolution view" into the full ADR-018 design, the ADR-015 safety flows, and the doc 18 recovery protocol, each with its own tests. The spike's prototypes and tests carry over and reduce the risk, not the amount of product work.
+Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic resolution view" into the full ADR-018 design, the ADR-015 safety flows, and the doc 18 recovery protocol, each with its own tests. The spike's findings and tests reduce the risk, not the amount of product work.
 
 ## M7 — GitHub authorization and repository provisioning
 
@@ -691,6 +730,7 @@ Deliverables:
   - the trash and whether to offer an explicit, previewed cleanup of conflict recovery data (ADR-018, section 8; nothing is collected automatically before then);
   - a review of `writeFileAtomically` for directory flushes on Android (doc 18, "Durability and limits");
   - real process-kill tests on Android.
+- **Whether an incoming remote rename offers to update local links** that still point to the old name (deferred from M6 by the owner, 2026-11-28). Until then sync never rewrites links (M6, decision 3).
 - Android trust store for libgit2, if user-installed or enterprise roots become a requirement (ADR-014, section 7). TLS verification stays on in any change.
 - Settings polish. The themes themselves are M3.5.
 - Documentation and release packaging, including MSIX behavior of the app data root if Plumo is packaged that way (ADR-016).
