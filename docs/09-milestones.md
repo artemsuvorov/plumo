@@ -741,7 +741,6 @@ Deliverables:
   - a power-loss test on Android, and a written statement for Windows, where nothing beyond crash consistency is guaranteed (doc 10);
   - real process-kill tests of a move on Android;
   - Change data location performed by hand in the release app, to a second drive and back.
-- Fix `metadata_smoke_test` for the phone layout, the one integration test that fails on Android (it already did on `master` before the data-root milestone).
 
 Acceptance:
 - The end-to-end workflows are reliable on Windows and Android.
