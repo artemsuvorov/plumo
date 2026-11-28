@@ -263,7 +263,21 @@ It runs each through `flutter drive --debug --no-enable-dart-profiling`. In a de
 
 On Windows, host tests load Plumo's patched libgit2 (`native/libgit2-windows/`) through `test/flutter_test_config.dart`, as the app ships it; `test/features/sync/data/git/patched_libgit2_test.dart` checks that they do.
 
+**The real-kill matrix for sync** (M6, 2026-11-29). `integration_test/sync_kill_harness.dart` is an app entry point of its own, built as a release app. Each launch first verifies the case the previous launch was killed in. Then it sets up a fresh case and kills its own process with SIGKILL (TerminateProcess on Windows) at the next named point of a sync step or a conflict resolution: no `finally`, no flush, no exit handler. Verification runs recovery as at a real start. It then syncs both devices until they converge, and checks that nothing was lost, duplicated, or left behind. `tools/run_kill_matrix.dart` relaunches the harness until every point is done:
+
+```
+flutter build windows --release -t integration_test/sync_kill_harness.dart
+dart run tools/run_kill_matrix.dart windows build/windows/x64/runner/Release/plumo.exe
+
+PLUMO_ABI=arm64-v8a flutter build apk --release --target-platform android-arm64 -t integration_test/sync_kill_harness.dart
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+dart run tools/run_kill_matrix.dart android
+```
+
+On Android, the harness replaces the installed app and the driver clears its data first. The harness logs the Dart ABI, so a run under the emulator's ARM64 translation shows `android_arm64`. The kill matrix is not part of CI, because it needs a release build and minutes of relaunches; run it before accepting changes to the sync step, recovery, or resolution.
+
 Not covered by CI:
+- The sync real-kill matrix (above).
 - A physical arm64 Android device. This validation is outstanding; see `docs/09-milestones.md`.
 - The manual checklist below.
 - Later: an optional scheduled/manual real GitHub smoke test using a dedicated test account/repository and secrets managed by CI.
