@@ -1,3 +1,9 @@
+// The Windows data root: Windows paths, known folders, and drive
+// letters, which exist only there. Android has its own tests
+// (data_root_android_test.dart), which run everywhere.
+@TestOn('windows')
+library;
+
 import 'dart:io';
 import 'dart:math';
 

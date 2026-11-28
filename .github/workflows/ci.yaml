@@ -1,8 +1,9 @@
 name: Flutter CI
 
 # The complete automated suite runs on every push to master: formatting,
-# analyzer, pre-commit, unit/widget tests, and the integration tests on
-# Windows and on an Android emulator. See "Continuous integration" in
+# analyzer, pre-commit, unit/widget tests (on Ubuntu, and again on Windows
+# for the Windows-only ones), and the integration tests on Windows and on
+# an Android emulator. See "Continuous integration" in
 # docs/15-development-methodology.md.
 on:
   push:
@@ -74,6 +75,12 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      # The unit and widget tests again, on Windows: the Windows data root
+      # (paths, known folders, locks, real process kills) is tested only
+      # here; on Ubuntu those files are skipped by @TestOn('windows').
+      - name: Run unit and widget tests (Windows)
+        run: flutter test
 
       - name: Run integration tests (Windows desktop)
         run: flutter test integration_test -d windows

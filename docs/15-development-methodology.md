@@ -184,11 +184,13 @@ Conflict resolution is a high-risk domain. Follow `docs/16-conflict-resolution.m
 CI runs the **complete automated suite on every push to `master`** (and on demand for a feature branch). The workflow is `.github/workflows/ci.yaml`:
 
 - Quality job (Linux): `dart format --output=none --set-exit-if-changed lib test integration_test`, `flutter analyze`, `flutter test`, and the pre-commit hooks.
-- Windows job: the integration tests on Windows desktop, then the release build.
+- Windows job: the unit and widget tests again (the Windows-only ones run only here), the integration tests on Windows desktop, then the release build.
 - Android build job: the debug APK.
 - Android emulator job: the integration tests on an x86_64 emulator. It is a separate job because it is the slowest and the most likely to fail for infrastructure reasons.
 
-The platform jobs run only after the quality job passes. Because integration happens by fast-forward without pull requests, CI on `master` is a check after the fact: run the complete suite locally before integrating a milestone, and treat a red `master` as the first thing to fix.
+The platform jobs run only after the quality job passes.
+
+**Platform-specific tests declare their platform.** The quality job runs the unit and widget tests on Linux, while local development is on Windows, so a test that passes locally can still fail in CI. Code that exists only on one platform is tested in files marked `@TestOn('windows')` (or the platform it needs), which CI then runs in that platform's job. An example is the Windows data root, with its drive letters, known folders, and Windows locks. Tests of behavior every platform shares, Android included, stay unmarked so that Linux CI covers them. A single test that only needs a platform-specific detail, such as a Windows error code, uses `skip:` instead. Because integration happens by fast-forward without pull requests, CI on `master` is a check after the fact: run the complete suite locally before integrating a milestone, and treat a red `master` as the first thing to fix.
 
 Keep `master` buildable. Use short-lived feature branches, rebase them onto `master`, and integrate by fast-forward only; no pull requests or merge commits. The exact rules are in "Git workflow" in `AGENTS.md`.
 

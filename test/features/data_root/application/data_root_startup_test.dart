@@ -1,3 +1,9 @@
+// The Windows data root: Windows paths, known folders, and drive
+// letters, which exist only there. Android has its own tests
+// (data_root_android_test.dart), which run everywhere.
+@TestOn('windows')
+library;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -560,23 +566,6 @@ void main() {
       );
       expect(await startup().run(), isA<StartupReady>());
     });
-  });
-
-  test('Android keeps its support directory and creates nothing', () async {
-    final Directory support = Directory(p.join(temp.path, 'files'))
-      ..createSync();
-    File(p.join(support.path, 'vault_registry.json')).writeAsStringSync('{}');
-    final StartupState state = await DataRootStartup.android(
-      supportDirectory: () async => support.path,
-    ).run();
-    expect(
-      state,
-      isA<StartupReady>()
-          .having((StartupReady r) => r.root, 'root', support.path)
-          .having((StartupReady r) => r.layout, 'layout', AreaLayout.legacy)
-          .having((StartupReady r) => r.instance, 'locks', isNull),
-    );
-    expect(tree(support.path), <String>['vault_registry.json']);
   });
 
   test('the instance lock stays held across attempts, roots do not', () async {

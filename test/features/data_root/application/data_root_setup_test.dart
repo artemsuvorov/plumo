@@ -1,3 +1,9 @@
+// The Windows data root: Windows paths, known folders, and drive
+// letters, which exist only there. Android has its own tests
+// (data_root_android_test.dart), which run everywhere.
+@TestOn('windows')
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -684,28 +690,5 @@ void main() {
         );
       }
     });
-  });
-
-  test('Android keeps its support directory, and offers no setup', () async {
-    final String support = p.join(temp.path, 'files');
-    final DataRootStartup android = DataRootStartup.android(
-      supportDirectory: () async => support,
-    );
-    for (final Future<StartupState> Function() step
-        in <Future<StartupState> Function()>[
-          android.run,
-          android.setUpNewRoot,
-          () => android.useExistingRoot(temp.path),
-          android.moveLegacyData,
-          android.useLegacyForNow,
-        ]) {
-      expect(
-        await step(),
-        isA<StartupReady>()
-            .having((StartupReady r) => r.root, 'root', support)
-            .having((StartupReady r) => r.layout, 'layout', AreaLayout.legacy),
-      );
-    }
-    expect(Directory(support).existsSync(), isFalse);
   });
 }
