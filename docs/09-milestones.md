@@ -801,7 +801,23 @@ Clarifications found while building slice 9, Change data location (2026-11-28):
 - **The move runs over the running app's stores.** The gate removes the app, so that nothing it holds open is in use. The move then prepares the app's areas, which closes them: the dedicated mode of ADR-016, section 7, inside the running process. After that it is `RootMover.start`, unchanged.
 - **The restart is the startup protocol run again:** the read-only verification phase on the new folder, then the app built anew over new stores. A move that did not happen also runs it again, so the app comes back over fresh stores on the untouched original and says why. Relaunching the process was not needed: every handle the old stores held is closed by preparing them.
 - **Progress and results** are said in plain words: closing, copying with a file count, checking, switching; then moved, moved with the old folder still to remove, moved with the old folder left as it is, undone, or not moved with the reason. A result arising from the user's own move is shown before the app opens again. A cleanup still pending at a later start opens the app at once.
-- **Cleanup retries while Plumo runs:** 30 seconds after the move, then twice as long after each failed attempt, up to 30 minutes, skipping a turn while a move is in progress. They stop only when the cleanup is finished; every start tries as well. Settings says while the old folder is still to be removed, and says so if it was left as it is because it could not be proven to be the source. Nothing is abandoned silently.
+- **Cleanup retries while Plumo runs** (made idle-aware in slice 10, below): 30 seconds after the move, then twice as long after each failed attempt, up to 30 minutes, skipping a turn while a move is in progress. They stop only when the cleanup is finished; every start tries as well. Settings says while the old folder is still to be removed, and says so if it was left as it is because it could not be proven to be the source. Nothing is abandoned silently.
+
+Slice 10, kill-point, two-instance, and integration tests (2026-11-28; the owner's conditions for accepting slice 9):
+- **In-process restart:** kept, and shown equivalent to ADR-016's restart protocol. Doc 10 ("What the data-root move is proven against") lists what is proven and how.
+  - **Locks:** the instance lock stays held throughout, so no other start can slip in. Both root locks are taken again before verification.
+  - **Stores and background work:** preparing closes every store, and their gates wait for writes in flight. The gate first removes the app and waits for storage work in flight. The app's lifecycle listener now ends with its app. Every old store refuses writes.
+  - **Verification:** read-only stores, as after a relaunch.
+  - **Open handles:** completing the move deletes the whole original. On Windows that is only possible with no handle open into it.
+
+  A relaunch after the switch ends in the same state.
+- **Real process kills** at every persisted step (26), during recovery, and at random moments of a copy. They found two faults, both fixed: a lease write killed before its rename left its temporary file, in the original (where the next move would have copied it) or in the destination (where it made the copy unprovable). Removing a lease, and discarding a copy, now remove such files first. Startup removes leftover bootstrap temporaries under the instance lock.
+- **Cleanup runs only when Plumo is idle:** no pointer or key input for 20 seconds, and no storage work in flight (note saves, vault writes, app-data writes). While busy, the retrier makes no attempt and checks again after 15 seconds, without growing its waits.
+- **Simulated crashes, real kills, and power loss are kept apart.** Power loss is not tested and, on Windows, not guaranteed beyond a crash (doc 10).
+- **Integration test** `integration_test/data_root_test.dart` goes through the real startup gate:
+  - on Windows: setup, then a change of location with the real stores and read-only verification;
+  - on Android: the support directory exactly as before, across restarts.
+- **Android regression (emulator, API 37):** the whole integration suite passes except `metadata_smoke_test`. It fails the same way on `master`, before any data-root work: on the phone layout its search results are not shown as the desktop panel's `SearchResultRow`, which the test looks for. That is a test written for the Windows layout, not a data-root regression; it is left for a fix of its own.
 
 Scope:
 - **Windows data-root resolver and fixed bootstrap.**

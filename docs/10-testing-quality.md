@@ -194,6 +194,26 @@ The following properties deserve explicit tests and should be treated as release
 9. A credential failure does not prevent local reading or editing.
 10. External file changes are not silently overwritten by autosave or indexing.
 11. Destructive operations have clear confirmation/recovery behavior appropriate to their impact. Until the M8 trash exists, deleting a note or folder is permanent: the confirmation must say so, state how much a folder contains (including files the browser does not show), and warn about open notes with unsaved changes.
+12. Moving the app data root (ADR-016) never loses or damages data, whatever moment the process ends. The original stays complete and untouched until the copy is verified, and the next start always finds either the original or the verified copy.
+
+### What the data-root move is proven against (data-root milestone, 2026-11-28)
+
+There are three kinds of interruption. Only the first two are tested; they guarantee different things.
+
+| Interruption | How it is tested | What is guaranteed |
+|---|---|---|
+| **Process killed** (crash, Task Manager, TerminateProcess) | Real child processes, Windows: `data_root_kill_test.dart`. A child is killed at each persisted step (26), during recovery itself, and at 12 random moments of a multi-megabyte copy. Recovery then runs in a fresh start, and again in a second, separate real process. | The next start recovers to the untouched original or to the verified copy. Nothing written by the killed process is lost or half-applied. Every record is a flushed temporary file renamed into place, and leftover temporary files are removed. |
+| **Simulated crash at a step boundary** | An `Error` thrown from a step hook: `root_copy_test`, `root_move_test`, `data_root_setup_test`, `data_root_change_test` (every step of copying, completing, rolling back, setup, and the Roaming move; also crashes during recovery). | The same state machine logic, quickly and deterministically, on every platform. It shows nothing about how the OS treats a dead process. |
+| **Power loss** | Not tested. | Windows: none beyond a crash. Windows offers no directory sync, so a rename the file system had not yet made durable can be lost with the power (ADR-013, section 10). A record would then fall back to its previous version, and the move state machine treats every record it finds as authoritative. Android: files and directories are synced (`fsync`), so a rename that returned is durable as far as the device honors `fsync`; no physical power cut was tested. |
+
+The in-process restart after a change of location (no process relaunch) is tested against ADR-016's restart protocol in `move_restart_equivalence_test.dart`, with the real stores and an open SQLite index. It shows:
+- every old store refuses writes;
+- the original is unchanged from the copy to the end of verification;
+- the instance lock and both root locks are held throughout;
+- verification uses read-only stores;
+- the original is deleted completely, which on Windows proves that no handle into it stayed open.
+
+A relaunch after the switch ends in the same state.
 
 ## Test data and fixtures
 
