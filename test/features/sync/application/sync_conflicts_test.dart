@@ -9,6 +9,13 @@ import 'package:plumo/features/sync/domain/conflict_data.dart';
 import 'package:plumo/features/sync/domain/sync_binding.dart';
 import 'package:plumo/features/sync/domain/sync_record.dart';
 import 'package:plumo/features/sync/domain/sync_scope.dart';
+import 'package:plumo/features/vaults/domain/vault.dart';
+import 'package:plumo/features/vaults/data/local_vault_storage.dart';
+import 'package:plumo/features/vaults/application/serialized_vault_storage.dart';
+import 'package:plumo/features/sync/data/json_sync_records.dart';
+import 'package:plumo/features/sync/data/json_sync_bindings.dart';
+import 'package:plumo/features/sync/data/git/git_sync_backends.dart';
+import 'package:plumo/features/sync/application/sync_safety.dart';
 
 import '../support/git_fixtures.dart';
 import '../support/sync_fixture.dart';
@@ -273,6 +280,91 @@ void main() {
       <String>{'A rewrote it\n', 'B rewrote it\n'},
     );
     expect(read(b, 'Mine.md'), 'a note of my own\n');
+    await converge();
+  });
+
+  test('a blocked copy name is device-local, survives a restart, and '
+      'replans once the name is free', () async {
+    writeText(a.folder, 'Plan.md', 'A rewrote it\n');
+    writeText(b.folder, 'Plan.md', 'B rewrote it\n');
+    final String id = conflictIdOf(
+      vaultId: (await bindingOf(b)).vaultId.value,
+      base: (
+        path: 'Plan.md',
+        hash: contentHash(utf8.encode('plan\nline two\nline three\n')),
+      ),
+      a: (
+        op: SideOp.modified,
+        path: 'Plan.md',
+        hash: contentHash(utf8.encode('A rewrote it\n')),
+      ),
+      b: (
+        op: SideOp.modified,
+        path: 'Plan.md',
+        hash: contentHash(utf8.encode('B rewrote it\n')),
+      ),
+    );
+    final String copy = copyPathOf('Plan.md', id);
+    writeText(b.folder, copy, 'a note of my own\n');
+    expect(await sync(a), isA<SyncDone>());
+    final SyncBinding bound = await bindingOf(b);
+    final String target = bound.target;
+    final String? remoteBefore = fixture.remoteTip(target);
+    final Map<String, List<int>> vaultBefore = synced(b);
+
+    expect(await sync(b), isA<SyncBlocked>());
+
+    // Device-local: the record is in B's sync area, never in the vault,
+    // and nothing of it reaches the remote or the other device.
+    final Directory recordDir = Directory(
+      p.join(b.bindings.folder.path, '${bound.bindingId}.record'),
+    );
+    expect(recordDir.existsSync(), isTrue);
+    expect(p.isWithin(b.folder, recordDir.path), isFalse);
+    expect(synced(b), vaultBefore, reason: 'the vault is unchanged');
+    expect(fixture.remoteTip(target), remoteBefore);
+    expect(await sync(a), isA<SyncDone>());
+    expect(exists(a, copy), isFalse);
+    expect(
+      listing(a.folder).where((String f) => f.startsWith('.plumo/conflicts')),
+      isEmpty,
+    );
+
+    // A restart: every store and the step built again over the same
+    // folders, as a new process would.
+    final JsonSyncBindings bindings = JsonSyncBindings(b.bindings.folder);
+    final GitSyncBackends backends = GitSyncBackends(
+      bindings,
+      folderOf: (VaultId v) => b.folders[v]!,
+    );
+    final SyncStep restarted = SyncStep(
+      bindings: bindings,
+      records: JsonSyncRecords(b.bindings.folder),
+      backends: backends,
+      safety: SyncSafety(vaults: b, bindings: bindings, backends: backends),
+      storage: SerializedVaultStorage(LocalVaultStorage(b.folder)),
+      hooks: FakeSyncHooks(),
+    );
+    final SyncOutcome recovered = await restarted.recover(bound);
+    expect(
+      recovered,
+      isA<SyncBlocked>().having(
+        (SyncBlocked s) => s.reason,
+        'reason',
+        BlockReason.copyNameTaken,
+      ),
+    );
+    expect(await restarted.run(bound), isA<SyncBlocked>());
+    expect(read(b, copy), 'a note of my own\n');
+
+    // The name freed: Retry plans again from the files as they are now.
+    File(p.join(b.folder, copy)).renameSync(p.join(b.folder, 'Mine.md'));
+    await restarted.retryBlocked(bound);
+    final SyncReport report =
+        ((await restarted.run(bound)) as SyncDone).report!;
+    expect(report.conflicts, <String>[id]);
+    expect(read(b, 'Mine.md'), 'a note of my own\n');
+    expect(await restarted.records.load(bound.bindingId), isA<NoRecord>());
     await converge();
   });
 
