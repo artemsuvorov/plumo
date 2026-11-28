@@ -142,6 +142,39 @@ class NoteService {
   /// the vault opens.
   Future<void> loadLinkOffers() => _offers?.load() ?? Future<void>.value();
 
+  /// For sync: the pending offers, each by ID to how it stands, once every
+  /// offer made so far is counted. Empty without link updates.
+  Future<Map<String, String>> pendingLinkOffers() async {
+    await linkOffersReady();
+    return _describedOffers();
+  }
+
+  /// For sync, after it changed files: counts every pending offer again
+  /// from the current files, then describes them as [pendingLinkOffers].
+  Future<Map<String, String>> recountLinkOffers() async {
+    await _offers?.recount();
+    return _describedOffers();
+  }
+
+  Map<String, String> _describedOffers() => <String, String>{
+    for (final LinkUpdateOffer o in linkOffers)
+      o.pending.id:
+          '${o.relocation.from} -> ${o.relocation.to}: ${switch (o) {
+            LinksToUpdate(:final int links, :final int notes, :final int leftOut) => '$links links in $notes notes'
+                '${leftOut > 0 ? ', $leftOut notes left out' : ''}',
+            LinksNotChecked(:final String reason) => 'not checked ($reason)',
+          }}',
+  };
+
+  /// Saves every open note with unsaved edits now, for sync's snapshot. A
+  /// note that cannot be saved stays open with its edits, and the snapshot
+  /// holds its file as it is.
+  Future<void> saveOpenNotes() async {
+    for (final NoteDocument document in List<NoteDocument>.of(_open)) {
+      await document.flush();
+    }
+  }
+
   /// Forgets [offer]: Leave, or done.
   Future<void> dismissLinkOffer(LinkUpdateOffer offer) =>
       _offers?.dismiss(offer) ?? Future<void>.value();

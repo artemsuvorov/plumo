@@ -148,6 +148,19 @@ class LinkUpdateOffers {
     }
   }
 
+  /// Counts every pending relocation's links again from the files as they
+  /// are now, after sync changed them (doc 18, step 9). Safe to repeat;
+  /// completes once all are counted. Sync's own renames create no offer.
+  Future<void> recount() async {
+    await _work;
+    for (final PendingRelocation pending in List<PendingRelocation>.of(
+      _pending,
+    )) {
+      _count(pending);
+    }
+    await _work;
+  }
+
   /// Leave, or done: forgets [offer] and its saved relocation.
   Future<void> dismiss(LinkUpdateOffer offer) async {
     _offers.remove(offer.pending.id);
