@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../../core/atomic_file.dart';
 import '../../../core/directory_sync.dart';
 import '../data/data_root_files.dart';
 import '../data/data_root_locks.dart';
@@ -89,6 +90,9 @@ Future<DiscardOutcome> discardCopy(
       return const DiscardRefused('the destination lock is not held');
     }
     final String root = move.destination.path;
+    // A lease write killed before its rename: the move's own temporary
+    // file, written before anything else of the copy.
+    await removeRecordTemps(root, DataRootFileNames.lease);
     final RecordRead<MigrationLease> lease = await readRecord(
       File(p.join(root, DataRootFileNames.lease)),
       MigrationLease.fromJson,
@@ -138,6 +142,9 @@ Future<bool> removeMoveLease(
   MoveId move, {
   DirectorySync? syncDirectory,
 }) async {
+  // A lease write the process was killed in the middle of leaves its
+  // temporary file; only a move writes one, so it goes with the lease.
+  await removeRecordTemps(root, DataRootFileNames.lease);
   final RecordRead<MigrationLease> lease = await readRecord(
     File(p.join(root, DataRootFileNames.lease)),
     MigrationLease.fromJson,
@@ -150,6 +157,36 @@ Future<bool> removeMoveLease(
     DataRootFileNames.lease,
     syncDirectory: syncDirectory,
   );
+}
+
+/// Deletes the temporary files an atomic write of the record [name] in
+/// [folder] left when its process was killed before the rename
+/// (`<name>.<token>.plumo-tmp`). True if none is left. Only the writer of
+/// that record makes them, so nothing else is touched.
+Future<bool> removeRecordTemps(String folder, String name) async {
+  final RegExp temp = RegExp(
+    '^${RegExp.escape(name)}'
+    r'\.[0-9a-f]+'
+    '${RegExp.escape(atomicWriteTempSuffix)}'
+    r'$',
+  );
+  bool all = true;
+  try {
+    await for (final FileSystemEntity entry in Directory(
+      folder,
+    ).list(followLinks: false)) {
+      if (entry is File && temp.hasMatch(p.basename(entry.path))) {
+        try {
+          await entry.delete();
+        } on FileSystemException {
+          all = false;
+        }
+      }
+    }
+  } on FileSystemException {
+    return false;
+  }
+  return all;
 }
 
 /// Deletes the file [name] in [root]; true if it is gone.

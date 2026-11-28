@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 /// The Dart SDK that ships with Flutter, which runs the child script.
-String _dart() {
+String dartExecutable() {
   final String exe = Platform.isWindows ? 'dart.exe' : 'dart';
   final String? root = Platform.environment['FLUTTER_ROOT'];
   final List<String> candidates = <String>[
@@ -47,7 +47,7 @@ final class LockChild {
       'plumo_lock_child_',
     );
     kernel = p.join(build.path, 'child.dill');
-    final ProcessResult compiled = await Process.run(_dart(), <String>[
+    final ProcessResult compiled = await Process.run(dartExecutable(), <String>[
       'compile',
       'kernel',
       'test/support/data_root_lock_child.dart',
@@ -59,7 +59,7 @@ final class LockChild {
   }
 
   static Future<LockChild> start(List<Map<String, Object?>> steps) async {
-    final Process process = await Process.start(_dart(), <String>[
+    final Process process = await Process.start(dartExecutable(), <String>[
       kernel,
       jsonEncode(<String, Object?>{'steps': steps}),
     ]);

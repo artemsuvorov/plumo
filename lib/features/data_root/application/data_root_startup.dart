@@ -34,6 +34,7 @@ import '../domain/volume_facts.dart';
 import '../data/win32_volume_inspector.dart';
 import 'data_root_manager.dart';
 import 'destination_check.dart';
+import 'root_cleanup.dart' show removeRecordTemps;
 import 'root_copy.dart' show StepHook;
 import 'root_move.dart';
 
@@ -544,6 +545,9 @@ final class DataRootStartup implements AppStartup {
     final InstanceLock instance = _instance!;
     // Root locks from an earlier attempt are not kept across attempts.
     await _releaseRoots(instance);
+    // A bootstrap write killed before its rename left a temporary file;
+    // with the instance lock held, no other writer can be making one.
+    await removeRecordTemps(at.bootstrapFolder, DataRootFileNames.bootstrap);
     _verifying = null;
     _ready = null;
 
