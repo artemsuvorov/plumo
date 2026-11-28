@@ -95,10 +95,11 @@ Wherever there are two contents, one rule that every device evaluates alike deci
   - A name over 255 UTF-8 bytes has its stem cut at a code-point boundary until it fits, then loses any trailing dot or space that doc 05's portable rules forbid. The rule is deterministic.
   - Not in a hidden folder: a dot-named folder would hide the copy from the tree and the index (slice 3).
 - **If the copy path is already taken** by a file that is not this conflict's copy (a user's note with that name, or a `nameKey` collision under ADR-011):
-  - no copy is written;
-  - the conflict is held unresolved, its versions are kept as objects (section 4) and in the sync record;
-  - it is reported as "the conflict copy could not be created";
-  - it is never written under another name, which could differ between devices.
+  - the step writes nothing: no copy, no record, no objects, and the note stays as this device had it (owner, 2026-11-28);
+  - the step is blocked, and its blocked sync record (doc 18) keeps the base, both versions, and the file at the copy's name, so no version depends on objects that no record names;
+  - every later sync and startup recovery report it as "the conflict copy could not be created", naming the path to free;
+  - once the user renames or removes that file, retrying plans again from the current files and records the conflict as usual;
+  - it is never overwritten and never written under another name, which could differ between devices.
 
 ### 4. Synchronized conflict data
 

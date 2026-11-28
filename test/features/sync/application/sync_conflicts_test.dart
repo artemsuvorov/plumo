@@ -196,8 +196,9 @@ void main() {
     await converge();
   });
 
-  test('a copy name another file holds: no copy, the versions kept as '
-      'objects, the note left as it is', () async {
+  test('a copy name another file holds: nothing written, a blocked record '
+      'keeps every version, and the step goes on once the name is '
+      'free', () async {
     writeText(a.folder, 'Plan.md', 'A rewrote it\n');
     writeText(b.folder, 'Plan.md', 'B rewrote it\n');
     // The copy's name, taken in advance by a note of the user's.
@@ -221,17 +222,58 @@ void main() {
     final String copy = copyPathOf('Plan.md', id);
     writeText(b.folder, copy, 'a note of my own\n');
     expect(await sync(a), isA<SyncDone>());
+    final SyncBinding bound = await bindingOf(b);
 
-    final SyncReport report = ((await sync(b)) as SyncDone).report!;
+    final SyncOutcome outcome = await sync(b);
 
-    expect(report.copiesBlocked, <String>[id]);
-    expect(report.conflicts, isEmpty);
+    expect(outcome, isA<SyncBlocked>());
+    final SyncBlocked blocked = outcome as SyncBlocked;
+    expect(blocked.reason, BlockReason.copyNameTaken);
+    expect(blocked.paths, <String>[copy]);
     expect(read(b, copy), 'a note of my own\n');
     expect(read(b, 'Plan.md'), 'B rewrote it\n');
     expect(
       exists(b, objectPathOf(contentHash(utf8.encode('A rewrote it\n')))),
-      isTrue,
+      isFalse,
+      reason: 'no orphaned objects',
     );
+    expect(exists(b, recordPathOf(id)), isFalse);
+    // The record keeps the other version, the base, and the occupant.
+    final SyncRecord record =
+        ((await b.records.load(bound.bindingId)) as RecordFound).record;
+    expect(record.state, RecordState.blocked);
+    expect(record.copiesBlocked, <String>[id]);
+    for (final String text in <String>[
+      'A rewrote it\n',
+      'B rewrote it\n',
+      'plan\nline two\nline three\n',
+      'a note of my own\n',
+    ]) {
+      final List<int> bytes = utf8.encode(text);
+      expect(
+        utf8.decode(
+          await b.records.version(bound.bindingId, contentHash(bytes)),
+        ),
+        text,
+      );
+    }
+    // Every later step and startup recovery report it, unchanged.
+    expect(await sync(b), isA<SyncBlocked>());
+    expect(await b.step().recover(bound), isA<SyncBlocked>());
+
+    // The user renames their note; retrying plans again and records the
+    // conflict as usual.
+    File(p.join(b.folder, copy)).renameSync(p.join(b.folder, 'Mine.md'));
+    await b.step().retryBlocked(bound);
+    final SyncReport report = ((await sync(b)) as SyncDone).report!;
+
+    expect(report.conflicts, <String>[id]);
+    expect(
+      <String>{read(b, 'Plan.md'), read(b, copy)},
+      <String>{'A rewrote it\n', 'B rewrote it\n'},
+    );
+    expect(read(b, 'Mine.md'), 'a note of my own\n');
+    await converge();
   });
 
   group('killed while a conflict is created', () {

@@ -109,15 +109,27 @@ final class SyncWaiting extends SyncOutcome {
   String toString() => 'SyncWaiting($reason)';
 }
 
-/// Another program changed files the step touched: sync's own writes were
-/// rolled back, the record is kept with both versions, and no sync of the
-/// vault runs until the user acts.
+/// Why a blocked record blocks.
+enum BlockReason {
+  /// Another program changed files the step touched.
+  changedElsewhere,
+
+  /// A conflict's copy name is held by another file (ADR-018, section 3):
+  /// nothing was written, and the step waits until the name is free.
+  copyNameTaken,
+}
+
+/// A blocked record stops every sync of the vault until the user acts:
+/// another program changed files the step touched (sync's own writes were
+/// rolled back, and the record keeps both versions), or a conflict copy's
+/// name is taken (nothing was written).
 final class SyncBlocked extends SyncOutcome {
-  const SyncBlocked(this.paths);
+  const SyncBlocked(this.paths, {this.reason = BlockReason.changedElsewhere});
   final List<String> paths;
+  final BlockReason reason;
 
   @override
-  String toString() => 'SyncBlocked($paths)';
+  String toString() => 'SyncBlocked(${reason.name}, $paths)';
 }
 
 /// The target moved by something other than this step (doc 18, rule 3).
@@ -439,6 +451,9 @@ final class SyncStep {
     final List<String> unsupported = <String>[];
     final List<String> conflicts = <String>[];
     final List<String> copiesBlocked = <String>[];
+    final List<({ConflictWrites writes, Uint8List occupant, Uint8List? local})>
+    blockedCopies =
+        <({ConflictWrites writes, Uint8List occupant, Uint8List? local})>[];
     // Conflict ID to this device's own version (side a is always local).
     final Map<String, String> localVersions = <String, String>{};
 
@@ -503,18 +518,22 @@ final class SyncStep {
         a: a,
         b: b,
       );
-      w.objects.forEach((String hash, Uint8List bytes) {
-        planned[objectPathOf(hash)] = bytes;
-      });
       final VersionRef? copy = w.record.copy;
       if (copy != null) {
         final Uint8List? there = await _bytesAt(storage, copy.path!);
         if (there != null && contentHash(there) != copy.hash) {
-          // Never written under another name (ADR-018, section 3): the
-          // versions are kept as objects, and the note stays as it is.
+          // Never overwritten and never written under another name
+          // (ADR-018, section 3): the step writes nothing and keeps a
+          // blocked record with every version (owner, 2026-11-28).
           copiesBlocked.add(w.record.conflictId);
+          blockedCopies.add((writes: w, occupant: there, local: a.bytes));
           return;
         }
+      }
+      w.objects.forEach((String hash, Uint8List bytes) {
+        planned[objectPathOf(hash)] = bytes;
+      });
+      if (copy != null) {
         planned[copy.path!] = w.copyBytes;
       }
       planned[recordPathOf(w.record.conflictId)] = w.record.encode();
@@ -731,6 +750,9 @@ final class SyncStep {
         unsupported.add(c.newPath ?? c.oldPath!);
       }
     }
+    if (blockedCopies.isNotEmpty) {
+      return _blockForCopyName(binding, local, remote, blockedCopies);
+    }
     if (unsupported.isNotEmpty) {
       return SyncNotStarted(
         SyncStopReason.changedOnBothSides,
@@ -806,6 +828,73 @@ final class SyncStep {
       return applied;
     }
     return _finish(record.withState(RecordState.applied), backend);
+  }
+
+  /// Stops the step before any write because a copy's name is taken, and
+  /// keeps a blocked record that holds every version of each such
+  /// conflict, the base and the file at the copy's name included, so that
+  /// nothing depends on objects no record names. Every later step reports
+  /// it until the user frees the name and retries.
+  Future<SyncOutcome> _blockForCopyName(
+    SyncBinding binding,
+    Revision local,
+    Revision remote,
+    List<({ConflictWrites writes, Uint8List occupant, Uint8List? local})>
+    blocked,
+  ) async {
+    final _Versions versions = <String, Uint8List>{};
+    String? keep(Uint8List? bytes) {
+      if (bytes == null) {
+        return null;
+      }
+      final String hash = sha256.convert(bytes).toString();
+      versions[hash] = bytes;
+      return hash;
+    }
+
+    final List<TouchedPath> touched = <TouchedPath>[];
+    final List<String> paths = <String>[];
+    for (final (:writes, :occupant, local: _) in blocked) {
+      for (final MapEntry<String, Uint8List> o in writes.objects.entries) {
+        keep(o.value); // The base and both versions, by hash.
+      }
+      final String placed = writes.record.placed.path!;
+      final String copy = writes.record.copy!.path!;
+      touched
+        ..add(
+          TouchedPath(
+            placed,
+            original: keep(await _bytesAt(storage, placed)),
+            planned: keep(writes.placedBytes),
+          ),
+        )
+        ..add(
+          TouchedPath(
+            copy,
+            original: keep(occupant),
+            planned: keep(writes.copyBytes),
+          ),
+        );
+      paths.add(copy);
+    }
+    final SyncRecord record = SyncRecord(
+      kind: RecordKind.sync,
+      stepId: _newStepId(),
+      bindingId: binding.bindingId,
+      vaultId: binding.vaultId.value,
+      target: binding.target,
+      start: local.id,
+      remote: remote.id,
+      touched: touched,
+      offersBefore: const <String, String>{},
+      state: RecordState.blocked,
+      blockedPaths: paths,
+      copiesBlocked: <String>[
+        for (final b in blocked) b.writes.record.conflictId,
+      ],
+    );
+    await records.save(record, versions: versions);
+    return SyncBlocked(paths, reason: BlockReason.copyNameTaken);
   }
 
   /// Whether two changes leave the same state: both deleted the path, or
@@ -1385,7 +1474,12 @@ final class SyncStep {
         r = record;
     }
     if (r.state == RecordState.blocked) {
-      return SyncBlocked(r.blockedPaths);
+      return SyncBlocked(
+        r.blockedPaths,
+        reason: r.copiesBlocked.isEmpty
+            ? BlockReason.changedElsewhere
+            : BlockReason.copyNameTaken,
+      );
     }
     if (r.vaultId != binding.vaultId.value) {
       return const SyncRecoveryFailed('the record is for another vault');
