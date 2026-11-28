@@ -7,13 +7,18 @@ repos:
       - id: mixed-line-ending
         args: [--fix=crlf]
         # Shell scripts / Makefiles must stay LF
-        exclude: ^(.*\.sh|.*\.bash|.*\.zsh|.*\.dart|Makefile|.*\.mk|Dockerfile|.*\.dockerfile|(.*/)?gradlew)$
+        exclude: ^(.*\.sh|.*\.bash|.*\.zsh|.*\.dart|.*\.patch|Makefile|.*\.mk|Dockerfile|.*\.dockerfile|(.*/)?gradlew)$
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
+        # A unified diff's blank context lines are a single space.
+        exclude: ^.*\.patch$
       - id: end-of-file-fixer
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=2048]
+        # The patched libgit2 for Windows (about 2.1 MB), built by
+        # native/libgit2-windows/build.ps1 and checked by its SHA-256.
+        exclude: ^native/libgit2-windows/libgit2\.dll$
 
   - repo: local
     hooks:

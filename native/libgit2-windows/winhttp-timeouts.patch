@@ -1,0 +1,74 @@
+--- a/src/libgit2/transports/winhttp.c
++++ b/src/libgit2/transports/winhttp.c
+@@ -35,6 +35,31 @@
+ #define UUID_LENGTH_CCH	32
+ #define TIMEOUT_INFINITE -1
+ #define DEFAULT_CONNECT_TIMEOUT 60000
++
++/*
++ * Plumo patch (plumo-winhttp-timeouts-1): WinHTTP takes the timeouts that
++ * GIT_OPT_SET_SERVER_CONNECT_TIMEOUT and GIT_OPT_SET_SERVER_TIMEOUT set for
++ * the socket stream. Upstream 1.9.7 sets name resolution, send, and receive
++ * to infinite, so a silent server or a stalled TLS handshake blocks forever.
++ * Name resolution and connect use the connect timeout; send and receive use
++ * the server timeout. Unset (zero) options fall back to finite defaults.
++ */
++#define PLUMO_DEFAULT_IO_TIMEOUT 60000
++
++extern int git_socket_stream__connect_timeout;
++extern int git_socket_stream__timeout;
++
++static int plumo_connect_timeout(void)
++{
++	return git_socket_stream__connect_timeout > 0 ?
++		git_socket_stream__connect_timeout : DEFAULT_CONNECT_TIMEOUT;
++}
++
++static int plumo_io_timeout(void)
++{
++	return git_socket_stream__timeout > 0 ?
++		git_socket_stream__timeout : PLUMO_DEFAULT_IO_TIMEOUT;
++}
+ #ifndef WINHTTP_IGNORE_REQUEST_TOTAL_LENGTH
+ #define WINHTTP_IGNORE_REQUEST_TOTAL_LENGTH 0
+ #endif
+@@ -378,8 +403,8 @@
+ 	BOOL peerdist = FALSE;
+ 	int error = -1;
+ 	unsigned long disable_redirects = WINHTTP_DISABLE_REDIRECTS;
+-	int default_timeout = TIMEOUT_INFINITE;
+-	int default_connect_timeout = DEFAULT_CONNECT_TIMEOUT;
++	int default_timeout = plumo_io_timeout();
++	int default_connect_timeout = plumo_connect_timeout();
+ 	DWORD autologon_policy = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
+ 
+ 	const char *service_url = s->service_url;
+@@ -420,7 +445,7 @@
+ 	if (!WinHttpSetOption(s->request, WINHTTP_OPTION_AUTOLOGON_POLICY, &autologon_policy, sizeof(DWORD)))
+ 		return -1;
+ 
+-	if (!WinHttpSetTimeouts(s->request, default_timeout, default_connect_timeout, default_timeout, default_timeout)) {
++	if (!WinHttpSetTimeouts(s->request, default_connect_timeout, default_connect_timeout, default_timeout, default_timeout)) {
+ 		git_error_set(GIT_ERROR_OS, "failed to set timeouts for WinHTTP");
+ 		goto on_error;
+ 	}
+@@ -782,8 +807,8 @@
+ 	git_str ipv6 = GIT_STR_INIT, ua = GIT_STR_INIT;
+ 	const char *host;
+ 	int error = -1;
+-	int default_timeout = TIMEOUT_INFINITE;
+-	int default_connect_timeout = DEFAULT_CONNECT_TIMEOUT;
++	int default_timeout = plumo_io_timeout();
++	int default_connect_timeout = plumo_connect_timeout();
+ 	bool has_ua = true;
+ 	DWORD protocols =
+ 		WINHTTP_FLAG_SECURE_PROTOCOL_TLS1 |
+@@ -853,7 +878,7 @@
+ 			sizeof(protocols));
+ 	}
+ 
+-	if (!WinHttpSetTimeouts(t->session, default_timeout, default_connect_timeout, default_timeout, default_timeout)) {
++	if (!WinHttpSetTimeouts(t->session, default_connect_timeout, default_connect_timeout, default_timeout, default_timeout)) {
+ 		git_error_set(GIT_ERROR_OS, "failed to set timeouts for WinHTTP");
+ 		goto on_error;
+ 	}

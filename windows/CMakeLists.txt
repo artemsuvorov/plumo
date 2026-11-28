@@ -81,6 +81,20 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+# Plumo ships its patched libgit2 in place of the one git2dart_binaries
+# bundles: the same libgit2 1.9.7, with WinHTTP honoring the transport
+# timeouts (native/libgit2-windows/README.md). The build stops if the DLL
+# is not the one its recorded SHA-256 names.
+set(PLUMO_LIBGIT2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../native/libgit2-windows")
+file(SHA256 "${PLUMO_LIBGIT2_DIR}/libgit2.dll" PLUMO_LIBGIT2_SHA256)
+file(READ "${PLUMO_LIBGIT2_DIR}/libgit2.dll.sha256" PLUMO_LIBGIT2_EXPECTED)
+string(SUBSTRING "${PLUMO_LIBGIT2_EXPECTED}" 0 64 PLUMO_LIBGIT2_EXPECTED)
+if(NOT PLUMO_LIBGIT2_SHA256 STREQUAL PLUMO_LIBGIT2_EXPECTED)
+  message(FATAL_ERROR "native/libgit2-windows/libgit2.dll is not the recorded build")
+endif()
+list(FILTER PLUGIN_BUNDLED_LIBRARIES EXCLUDE REGEX "[/\\\\]libgit2\\.dll$")
+list(APPEND PLUGIN_BUNDLED_LIBRARIES "${PLUMO_LIBGIT2_DIR}/libgit2.dll")
+
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

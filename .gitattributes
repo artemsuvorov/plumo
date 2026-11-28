@@ -14,6 +14,9 @@ Makefile    text eol=lf
 Dockerfile  text eol=lf
 *.dockerfile text eol=lf
 
+# Patches to upstream sources apply to their LF files byte for byte
+*.patch     text eol=lf
+
 # Gradle wrapper: Unix launcher is LF, Windows launcher is CRLF
 gradlew     text eol=lf
 gradlew.bat text eol=crlf
