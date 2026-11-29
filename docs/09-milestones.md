@@ -824,7 +824,7 @@ Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic
 
 **Goal:** remove manual Git configuration from the normal user journey. A user connects GitHub from inside Plumo, picks or creates a private repository, and syncs a vault over HTTPS, on Windows and Android, without a Git client, a personal access token, or a client secret.
 
-Status: **built on the `m7-github` branch (2026-11-29); not accepted, with one blocker open: the manual release checklist.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
+Status: **built on the `m7-github` branch (2026-11-29); not accepted. F1 to F5, F7, and F8 of the owner's manual testing are fixed ("Manual testing findings" below); open: F6, F9, F10, then the rest of the manual release checklist on new release builds.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
 1. **Android credential durability: closed (owner, 2026-11-29).** It violated the approved requirement that a rotated pair is persisted before it is handed out. Plumo's patched copy of flutter_secure_storage fixes it, with the unconfirmed-commit state the owner then asked for ("Android credential durability" below). The owner reviewed and accepted the fix: all four of its requirements are met by the implementation and tests. No further credential-storage changes are requested.
 2. **Hosted validation against the real service: automated part accepted, manual part open.** The GitHub App is registered (client ID `Iv23lilTZC7cxw5yxRqI`, slug `plumonotes`, `https://github.com/apps/plumonotes`; both non-secret). The hosted automated suite passed against github.com, and the owner accepted it (2026-11-29; "Hosted validation" below). M7 stays unaccepted until the manual checklist on the Windows and Android release builds is complete.
 
@@ -1010,6 +1010,53 @@ HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed
 - **Corruption recovery with `resetOnError`:** a stored value with corrupted ciphertext is reset to no record without a crash, and the reset is on disk after a restart; a corrupted wrapped app key resets the store's data and keys, and storing works again with a new key (`credential_corruption_harness.dart`, release, across restarts).
 - **Process crashes, not power loss:** the kill tests show resilience against process termination at every step. They are not a guarantee against sudden power loss, which depends on Android's file system and the device (owner, 2026-11-29).
 - **The GitHub sources were not re-read** (slice 0): docs.github.com is not reachable from the development environment.
+
+**Manual testing findings (owner, 2026-11-29).** The owner's first manual tests on the release builds found workflow and provider-coupling problems, not only polish. The guiding principle (owner): *a user installs Plumo, imports an existing vault, edits it, and syncs it without having to understand Git, branches, repository bindings, or installation permissions.* Correctness and discoverability come before visual polish.
+
+The owner's direction:
+- authentication, remote discovery, and synchronization are separate steps;
+- GitHub's OAuth, installations, and repository APIs stay inside its provider adapter, and core sync stays provider-independent;
+- live local dirty-state detection now, with no misleading status deferred to later;
+- a proper import of an existing remote vault, above all on an empty Android installation.
+
+Each finding was investigated in the code and reproduced where possible. "Reproduced" means a test failed before its fix; each reproduction is now a test in the fix's commit.
+
+| ID | Pri | Finding | Root cause | Evidence | Placement |
+|---|---|---|---|---|---|
+| F1 | P0 | Setting up sync on an existing vault fails after promising a download | `GitHubVaultSetup.plan` offers Download whenever the vault has no `.plumo/vault.json`, without checking that it is empty. The dialog then says the vault "is empty", and the run is refused with "This vault is not empty". The data stays safe: the refusal comes after the fetch, before any write. | Reproduced: the plan returned `SetupDownload` for a vault with notes; now `sync_setup_plan_test.dart` | M7 |
+| F2 | P0 | Setup can say "Sync is set up" when nothing reached GitHub | `GitHubVaultSetup._enabled` maps every `SyncEnabled` to `SetupDone` and ignores its `push`. A first push that was refused or never started is reported as success. Only the next sync fails. | Read in the code; not reproduced, since a local remote cannot refuse a push | M7 |
+| F3 | P0 | The status says "Up to date" after local edits | `SyncIdle` knows only the last outcome and whether a recorded revision is unpublished. Nothing tracks writes since the last sync, so edits stay invisible until the next manual sync. "Committed locally" is also Git vocabulary. | Read in the code (`vault_sync.dart`, `sync_status.dart`) | M7 |
+| F4 | P1 | No way to import an existing remote vault | There is no entry point. The only path is to invent a new empty vault, then Sync with GitHub, then choose its repository and Download. That path is undiscoverable, above all on an empty Android installation, and the local vault does not get the remote vault's name. | The flow as built | M7 |
+| F5 | P1 | Provider coupling in the setup flow | The engine is provider-independent (`github_boundary_test.dart`). The provider-neutral decision is not: upload, download, reconnect, or refuse, from "which vault IDs does this remote hold". It lives in `GitHubVaultSetup`, over GitHub REST. `setUpSync` chains Connect, the installation, the repository picker, and the setup in one UI function. Sync's own status strings name GitHub ("Reconnect GitHub to sync"). | Read in the code | M7, narrowly (below) |
+| F6 | P1 | A repository-name collision seems to do nothing | GitHub's 422 is caught, and its message ("name already exists on this account") is shown. But it appears as small muted text at the top of the dialog. The name field is not marked, and the button just becomes enabled again. On Android the keyboard can push the text out of view. | Partly: `repository_picker_test.dart` shows the message is set. Not reproduced against github.com | M7 |
+| F7 | P1 | Creating a note from a wiki link does not show it in the tree | The tree (`FolderTreeController`) and Android's folder screen (`VaultBrowserViewModel`) refresh only after their own actions. `followWikiLink`'s `onCreated` refreshes only the note's links. The same cause hides files that sync writes: a first download, or notes arriving from another device, until a manual refresh. An import looks failed. Neither listens to `SerializedVaultStorage.changes`. | Read in the code | M7, because sync depends on it |
+| F8 | P1 | Renames ask to confirm a mass deletion | `massDeletionOf` sees only deleted paths. A rename is a deletion plus an addition, and nothing matches content. Renaming a folder that holds most notes, or a note in a vault of one or two notes, crosses "more than half". | Reproduced: `SyncNeedsConfirmation(MassDeletion(3 of 4))` after a folder rename; now `sync_rename_guard_test.dart` | M7 |
+| F9 | P1 | The sync journey asks the user to understand installations and repository access | After Connect, the user must install the app on GitHub from Settings. If they don't, the picker says "Plumo is not installed on any GitHub account yet". Words such as "installation", "repository access", "sync history", and "Relink" are visible. | The flow as built | M7 for the flow and words, M8 for layout polish |
+| F10 | P2 | The sync status layout | The status, its action, and its problems are spread over the sync bar, the panel, and snackbars. There is no single place that says "all synced / N notes not synced yet / can't sync: do this". | The owner's test | Words and states with F3 in M7; visual layout in M8 |
+| F11 | P3 | The local reflog records the machine's Git identity | libgit2 takes the reflog signature from the user's global Git config. Commits use Plumo's identity and the reflog is never pushed, so nothing leaves the device. | The sync area on this machine | M8 |
+
+**Not found:** with the information on hand, no failure of the first upload of an existing vault into a new, empty repository. The hosted suite passed it, and this machine's app data shows the owner's `gitvault` set up and pushed seven times. If the owner saw a failure that F1 and F2 do not explain, its exact message is needed. The earlier vault `test` is in the previous data root (`%APPDATA%`), not in the current one, and was not checked.
+
+**As fixed (2026-11-29).** The owner approved F1, F2, F7, F8, and F5's discovery port, then F4 on it, with F3 kept as an M7 requirement. Each fix is its own commit, with its tests:
+
+| ID | Commit | What changed | Tests |
+|---|---|---|---|
+| F1 | `M7: Never offer a download into a vault that holds files` | A download is planned only into a vault that holds no file at all, hidden, synced or not; otherwise refused, changing nothing. The engine's byte-for-byte completion of an interrupted download stays as the last safety and never overwrites. | `sync_setup_plan_test.dart` |
+| F2 | `M7: Report sync set up only after the first push is confirmed` | `SyncEnabled.published`: the push succeeded, or an uncertain push was settled at once by a fetch (the owner's rule of 2026-11-28). Otherwise `SetupNotPublished` says what happened; the binding is kept and the next sync sends or settles it. | `sync_enabler_test.dart` ("the first push"), `sync_setup_plan_test.dart` |
+| F8 | `M7: Stop counting genuine renames as mass deletions` | A deleted note counts as renamed only when its exact bytes reappear at a newly added note, matched one to one; similar content and surplus identical notes still count. Applies to local and incoming changes; Relink's preview is unchanged (ADR-015, section 3). | `sync_rename_guard_test.dart`, `sync_safety_test.dart` |
+| F7 | `M7: Refresh the tree and folder screens from storage changes` | The Windows tree and Android's folder screen follow the vault storage's change stream, sync's writes included, refreshing only listings a change alters, never overlapping. | `listing_refresh_test.dart` |
+| F5 | `M7: Move setup behind a provider-neutral discovery port` | Sync defines `RemoteDirectory` (locations, contents, first-transfer access) and `SyncSetup` (plan and run); GitHub implements the port as `GitHubRemoteDirectory`, and setup now passes the hosted-transport gate. Sync's words take the provider's name; no GitHub import in `lib/features/sync` (ADR-017, section 8). | `sync_setup_plan_test.dart`, `github_remote_directory_test.dart`, `github_boundary_test.dart` |
+| F4 | `M7: Import a vault that exists on GitHub as a new vault` | "Get a vault from GitHub": Android's empty vault list and below its vaults; Windows' empty workspace and vault switcher. It lists vaults by name (already-synced ones shown, not offered), creates a new vault, opens it, and downloads. A name used here is refused explicitly with a free one offered, never reused or changed silently; nothing is downloaded into an existing vault or folder. | `vault_import_test.dart`, `import_vault_test.dart` |
+| F3 | `M7: Show edits no sync has taken as not synced, live` | A write to a synced path shows "Changes not synced yet" at once, without Git; an exact check on the worker runs on attach, after every step, after folder deletions and moves, and when the app returns to the foreground. | `local_changes_test.dart`, `sync_bar_test.dart` |
+
+- **Limitation of F3:** an edit made by another app while Plumo stays in the foreground shows at the next check, not at once; there is no file watcher.
+- **Not validated:** none of the fixes has been run by hand on the release builds yet. The full suite passes (2003 tests, 6 skipped), with `flutter analyze` clean.
+
+**Still open:**
+- **F6** (repository-name refusal in the picker) and **F9** (the installation step at the end of Connect, and the visible words): proposed as above, not yet approved.
+- **F10:** the words and states came with F3; the status layout is M8's.
+- **F11:** M8.
+- The rest of the manual release checklist, on release builds made after these commits.
 
 **Limitations kept:** ARM64 under translation, not hardware (M8); Android trusts only the bundled roots; WinHTTP behind a proxy not tested (no proxy here); manual sync only.
 
