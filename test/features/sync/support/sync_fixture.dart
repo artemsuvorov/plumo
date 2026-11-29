@@ -12,6 +12,7 @@ import 'package:plumo/features/sync/application/sync_enabler.dart';
 import 'package:plumo/features/sync/application/sync_safety.dart';
 import 'package:plumo/features/sync/application/sync_step.dart';
 import 'package:plumo/features/sync/data/json_sync_records.dart';
+import 'package:plumo/features/sync/domain/remote_access.dart';
 import 'package:plumo/features/sync/domain/sync_hooks.dart';
 import 'package:plumo/features/sync/data/git/git_sync_backends.dart';
 import 'package:plumo/features/sync/data/git/git_vault_repository.dart';
@@ -60,7 +61,7 @@ final class SyncDevice implements VaultLocator {
   final FakeSyncHooks hooks = FakeSyncHooks();
 
   /// A sync step for this device's vault, failing at [fail] if given.
-  SyncStep step({FailurePoint? fail}) => SyncStep(
+  SyncStep step({FailurePoint? fail, RemoteAccess? access}) => SyncStep(
     bindings: bindings,
     records: records,
     backends: backends,
@@ -68,6 +69,7 @@ final class SyncDevice implements VaultLocator {
     storage: storage,
     hooks: hooks,
     fail: fail ?? (_) {},
+    access: access ?? const LocalRemoteAccess(),
   );
 
   /// Registers another folder as a vault of this device, as adding a copied

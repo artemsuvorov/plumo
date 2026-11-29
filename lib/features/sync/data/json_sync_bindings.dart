@@ -86,6 +86,13 @@ final class JsonSyncBindings implements SyncBindingStore {
     },
     'historySetAside': b.historySetAside,
     'reconnectReview': b.reconnectReview,
+    if (b.hosted case final HostedRemote h)
+      'hosted': <String, Object?>{
+        'provider': h.provider,
+        'account': h.accountId,
+        'repository': h.repositoryId,
+        'name': h.displayName,
+      },
   };
 
   static SyncBinding _decode(Object? json) {
@@ -122,6 +129,16 @@ final class JsonSyncBindings implements SyncBindingStore {
           for (final Object? p in paths) p! as String,
         ],
         _ => null,
+      },
+      hosted: switch (m['hosted']) {
+        null => null,
+        final Map<String, Object?> h => HostedRemote(
+          provider: h['provider']! as String,
+          accountId: h['account']! as int,
+          repositoryId: h['repository']! as int,
+          displayName: h['name']! as String,
+        ),
+        _ => throw const FormatException('not a hosted remote'),
       },
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/remote_access.dart';
 import '../application/sync_safety.dart';
 import '../application/sync_step.dart';
 import '../application/vault_sync.dart';
@@ -223,8 +224,36 @@ SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
           'Files changed while syncing',
           detail: 'Nothing was lost. Sync again.',
         ),
+        SyncStopReason.remoteAccess => _accessText(detail),
       },
   };
+}
+
+SyncStatusText _accessText(Object? detail) {
+  final RemoteAccessBlocked? blocked = detail is RemoteAccessBlocked
+      ? detail
+      : null;
+  final String title = switch (blocked?.problem) {
+    RemoteAccessProblem.notConfigured =>
+      'Sync with GitHub is not available '
+          'in this build',
+    RemoteAccessProblem.hostedTransportOff =>
+      'Sync with GitHub is off on '
+          'this installation',
+    RemoteAccessProblem.notConnected =>
+      'GitHub is not connected on this '
+          'device',
+    RemoteAccessProblem.reconnectRequired => 'Reconnect GitHub to sync',
+    RemoteAccessProblem.unavailable || null => 'GitHub could not be reached',
+  };
+  return SyncStatusText(
+    title,
+    detail: <String>[
+      if (blocked != null && blocked.message.isNotEmpty) blocked.message,
+      'Your notes on this device are not affected.',
+    ].join('\n'),
+    problem: true,
+  );
 }
 
 SyncStatusText _reviewText(List<String> review) => SyncStatusText(

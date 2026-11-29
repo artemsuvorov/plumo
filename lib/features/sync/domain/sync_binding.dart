@@ -33,6 +33,46 @@ final class UncertainPush {
   String toString() => 'UncertainPush($expected -> $intended)';
 }
 
+/// A binding's remote at a hosting provider: which account reaches it,
+/// and the provider's immutable repository ID (owner, 2026-11-29). Never a
+/// secret.
+final class HostedRemote {
+  const HostedRemote({
+    required this.provider,
+    required this.accountId,
+    required this.repositoryId,
+    required this.displayName,
+  });
+
+  /// `github`.
+  final String provider;
+
+  /// The account's immutable numeric ID at the provider.
+  final int accountId;
+
+  /// The repository's immutable numeric ID at the provider.
+  final int repositoryId;
+
+  /// Such as `octocat/notes`; display only, and may be out of date.
+  final String displayName;
+
+  @override
+  bool operator ==(Object other) =>
+      other is HostedRemote &&
+      other.provider == provider &&
+      other.accountId == accountId &&
+      other.repositoryId == repositoryId &&
+      other.displayName == displayName;
+
+  @override
+  int get hashCode =>
+      Object.hash(provider, accountId, repositoryId, displayName);
+
+  @override
+  String toString() =>
+      'HostedRemote($provider, account $accountId, repo $repositoryId)';
+}
+
 final class SyncBinding {
   const SyncBinding({
     required this.bindingId,
@@ -44,6 +84,7 @@ final class SyncBinding {
     this.uncertainPush,
     this.historySetAside,
     this.reconnectReview,
+    this.hosted,
   });
 
   /// Names the binding's files in the sync area, such as its Git directory.
@@ -82,6 +123,10 @@ final class SyncBinding {
   /// anything is published. Null when no review is pending.
   final List<String>? reconnectReview;
 
+  /// For a remote at a hosting provider (M7): the account and repository
+  /// it means. Null for a remote on this device.
+  final HostedRemote? hosted;
+
   /// The vault's sync target: its branch, named from the stable ID only
   /// (ADR-015, section 5).
   String get target => 'vaults/${vaultId.value}';
@@ -96,6 +141,7 @@ final class SyncBinding {
     String? historySetAside,
     List<String>? reconnectReview,
     bool clearReconnectReview = false,
+    HostedRemote? hosted,
   }) => SyncBinding(
     bindingId: bindingId,
     vault: vault ?? this.vault,
@@ -110,6 +156,7 @@ final class SyncBinding {
     reconnectReview: clearReconnectReview
         ? null
         : reconnectReview ?? this.reconnectReview,
+    hosted: hosted ?? this.hosted,
   );
 
   @override
@@ -123,6 +170,7 @@ final class SyncBinding {
       other.lastPushed == lastPushed &&
       other.uncertainPush == uncertainPush &&
       other.historySetAside == historySetAside &&
+      other.hosted == hosted &&
       _sameList(other.reconnectReview, reconnectReview);
 
   static bool _sameList(List<String>? a, List<String>? b) =>

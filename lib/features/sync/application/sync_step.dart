@@ -22,6 +22,7 @@ import '../domain/conflict_data.dart';
 import '../domain/conflict_resolution.dart';
 import '../domain/history.dart';
 import '../domain/mass_deletion.dart';
+import '../domain/remote_access.dart';
 import '../domain/merge/three_way_merge.dart';
 import '../domain/remote_transport.dart';
 import '../domain/sync_backend.dart';
@@ -64,6 +65,10 @@ enum SyncStopReason {
   /// Reconnect sync left files on one side only for the user to keep or
   /// remove; nothing is published until then (ADR-015, section 4).
   reconnectReview,
+
+  /// The remote cannot be reached now: see [SyncNotStarted.detail], a
+  /// [RemoteAccessBlocked] (M7).
+  remoteAccess,
 }
 
 sealed class SyncOutcome {
@@ -215,6 +220,7 @@ final class SyncStep {
     required this.hooks,
     this.fail = _noFailure,
     this.frontMatter = mergedFrontMatterAccepted,
+    this.access = const LocalRemoteAccess(),
     Random? random,
   }) : _random = random ?? Random.secure();
 
@@ -230,6 +236,9 @@ final class SyncStep {
 
   /// The front-matter rule for merged notes (doc 16).
   final FrontMatterCheck frontMatter;
+
+  /// Credentials for each transfer, prepared before it (M7).
+  final RemoteAccess access;
   final Random _random;
 
   static const String _localAnchor = 'local';
@@ -303,10 +312,16 @@ final class SyncStep {
           return local;
         }
         // 3. Fetch, and settle an uncertain push from before.
-        final FetchOutcome fetched = await backend.fetch(
+        final Object fetchedOrStop = await _fetchWithAccess(
+          current,
+          backend,
           current.target,
-          cancellation: cancellation,
+          cancellation,
         );
+        if (fetchedOrStop is SyncOutcome) {
+          return fetchedOrStop;
+        }
+        final FetchOutcome fetched = fetchedOrStop as FetchOutcome;
         final Revision? remote;
         switch (fetched) {
           case Fetched(remote: final Revision? r):
@@ -1572,13 +1587,23 @@ final class SyncStep {
       vault: b.vault,
       vaultId: b.vaultId,
       remoteUrl: url,
+      hosted: b.hosted,
     );
     await hooks.saveOpenNotes();
     final SyncBackend backend = await backends.create(fresh);
     try {
       await backend.setRemote(url);
       final Revision? remote;
-      switch (await backend.fetch(fresh.target, cancellation: cancellation)) {
+      final Object fetchedOrStop = await _fetchWithAccess(
+        fresh,
+        backend,
+        fresh.target,
+        cancellation,
+      );
+      if (fetchedOrStop is SyncOutcome) {
+        return fetchedOrStop;
+      }
+      switch (fetchedOrStop as FetchOutcome) {
         case Fetched(remote: final Revision? r):
           remote = r;
         case FetchCancelled():
@@ -1718,6 +1743,38 @@ final class SyncStep {
     }
   }
 
+  /// A fetch with credentials prepared for it. When the remote refuses
+  /// them, they are prepared again by force (a refresh) and the fetch runs
+  /// once more (ADR-017, section 4). A [SyncOutcome] when the remote
+  /// cannot be reached; otherwise the [FetchOutcome].
+  Future<Object> _fetchWithAccess(
+    SyncBinding binding,
+    SyncBackend backend,
+    String target,
+    TransferCancellation? cancellation,
+  ) async {
+    for (int attempt = 0; ; attempt++) {
+      final RemoteAccessState ready = await access.prepare(
+        binding,
+        force: attempt > 0,
+      );
+      if (ready is RemoteAccessBlocked) {
+        return SyncNotStarted(SyncStopReason.remoteAccess, ready);
+      }
+      final FetchOutcome fetched = await backend.fetch(
+        target,
+        cancellation: cancellation,
+        credentials: (ready as RemoteAccessReady).credentials,
+      );
+      if (attempt == 0 &&
+          fetched is FetchFailed &&
+          fetched.failure.kind == TransportFailureKind.authentication) {
+        continue;
+      }
+      return fetched;
+    }
+  }
+
   /// Sends the target when the remote does not have it yet. A refusal is
   /// returned for a new step; an uncertain outcome is recorded first.
   Future<PushOutcome?> _publish(
@@ -1733,9 +1790,20 @@ final class SyncStep {
       }
       return null;
     }
+    final RemoteAccessState ready = await access.prepare(binding);
+    if (ready is RemoteAccessBlocked) {
+      // Nothing was sent; the next sync tries again.
+      return PushNotStarted(
+        failure: TransportFailure(
+          TransportFailureKind.authentication,
+          ready.message,
+        ),
+      );
+    }
     final PushOutcome push = await backend.push(
       binding.target,
       cancellation: cancellation,
+      credentials: (ready as RemoteAccessReady).credentials,
     );
     switch (push) {
       case PushSucceeded():
