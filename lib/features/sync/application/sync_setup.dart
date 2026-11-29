@@ -109,6 +109,7 @@ final class SyncSetup {
     final List<VaultId> here = await vaultsBoundToRemote(
       sync.bindings,
       remoteKeyOf(location.hosted, location.url),
+      registered: await sync.registeredVaults(),
     );
     if (here.where((VaultId v) => v != vault).firstOrNull
         case final VaultId other) {

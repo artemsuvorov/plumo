@@ -125,6 +125,55 @@ class VaultService {
     });
   }
 
+  /// The storage of the folder called [name] under the vaults home when it
+  /// exists and no vault in the list uses it, such as a vault removed from
+  /// Plumo, whose files stay (owner, 2026-11-30); otherwise null.
+  Future<VaultStorage?> unlistedAppFolder(String name) async {
+    final String trimmed = name.trim();
+    if (VaultPath.segmentProblem(trimmed) != null ||
+        !await _locations.appFolderExists(trimmed)) {
+      return null;
+    }
+    final AppVaultLocation location = AppVaultLocation(trimmed);
+    for (final Vault v in await _registry.load()) {
+      if (_locations.overlaps(v.location, location)) {
+        return null;
+      }
+    }
+    return _locations.storageFor(location);
+  }
+
+  /// Puts the existing folder called [name] under the vaults home back in
+  /// the list, as it is: nothing in it is created, changed, or removed.
+  Future<Vault> registerAppFolder(String name) {
+    return _registryChanges.run(() async {
+      final String trimmed = name.trim();
+      final String? problem = VaultPath.segmentProblem(trimmed);
+      if (problem != null) {
+        throw VaultActionRejected('The name $problem.');
+      }
+      if (!await _locations.appFolderExists(trimmed)) {
+        throw VaultActionRejected('There is no folder named "$trimmed".');
+      }
+      final AppVaultLocation location = AppVaultLocation(trimmed);
+      final List<Vault> vaults = await _registry.load();
+      for (final Vault existing in vaults) {
+        if (_locations.overlaps(existing.location, location)) {
+          throw VaultActionRejected(
+            'The folder "$trimmed" is already the vault "${existing.name}".',
+          );
+        }
+      }
+      final Vault vault = Vault(
+        id: VaultId.generate(_random),
+        name: trimmed,
+        location: location,
+      );
+      await _registry.save(<Vault>[...vaults, vault]);
+      return vault;
+    });
+  }
+
   /// Registers an existing folder as a vault. Its files are not changed.
   Future<Vault> addExistingFolder(String rootPath) {
     return _registryChanges.run(() async {

@@ -23,6 +23,7 @@ void main() {
   late FakeRemoteDirectory directory;
   late RemoteLocation location;
   late StableVaultId uploaded;
+  late SyncDevice a;
 
   RemoteLocation locationAt(String url, int id, String name) => RemoteLocation(
     hosted: HostedRemote(
@@ -49,7 +50,7 @@ void main() {
   setUp(() async {
     fixture = SyncFixture(tempFolder('import').path);
     // Device A's vault is on the remote already.
-    final SyncDevice a = fixture.device('a');
+    a = fixture.device('a');
     final SyncServices sa = servicesOf(a);
     await sa.attach(a.vault.id, a.storage, a.hooks);
     writeText(a.folder, 'Plan.md', 'one\n');
@@ -74,6 +75,8 @@ void main() {
     final List<String> created = <String>[];
     return (
       import: VaultImport(
+        folderIdentity: (_) async => null,
+        register: (_) async => throw StateError('no folder here'),
         setup: SyncSetup(sync: sb, directory: directory),
         bindings: b.bindings,
         vaultNames: () async => names,
@@ -108,8 +111,9 @@ void main() {
   });
 
   test('a vault already synced on this device is marked', () async {
-    final SyncDevice a = fixture.device('a');
     final VaultImport onA = VaultImport(
+      folderIdentity: (_) async => null,
+      register: (_) async => throw StateError('no folder here'),
       setup: SyncSetup(sync: servicesOf(a), directory: directory),
       bindings: a.bindings,
       vaultNames: () async => <String>[],

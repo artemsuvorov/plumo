@@ -25,18 +25,26 @@ abstract interface class VaultLocator {
 }
 
 /// The vaults whose bindings in [store], other than [except], sync with
-/// the remote of [remoteKey]; empty for no remote.
+/// the remote of [remoteKey]; empty for no remote. With [registered], only
+/// vaults still in this device's list count: a vault removed from Plumo
+/// keeps its binding (never deleted), but it cannot sync and is not
+/// "another vault on this device" (owner, 2026-11-30).
 Future<List<VaultId>> vaultsBoundToRemote(
   SyncBindingStore store,
   String? remoteKey, {
   String? except,
+  Iterable<VaultId>? registered,
 }) async {
   if (remoteKey == null) {
     return const <VaultId>[];
   }
+  final Set<VaultId>? here = registered?.toSet();
   return <VaultId>[
     for (final SyncBinding b in (await store.load()).bindings)
-      if (b.bindingId != except && b.remoteKey == remoteKey) b.vault,
+      if (b.bindingId != except &&
+          b.remoteKey == remoteKey &&
+          (here == null || here.contains(b.vault)))
+        b.vault,
   ];
 }
 
@@ -258,8 +266,15 @@ final class SyncSafety {
 
   /// The vaults on this device whose bindings, other than [except], sync
   /// with the remote of [remoteKey].
-  Future<List<VaultId>> vaultsBoundTo(String? remoteKey, {String? except}) =>
-      vaultsBoundToRemote(bindings, remoteKey, except: except);
+  Future<List<VaultId>> vaultsBoundTo(
+    String? remoteKey, {
+    String? except,
+  }) async => vaultsBoundToRemote(
+    bindings,
+    remoteKey,
+    except: except,
+    registered: await vaults.vaults(),
+  );
 
   /// Gives [vault]'s folder a new identity, so that it is a vault of its
   /// own: only `.plumo/vault.json` changes, and every other field in it is

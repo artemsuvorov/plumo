@@ -86,7 +86,10 @@ Future<Vault?> importVaultFromGitHub(
       say('That vault is already on this device. It is opened instead.');
       SyncScope.scopeOf(context)?.openVault?.call(here);
       return null;
-    case ImportNameTaken() || null:
+    case ImportReopened(:final Vault vault, :final String? message):
+      say(message ?? 'Vault "${vault.name}" is back on the list and syncs.');
+      return vault;
+    case ImportNameTaken() || ImportFolderHere() || null:
       return null;
   }
 }
@@ -236,6 +239,9 @@ class _NameDialogState extends State<_NameDialog> {
   int _done = 0;
   int _total = 0;
 
+  /// A folder of the chosen name is already here (owner, 2026-11-30).
+  ImportFolderHere? _folder;
+
   @override
   void dispose() {
     _name.dispose();
@@ -276,13 +282,102 @@ class _NameDialogState extends State<_NameDialog> {
           _busy = false;
           _error = message;
         });
-      case ImportDone() || ImportIncomplete() || ImportAlreadyHere():
+      case final ImportFolderHere here:
+        setState(() {
+          _busy = false;
+          _folder = here;
+        });
+      case ImportDone() ||
+          ImportIncomplete() ||
+          ImportAlreadyHere() ||
+          ImportReopened():
         Navigator.of(context).pop(r);
     }
   }
 
+  /// Reopen the folder (it is this vault), or open it as it is.
+  Future<void> _useFolder(ImportFolderHere here) async {
+    setState(() => _busy = true);
+    final ImportResult r = here.isThisVault
+        ? await widget.importer.reopen(widget.found, here.name)
+        : await widget.importer.openExisting(here.name);
+    if (!mounted) {
+      return;
+    }
+    if (r case ImportRefused(:final String message)) {
+      setState(() {
+        _busy = false;
+        _folder = null;
+        _error = message;
+      });
+      return;
+    }
+    Navigator.of(context).pop(r);
+  }
+
+  void _chooseAnother(ImportFolderHere here) => setState(() {
+    _folder = null;
+    _name.text = here.suggestion;
+    _error = null;
+    _suggestion = null;
+  });
+
+  Widget _folderView(ImportFolderHere here) => AlertDialog(
+    title: Semantics(
+      header: true,
+      child: Text(
+        here.isThisVault
+            ? 'Reopen "${here.name}"?'
+            : 'A folder called "${here.name}" is already here',
+      ),
+    ),
+    content: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 460),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            here.isThisVault
+                ? 'This device already has a folder called "${here.name}" '
+                      'that holds this vault, perhaps removed from Plumo '
+                      'earlier; removing never deletes files. Plumo can '
+                      'reopen it as it is: nothing is downloaded or '
+                      'overwritten, and notes that differ from GitHub are '
+                      'kept in both versions.'
+                : '${here.why} Plumo never downloads into it or overwrites '
+                      'it. You can open it as it is, without sync, or get the '
+                      'vault under another name.',
+          ),
+          if (_busy) ...<Widget>[
+            const SizedBox(height: Space.s),
+            const LinearProgressIndicator(),
+          ],
+        ],
+      ),
+    ),
+    actions: <Widget>[
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: _busy ? null : () => _chooseAnother(here),
+        child: const Text('Choose another name'),
+      ),
+      FilledButton(
+        autofocus: true,
+        onPressed: _busy ? null : () => unawaited(_useFolder(here)),
+        child: Text(here.isThisVault ? 'Reopen' : 'Open existing folder'),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (_folder case final ImportFolderHere here) {
+      return _folderView(here);
+    }
     final String? suggestion = _suggestion;
     return AlertDialog(
       title: Text('Get "${widget.found.suggestedName}"'),

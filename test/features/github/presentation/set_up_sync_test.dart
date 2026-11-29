@@ -158,7 +158,7 @@ void main() {
       () => h.device.bindings.save(
         SyncBinding(
           bindingId: StableVaultId.generate().value,
-          vault: const VaultId('00000000000000000000000000000002'),
+          vault: h.device.register(h.device.folder),
           vaultId: StableVaultId.generate(),
           remoteUrl: 'https://github.com/octocat/Journal.git',
           hosted: const HostedRemote(

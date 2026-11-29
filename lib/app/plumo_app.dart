@@ -16,7 +16,9 @@ import '../features/github/application/github_remote_directory.dart';
 import '../features/sync/application/sync_setup.dart';
 import '../features/github/presentation/github_scope.dart';
 import '../features/github/presentation/import_vault.dart';
+import '../features/sync/application/vault_identity_store.dart';
 import '../features/sync/application/vault_import.dart';
+import '../features/vaults/domain/vault_storage.dart';
 import '../features/github/presentation/set_up_sync.dart';
 import '../features/sync/application/note_sync_hooks.dart';
 import '../features/sync/application/sync_services.dart';
@@ -177,6 +179,19 @@ class _PlumoAppState extends State<PlumoApp> {
         throw VaultImportRejected(message);
       }
     },
+    // A vault folder that is here but not in the list (owner, 2026-11-30).
+    folderIdentity: (String name) async {
+      final VaultStorage? there = await widget.vaultService.unlistedAppFolder(
+        name,
+      );
+      return there == null ? null : readVaultIdentity(there);
+    },
+    register: (String name) async =>
+        switch (await _vaults.registerAppFolder(name)) {
+          VaultActionDone<Vault>(:final Vault value) => value,
+          VaultActionFailed<Vault>(:final String message) =>
+            throw VaultImportRejected(message),
+        },
   );
 
   /// Marks of the vault shown, above every route (M6).

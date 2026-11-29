@@ -34,6 +34,8 @@ void main() {
     final List<String> created = <String>[];
     return (
       importer: VaultImport(
+        folderIdentity: (_) async => null,
+        register: (_) async => throw StateError('no folder here'),
         setup: SyncSetup(sync: h.services, directory: found),
         bindings: h.device.bindings,
         vaultNames: () async => <String>['journal'],
@@ -96,7 +98,7 @@ void main() {
   ) async {
     final GitHubUiHarness h = await GitHubUiHarness.start(tester);
     h.installed();
-    const VaultId here = VaultId('00000000000000000000000000000005');
+    final VaultId here = h.device.register(h.device.folder);
     final StableVaultId id = StableVaultId.generate();
     await tester.runAsync(
       () => h.device.bindings.save(

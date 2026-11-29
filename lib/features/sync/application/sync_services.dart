@@ -156,8 +156,14 @@ final class SyncServices {
         : attach(preview.candidate, opened.storage, opened.hooks);
   }
 
-  SyncEnabler get _enabler =>
-      SyncEnabler(bindings: bindings, backends: backends);
+  SyncEnabler get _enabler => SyncEnabler(
+    bindings: bindings,
+    backends: backends,
+    registered: vaults.vaults,
+  );
+
+  /// The vaults in this device's list.
+  Future<List<VaultId>> registeredVaults() => vaults.vaults();
 
   /// Whether [vault] is opened and has no binding: sync can be set up on
   /// it (M7, slice 8).
@@ -259,6 +265,7 @@ final class SyncServices {
     if ((await vaultsBoundToRemote(
       bindings,
       remoteKeyOf(hosted, url),
+      registered: await vaults.vaults(),
     )).isNotEmpty) {
       // Never a second vault here on one remote (owner, 2026-11-29).
       return const SyncNotStarted(SyncStopReason.notReady);

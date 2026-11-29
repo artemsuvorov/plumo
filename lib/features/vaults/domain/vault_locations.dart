@@ -10,6 +10,10 @@ abstract interface class VaultLocations {
   /// Throws [VaultFolderTaken] if something with that name already exists.
   Future<AppVaultLocation> createAppFolder(String folderName);
 
+  /// Whether a folder called [folderName] exists under the vaults home,
+  /// compared as the filesystem does.
+  Future<bool> appFolderExists(String folderName);
+
   /// A storage for the vault's folder. Does not check that it exists.
   VaultStorage storageFor(VaultLocation location);
 

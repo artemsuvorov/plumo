@@ -180,6 +180,8 @@ void main() {
       ..contents[l] = RemoteHoldsVault(id);
     final List<String> created = <String>[];
     final VaultImport importer = VaultImport(
+      folderIdentity: (_) async => null,
+      register: (_) async => throw StateError('no folder here'),
       setup: SyncSetup(sync: services, directory: directory),
       bindings: device.bindings,
       vaultNames: () async => <String>[],

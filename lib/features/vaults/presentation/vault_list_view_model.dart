@@ -145,6 +145,10 @@ class VaultListViewModel extends ChangeNotifier {
   Future<VaultActionResult<Vault>> createVault(String name) =>
       _act(() => _service.createVault(name));
 
+  /// Puts an existing vault folder back in the list, as it is.
+  Future<VaultActionResult<Vault>> registerAppFolder(String name) =>
+      _act(() => _service.registerAppFolder(name));
+
   Future<VaultActionResult<Vault>> addExistingFolder(String path) =>
       _act(() => _service.addExistingFolder(path));
 

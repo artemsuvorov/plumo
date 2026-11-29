@@ -64,6 +64,40 @@ void main() {
     expect(listed.single.locationLabel, p.join(dirs.vaultsHome, 'Personal'));
   });
 
+  test('a removed vault keeps its files, and its folder can be put back '
+      'as it is (owner, 2026-11-30)', () async {
+    final Vault vault = await service.createVault('Journal');
+    File(p.join(dirs.vaultsHome, 'Journal', 'Plan.md'))
+        .writeAsStringSync('mine\n');
+    expect(await service.unlistedAppFolder('Journal'), isNull);
+
+    await service.removeVault(vault.id);
+    expect(
+      File(p.join(dirs.vaultsHome, 'Journal', 'Plan.md')).readAsStringSync(),
+      'mine\n',
+      reason: 'removing never deletes files',
+    );
+    final VaultStorage? there = await service.unlistedAppFolder('journal');
+    expect(there, isNotNull, reason: 'found as the filesystem compares');
+    expect(await service.unlistedAppFolder('Missing'), isNull);
+
+    final Vault back = await service.registerAppFolder('Journal');
+    expect(back.location, const AppVaultLocation('Journal'));
+    expect(
+      File(p.join(dirs.vaultsHome, 'Journal', 'Plan.md')).readAsStringSync(),
+      'mine\n',
+    );
+    expect(await service.unlistedAppFolder('Journal'), isNull);
+    expect(
+      () => service.registerAppFolder('Journal'),
+      throwsA(isA<VaultActionRejected>()),
+    );
+    expect(
+      () => service.registerAppFolder('Missing'),
+      throwsA(isA<VaultActionRejected>()),
+    );
+  });
+
   test('keeps app metadata out of the vault folder', () async {
     final Vault vault = await service.createVault('Personal');
     final SerializedVaultStorage storage = await service.openVault(vault.id);

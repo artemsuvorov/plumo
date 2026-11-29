@@ -43,6 +43,14 @@ class LocalVaultLocations implements VaultLocations {
   }
 
   @override
+  Future<bool> appFolderExists(String folderName) async =>
+      await FileSystemEntity.type(
+        p.join(vaultsHome, folderName),
+        followLinks: false,
+      ) ==
+      FileSystemEntityType.directory;
+
+  @override
   VaultStorage storageFor(VaultLocation location) =>
       LocalVaultStorage(_rootPath(location));
 

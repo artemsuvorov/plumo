@@ -10,6 +10,7 @@ import '../domain/remote_directory.dart';
 import '../domain/sync_binding.dart';
 import '../domain/vault_identity.dart';
 import 'sync_enabler.dart';
+import 'sync_services.dart';
 import 'sync_safety.dart';
 import 'sync_setup.dart';
 
@@ -65,6 +66,38 @@ final class ImportAlreadyHere extends ImportResult {
   final VaultId vault;
 }
 
+/// A folder called [name] is already on this device but not in Plumo's
+/// list, such as a vault removed from Plumo, whose files stay (owner,
+/// 2026-11-30). Nothing was created, downloaded, or changed. With
+/// [isThisVault], its sync identity is the remote vault's: the UI offers to
+/// reopen it. Otherwise [why] says why it cannot be verified, and the UI
+/// offers to open it as it is, choose another name, or cancel.
+final class ImportFolderHere extends ImportResult {
+  const ImportFolderHere(
+    this.name, {
+    required this.isThisVault,
+    this.why,
+    required this.suggestion,
+  });
+
+  final String name;
+  final bool isThisVault;
+  final String? why;
+
+  /// A name no vault or folder here has.
+  final String suggestion;
+}
+
+/// The existing folder is back in Plumo's list as [vault], synced again
+/// without anything downloaded or overwritten, or ready for the user to
+/// confirm in its sync bar ([message]).
+final class ImportReopened extends ImportResult {
+  const ImportReopened(this.vault, {this.message});
+
+  final Vault vault;
+  final String? message;
+}
+
 /// [name] is already a vault on this device: nothing was created. The UI
 /// asks for another name, offering [suggestion].
 final class ImportNameTaken extends ImportResult {
@@ -117,6 +150,8 @@ final class VaultImport {
     required this.vaultNames,
     required this.create,
     required this.open,
+    required this.folderIdentity,
+    required this.register,
   });
 
   final SyncSetup setup;
@@ -133,13 +168,135 @@ final class VaultImport {
   /// [VaultImportRejected] when it cannot.
   final Future<void> Function(VaultId vault) open;
 
+  /// For a vault folder called [name] that exists on this device but is
+  /// not in Plumo's list: what its `.plumo/vault.json` says. Null when
+  /// there is no such folder.
+  final Future<IdentityRead?> Function(String name) folderIdentity;
+
+  /// Puts the existing folder called [name] back in Plumo's list, as it
+  /// is; throws [VaultImportRejected] when it cannot.
+  final Future<Vault> Function(String name) register;
+
+  SyncServices get _sync => setup.sync;
+
+  Future<VaultId?> _alreadyHere(FoundVault found) async {
+    final List<VaultId> registered = await _sync.registeredVaults();
+    return (await vaultsBoundToRemote(
+          bindings,
+          remoteKeyOf(found.location.hosted, found.location.url),
+          registered: registered,
+        )).firstOrNull ??
+        (await bindings.load()).bindings
+            .where(
+              (SyncBinding b) =>
+                  b.vaultId == found.vaultId && registered.contains(b.vault),
+            )
+            .map((SyncBinding b) => b.vault)
+            .firstOrNull;
+  }
+
   RemoteDirectory get _directory => setup.directory;
 
   /// The vaults in every location the account reaches. Failures to list
   /// are [RemoteDirectoryFailure]s; a location that cannot be read is
   /// reported in [FoundVaults.unreadable].
+  /// A name no vault and no folder here has.
+  Future<String> _freeName(String wanted, List<String> names) async {
+    final List<String> taken = <String>[...names];
+    String candidate = freeVaultName(wanted, taken);
+    while (await folderIdentity(candidate) != null) {
+      taken.add(candidate);
+      candidate = freeVaultName(wanted, taken);
+    }
+    return candidate;
+  }
+
+  /// Reopens the folder called [name], which holds [found]'s vault, as it
+  /// is (owner, 2026-11-30): back in Plumo's list, then its earlier sync is
+  /// relinked to it, or, without one, Reconnect compares it with the
+  /// remote, keeping both versions of anything that differs. Nothing is
+  /// downloaded into it or overwritten.
+  Future<ImportResult> reopen(FoundVault found, String name) async {
+    if (await _alreadyHere(found) case final VaultId already) {
+      return ImportAlreadyHere(already);
+    }
+    final IdentityRead? there = await folderIdentity(name);
+    if (there is! IdentityFound || there.identity.vaultId != found.vaultId) {
+      return const ImportRefused(
+        'That folder no longer holds this vault. Nothing was changed.',
+      );
+    }
+    final Vault vault;
+    try {
+      vault = await register(name);
+      await open(vault.id);
+    } on VaultImportRejected catch (e) {
+      return ImportRefused(e.message);
+    }
+    // Its earlier sync, kept when the vault was removed from Plumo.
+    if (await _sync.relinkOffer(vault.id) case final preview?) {
+      if (preview.massDeletion != null) {
+        return ImportReopened(
+          vault,
+          message:
+              '"${vault.name}" is back. Most of its notes are missing '
+              'compared with its last sync: confirm Relink in its sync bar '
+              'to sync it again.',
+        );
+      }
+      await _sync.relink(preview);
+      return ImportReopened(vault);
+    }
+    try {
+      final SetupPlan plan = await setup.plan(vault.id, found.location);
+      if (plan is! SetupReconnect) {
+        return ImportReopened(
+          vault,
+          message:
+              '"${vault.name}" is back, not synced yet: '
+              '${plan is SetupRefused ? plan.reason : 'set up sync from its '
+                        'sync bar.'}',
+        );
+      }
+      return switch (await setup.run(vault, plan)) {
+        SetupDone() => ImportReopened(vault),
+        SetupNotPublished(:final String message) ||
+        SetupFailed(:final String message) => ImportReopened(
+          vault,
+          message: '"${vault.name}" is back, not synced yet: $message',
+        ),
+      };
+    } on RemoteDirectoryFailure catch (e) {
+      return ImportReopened(
+        vault,
+        message: '"${vault.name}" is back, not synced yet: ${e.message}',
+      );
+    }
+  }
+
+  /// Puts the existing folder called [name] back in Plumo's list as it
+  /// is, without sync: for a folder that could not be verified.
+  Future<ImportResult> openExisting(String name) async {
+    try {
+      final Vault vault = await register(name);
+      await open(vault.id);
+      return ImportReopened(
+        vault,
+        message:
+            '"${vault.name}" is open as it is. It is not synced; nothing was '
+            'downloaded or changed.',
+      );
+    } on VaultImportRejected catch (e) {
+      return ImportRefused(e.message);
+    }
+  }
+
   Future<FoundVaults> find() async {
-    final List<SyncBinding> here = (await bindings.load()).bindings;
+    final Set<VaultId> registered = (await _sync.registeredVaults()).toSet();
+    final List<SyncBinding> here = <SyncBinding>[
+      for (final SyncBinding b in (await bindings.load()).bindings)
+        if (registered.contains(b.vault)) b,
+    ];
     VaultId? localOf(RemoteLocation l, StableVaultId id) {
       final String? key = remoteKeyOf(l.hosted, l.url);
       return here
@@ -177,16 +334,7 @@ final class VaultImport {
     EnableProgress? onProgress,
   }) async {
     // Checked again now: another import or setup may have bound it.
-    final VaultId? already =
-        (await vaultsBoundToRemote(
-          bindings,
-          remoteKeyOf(found.location.hosted, found.location.url),
-        )).firstOrNull ??
-        (await bindings.load()).bindings
-            .where((SyncBinding b) => b.vaultId == found.vaultId)
-            .map((SyncBinding b) => b.vault)
-            .firstOrNull;
-    if (already != null) {
+    if (await _alreadyHere(found) case final VaultId already) {
       return ImportAlreadyHere(already);
     }
     final String wanted = name.trim();
@@ -195,6 +343,36 @@ final class VaultImport {
       (String n) => n.trim().toLowerCase() == wanted.toLowerCase(),
     )) {
       return ImportNameTaken(wanted, freeVaultName(wanted, names));
+    }
+    // A folder of that name, not in the list: never downloaded into,
+    // never overwritten; looked at first (owner, 2026-11-30).
+    if (await folderIdentity(wanted) case final IdentityRead there) {
+      final String suggestion = await _freeName(wanted, names);
+      return switch (there) {
+        IdentityFound(:final VaultIdentity identity)
+            when identity.vaultId == found.vaultId =>
+          ImportFolderHere(wanted, isThisVault: true, suggestion: suggestion),
+        IdentityFound() => ImportFolderHere(
+          wanted,
+          isThisVault: false,
+          why: 'It holds another vault.',
+          suggestion: suggestion,
+        ),
+        IdentityMissing() => ImportFolderHere(
+          wanted,
+          isThisVault: false,
+          why:
+              'It has no sync identity, so Plumo cannot tell whether it '
+              'is this vault.',
+          suggestion: suggestion,
+        ),
+        IdentityUnreadable() => ImportFolderHere(
+          wanted,
+          isThisVault: false,
+          why: 'Its sync identity cannot be read.',
+          suggestion: suggestion,
+        ),
+      };
     }
     final Vault vault;
     try {
