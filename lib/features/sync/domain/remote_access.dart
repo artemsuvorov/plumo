@@ -50,6 +50,26 @@ final class RemoteAccessBlocked extends RemoteAccessState {
   String toString() => 'RemoteAccessBlocked(${problem.name}: $message)';
 }
 
+/// Why a remote refused a transfer, found out from the provider (ADR-017,
+/// section 8, "Diagnosing missing access"): Git's own refusals say only
+/// "authentication" or "not found".
+final class RemoteDiagnosis {
+  const RemoteDiagnosis(this.message, {this.movedTo, this.movedName});
+
+  /// For the user, as it is.
+  final String message;
+
+  /// The repository's new clone URL, when it was renamed or transferred;
+  /// the binding follows it only after the user agreed.
+  final String? movedTo;
+
+  /// Its new display name, with [movedTo].
+  final String? movedName;
+
+  @override
+  String toString() => 'RemoteDiagnosis($message)';
+}
+
 abstract interface class RemoteAccess {
   /// Whether sync attaches to [binding] at all. A hosted binding is
   /// attached even when it cannot be reached now, so that its status says
@@ -59,6 +79,13 @@ abstract interface class RemoteAccess {
   /// The credentials for [binding]'s next transfer. [force] after the
   /// remote refused the last ones.
   Future<RemoteAccessState> prepare(SyncBinding binding, {bool force = false});
+
+  /// Why the remote refused [failure], when the provider can tell; null
+  /// otherwise. Reads only.
+  Future<RemoteDiagnosis?> diagnose(
+    SyncBinding binding,
+    TransportFailure failure,
+  );
 }
 
 /// M6's rule: only remotes on this device, which need no credentials.
@@ -76,4 +103,10 @@ final class LocalRemoteAccess implements RemoteAccess {
     SyncBinding binding, {
     bool force = false,
   }) async => const RemoteAccessReady(NoCredentials());
+
+  @override
+  Future<RemoteDiagnosis?> diagnose(
+    SyncBinding binding,
+    TransportFailure failure,
+  ) async => null;
 }

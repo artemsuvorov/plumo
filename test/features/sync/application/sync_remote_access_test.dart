@@ -86,6 +86,7 @@ void main() {
 
     final _Access access = _Access(
       const RemoteAccessReady(_Fixed(Credential(user: 'u', secret: 'p'))),
+      diagnosis: const RemoteDiagnosis('Plumo can no longer reach o/r.'),
     );
     final SyncOutcome o = await a
         .step(access: access)
@@ -96,6 +97,12 @@ void main() {
       TransportFailureKind.authentication,
     );
     expect(server.authorizations, isNotEmpty);
+    // The provider was asked why, once, after the second refusal.
+    expect(access.diagnosed, <TransportFailureKind>[
+      TransportFailureKind.authentication,
+    ]);
+    expect(o.diagnosis!.message, 'Plumo can no longer reach o/r.');
+    expect(server.authorizations.join(), isNot(contains('p@')));
   });
 
   test('the local rule reaches only remotes on this device, never a hosted '
@@ -153,10 +160,21 @@ void main() {
 }
 
 final class _Access implements RemoteAccess {
-  _Access(this.state);
+  _Access(this.state, {this.diagnosis});
 
   final RemoteAccessState state;
+  final RemoteDiagnosis? diagnosis;
   final List<bool> forced = <bool>[];
+  final List<TransportFailureKind> diagnosed = <TransportFailureKind>[];
+
+  @override
+  Future<RemoteDiagnosis?> diagnose(
+    SyncBinding binding,
+    TransportFailure failure,
+  ) async {
+    diagnosed.add(failure.kind);
+    return diagnosis;
+  }
 
   @override
   bool reaches(SyncBinding binding) => true;

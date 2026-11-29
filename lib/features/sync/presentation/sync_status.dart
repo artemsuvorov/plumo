@@ -147,6 +147,10 @@ SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
       detail: _reportDetail(report),
     ),
     NothingToRecover() => withPending(const SyncStatusText('Not synced yet')),
+    SyncTransportFailed(diagnosis: final RemoteDiagnosis diagnosis) =>
+      withPending(
+        SyncStatusText('Sync failed', detail: diagnosis.message, problem: true),
+      ),
     SyncTransportFailed(:final TransportFailure failure) => withPending(
       SyncStatusText(
         'Sync failed',

@@ -260,6 +260,46 @@ final class SyncServices {
     return outcome;
   }
 
+  /// Follows a repository that was renamed or transferred, after the user
+  /// agreed (ADR-017, section 3: never silently): the binding's address
+  /// becomes [diagnosis]'s new one. Nothing else changes. False when there
+  /// is nothing to follow, or the new address is not one sync reaches.
+  Future<bool> useMovedRemote(VaultId vault, RemoteDiagnosis diagnosis) async {
+    final String? url = diagnosis.movedTo;
+    if (url == null || _stopped) {
+      return false;
+    }
+    final SyncBinding? b = (await bindings.load()).bindings
+        .where((SyncBinding b) => b.vault == vault)
+        .firstOrNull;
+    if (b == null) {
+      return false;
+    }
+    final HostedRemote? hosted = b.hosted;
+    final SyncBinding moved = b.copyWith(
+      remoteUrl: url,
+      hosted: hosted == null
+          ? null
+          : HostedRemote(
+              provider: hosted.provider,
+              accountId: hosted.accountId,
+              repositoryId: hosted.repositoryId,
+              displayName: diagnosis.movedName ?? hosted.displayName,
+            ),
+    );
+    if (!access.reaches(moved)) {
+      return false;
+    }
+    final SyncBackend backend = await backends.open(moved);
+    try {
+      await backend.setRemote(url);
+    } finally {
+      await backend.close();
+    }
+    await bindings.save(moved);
+    return true;
+  }
+
   /// Gives [vault]'s folder a new identity, so that it is a vault of its
   /// own and no longer a duplicate (ADR-015, section 3a).
   Future<void> makeIndependent(VaultId vault) async {

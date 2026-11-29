@@ -10,6 +10,8 @@ import '../../sync/domain/remote_transport.dart';
 import '../../sync/domain/sync_account.dart';
 import '../../sync/domain/sync_binding.dart';
 import '../data/github_credential_provider.dart';
+import '../domain/github_failure.dart';
+import '../domain/github_models.dart';
 import 'github_accounts.dart';
 
 /// Whether [url] is an HTTPS clone URL on [host], such as
@@ -99,6 +101,59 @@ final class GitHubRemoteAccess implements RemoteAccess {
         );
       case CredentialUnavailable(:final String message):
         return RemoteAccessBlocked(RemoteAccessProblem.unavailable, message);
+    }
+  }
+
+  /// A Git refusal told apart through the REST API (ADR-017, section 8):
+  /// Git's 403 and 404 carry no reason. The repository is looked up by its
+  /// immutable ID, so a rename or a transfer is found, and never silently
+  /// followed.
+  @override
+  Future<RemoteDiagnosis?> diagnose(
+    SyncBinding binding,
+    TransportFailure failure,
+  ) async {
+    final HostedRemote? remote = binding.hosted;
+    if (remote == null || !_isGitHub(binding)) {
+      return null;
+    }
+    final String name = remote.displayName;
+    try {
+      final GitHubRepository repo = await accounts.repository(
+        remote.repositoryId,
+      );
+      if (repo.cloneUrl != binding.remoteUrl) {
+        return RemoteDiagnosis(
+          'The repository $name is now ${repo.fullName}. Use its new address '
+          'to keep syncing; nothing else changes.',
+          movedTo: repo.cloneUrl,
+          movedName: repo.fullName,
+        );
+      }
+      return RemoteDiagnosis(
+        'GitHub refused access to $name. If Plumo asked for updated '
+        "permissions, approve them in the installation's settings on "
+        'GitHub. Your notes on this device are safe.',
+      );
+    } on GitHubAccessFailure catch (e) {
+      return RemoteDiagnosis(e.message);
+    } on GitHubFailure catch (e) {
+      return switch (e.kind) {
+        GitHubFailureKind.notFound => RemoteDiagnosis(
+          "Plumo can no longer reach $name: it was removed from Plumo's "
+          'repository access, Plumo was uninstalled from its account, or '
+          'the repository was deleted. Your notes on this device are safe.',
+        ),
+        GitHubFailureKind.forbidden => RemoteDiagnosis(
+          "GitHub refused access to $name. Approve Plumo's updated "
+          "permissions in the installation's settings on GitHub.",
+        ),
+        GitHubFailureKind.ssoRequired => RemoteDiagnosis(
+          "$name's organization requires single sign-on. Sign in to it on "
+          'GitHub, then sync again.',
+        ),
+        _ => null,
+      };
     }
   }
 }

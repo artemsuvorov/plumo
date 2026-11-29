@@ -161,8 +161,12 @@ final class SyncRecoveryFailed extends SyncOutcome {
 }
 
 final class SyncTransportFailed extends SyncOutcome {
-  const SyncTransportFailed(this.failure);
+  const SyncTransportFailed(this.failure, {this.diagnosis});
   final TransportFailure failure;
+
+  /// What the provider said about the refusal (M7); null when it could
+  /// not tell.
+  final RemoteDiagnosis? diagnosis;
 
   @override
   String toString() => 'SyncTransportFailed($failure)';
@@ -1770,6 +1774,14 @@ final class SyncStep {
           fetched is FetchFailed &&
           fetched.failure.kind == TransportFailureKind.authentication) {
         continue;
+      }
+      if (fetched is FetchFailed &&
+          (fetched.failure.kind == TransportFailureKind.authentication ||
+              fetched.failure.kind == TransportFailureKind.notFound)) {
+        return SyncTransportFailed(
+          fetched.failure,
+          diagnosis: await access.diagnose(binding, fetched.failure),
+        );
       }
       return fetched;
     }

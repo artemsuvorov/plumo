@@ -12,6 +12,7 @@ import 'package:plumo/features/github/domain/github_models.dart';
 import 'package:plumo/features/sync/data/json_sync_accounts.dart';
 import 'package:plumo/features/sync/domain/hosted_transport.dart';
 import 'package:plumo/features/sync/domain/remote_access.dart';
+import 'package:plumo/features/sync/domain/remote_transport.dart';
 import 'package:plumo/features/sync/domain/sync_account.dart';
 import 'package:plumo/features/sync/domain/sync_binding.dart';
 import 'package:plumo/features/sync/domain/vault_identity.dart';
@@ -248,6 +249,67 @@ void main() {
       expect(
         ((await access().prepare(b)) as RemoteAccessBlocked).problem,
         RemoteAccessProblem.notConnected,
+      );
+    });
+
+    test('a refused remote is told apart by its repository ID', () async {
+      await accounts.confirm(DeviceAuthorized(pair('a'), octo));
+      final SyncBinding b = binding(
+        url: 'https://${gh.endpoints.gitHost}/octocat/notes.git',
+        hosted: hosted,
+      );
+      const TransportFailure refused = TransportFailure(
+        TransportFailureKind.authentication,
+        'HTTP 403',
+      );
+      // Renamed: found by ID at a new address, offered, never followed.
+      gh.on('GET', '/api/repositories/42', (_) {
+        return FakeReply(
+          200,
+          json: gh.repositoryJson(id: 42, owner: 'octocat', name: 'journal'),
+        );
+      });
+      final RemoteDiagnosis moved = (await access().diagnose(b, refused))!;
+      expect(moved.movedTo, 'http://127.0.0.1:${gh.port}/octocat/journal.git');
+      expect(moved.movedName, 'octocat/journal');
+      expect(moved.message, contains('octocat/journal'));
+
+      // A permission to approve.
+      gh.on('GET', '/api/repositories/42', (_) {
+        return const FakeReply(
+          403,
+          headers: <String, String>{
+            'X-Accepted-GitHub-Permissions': 'contents=read',
+          },
+        );
+      });
+      expect(
+        (await access().diagnose(b, refused))!.message,
+        contains('updated permissions'),
+      );
+
+      // Gone from the installation, uninstalled, or deleted.
+      gh.on('GET', '/api/repositories/42', (_) => const FakeReply(404));
+      expect(
+        (await access().diagnose(b, refused))!.message,
+        contains('can no longer reach octocat/notes'),
+      );
+
+      gh.on('GET', '/api/repositories/42', (_) {
+        return const FakeReply(
+          403,
+          headers: <String, String>{'X-GitHub-SSO': 'required'},
+        );
+      });
+      expect(
+        (await access().diagnose(b, refused))!.message,
+        contains('single sign-on'),
+      );
+
+      // A remote on this device has nothing to diagnose.
+      expect(
+        await access().diagnose(binding(url: '/data/r.git'), refused),
+        isNull,
       );
     });
 

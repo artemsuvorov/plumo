@@ -9,6 +9,7 @@ import '../application/sync_safety.dart';
 import '../application/sync_step.dart';
 import '../application/sync_services.dart';
 import '../application/vault_sync.dart';
+import '../domain/remote_access.dart';
 import 'conflict_views.dart';
 import 'sync_bar.dart';
 import 'sync_status.dart';
@@ -264,6 +265,39 @@ class _SyncPanelState extends State<SyncPanel> {
     }
   }
 
+  Future<void> _useMoved(
+    RemoteDiagnosis diagnosis,
+    SyncStatusController status,
+  ) async {
+    final SyncServices? services = SyncScope.maybeOf(context);
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text("Use the repository's new address?"),
+        content: Text(
+          '${diagnosis.message}\n\nThis vault then syncs with '
+          '${diagnosis.movedName ?? diagnosis.movedTo}.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Use the new address'),
+          ),
+        ],
+      ),
+    );
+    if ((yes ?? false) &&
+        services != null &&
+        await services.useMovedRemote(widget.vault, diagnosis)) {
+      await status.syncNow();
+    }
+  }
+
   Future<void> _countConflicts() async {
     final VaultSync? sync = _sync;
     if (sync == null) {
@@ -329,6 +363,18 @@ class _SyncPanelState extends State<SyncPanel> {
         // Two folders carry this vault's identity: one of them (the
         // other) can become an independent copy (ADR-015, section 3a).
         extraActions: <({String label, VoidCallback run})>[
+          // The repository was renamed or transferred: followed only after
+          // the user agreed (ADR-017, section 3).
+          if (status.activity case SyncIdle(
+            last: SyncTransportFailed(
+              diagnosis: final RemoteDiagnosis diagnosis,
+            ),
+          ))
+            if (diagnosis.movedTo != null)
+              (
+                label: 'Use the new address',
+                run: () => unawaited(_useMoved(diagnosis, status)),
+              ),
           if (status.activity case SyncIdle(
             last: SyncNotStarted(
               detail: BindingDuplicated(:final List<VaultId> vaults),

@@ -97,6 +97,44 @@ void main() {
     },
   );
 
+  test('a moved repository is followed only by its new address, with '
+      'nothing else changed', () async {
+    final SyncDevice a = fixture.device('a');
+    final SyncServices sa = servicesOf(a);
+    await sa.attach(a.vault.id, a.storage, a.hooks);
+    writeText(a.folder, 'Plan.md', 'one\n');
+    await sa.setUpWithUpload(a.vault, url: fixture.remote, hosted: hosted);
+    final String moved = p.join(fixture.root, 'moved.git');
+    Directory(fixture.remote).renameSync(moved);
+
+    expect(
+      await sa.useMovedRemote(
+        a.vault.id,
+        RemoteDiagnosis('moved', movedTo: moved, movedName: 'octocat/journal'),
+      ),
+      isTrue,
+    );
+    final SyncBinding b = (await a.bindings.load()).bindings.single;
+    expect(b.remoteUrl, moved);
+    expect(b.hosted!.displayName, 'octocat/journal');
+    expect(b.hosted!.repositoryId, hosted.repositoryId);
+    writeText(a.folder, 'Plan.md', 'two\n');
+    expect(await sa.of(a.vault.id)!.sync(), isA<SyncDone>());
+
+    // Nothing to follow, or an address sync does not reach.
+    expect(
+      await sa.useMovedRemote(a.vault.id, const RemoteDiagnosis('x')),
+      isFalse,
+    );
+    expect(
+      await sa.useMovedRemote(
+        a.vault.id,
+        const RemoteDiagnosis('x', movedTo: 'https://evil.example/r.git'),
+      ),
+      isFalse,
+    );
+  });
+
   test('a vault whose binding was lost reconnects without history, and '
       'nothing is deleted or overwritten', () async {
     final SyncDevice a = fixture.device('a');
@@ -167,4 +205,10 @@ final class _LocalStandIn implements RemoteAccess {
     SyncBinding binding, {
     bool force = false,
   }) async => const RemoteAccessReady(NoCredentials());
+
+  @override
+  Future<RemoteDiagnosis?> diagnose(
+    SyncBinding binding,
+    TransportFailure failure,
+  ) async => null;
 }
