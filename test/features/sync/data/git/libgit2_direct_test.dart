@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:git2dart/git2dart.dart' as g2;
 import 'package:git2dart_binaries/git2dart_binaries.dart' as bin;
+import 'package:path/path.dart' as p;
 import 'package:plumo/features/sync/data/git/libgit2_direct.dart';
 
 import '../../support/git_fixtures.dart';
@@ -147,6 +148,16 @@ void main() {
       );
       expect(g2.Reference.lookup(repo: repo, name: ref).target, second);
     });
+  });
+
+  // Found by CI (2026-11-30): in flutter test on Linux,
+  // Isolate.resolvePackageUriSync is unsupported, and the library is found
+  // through the package configuration, as git2dart_binaries finds it.
+  test('the binaries package is found, with the libraries it ships', () {
+    final String? root = binariesPackageRoot();
+    expect(root, isNotNull);
+    expect(File(p.join(root!, 'linux', 'libgit2.so')).existsSync(), isTrue);
+    expect(File(p.join(root, 'windows', 'libgit2.dll')).existsSync(), isTrue);
   });
 
   group('transport timeouts', () {

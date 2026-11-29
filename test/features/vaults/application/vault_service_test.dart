@@ -77,8 +77,13 @@ void main() {
       'mine\n',
       reason: 'removing never deletes files',
     );
-    final VaultStorage? there = await service.unlistedAppFolder('journal');
-    expect(there, isNotNull, reason: 'found as the filesystem compares');
+    expect(await service.unlistedAppFolder('Journal'), isNotNull);
+    // Found as the file system compares names: ignoring case on Windows
+    // and macOS, exactly on Linux (CI).
+    expect(
+      await service.unlistedAppFolder('journal'),
+      Platform.isWindows || Platform.isMacOS ? isNotNull : isNull,
+    );
     expect(await service.unlistedAppFolder('Missing'), isNull);
 
     final Vault back = await service.registerAppFolder('Journal');

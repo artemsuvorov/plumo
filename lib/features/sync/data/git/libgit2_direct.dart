@@ -16,6 +16,7 @@ library;
 // file is the accepted exception that uses them (ADR-014, section 3).
 // ignore_for_file: invalid_use_of_internal_member
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -272,6 +273,10 @@ _Opts _loadOpts() {
 /// app bundle on Android and Windows), else from the package, as it falls
 /// back to in `flutter test` on a host.
 DynamicLibrary _openLoadedLibgit2() {
+  // The package loads its library first, with the dependencies it
+  // preloads (libssh2 on Linux), so the file opened below is the one
+  // already loaded, not a second copy.
+  bin.libgit2Runtime.isInitialized;
   final ({String name, String? folder}) plan =
       switch (Platform.operatingSystem) {
         'windows' => (name: 'libgit2.dll', folder: 'windows'),
@@ -282,15 +287,78 @@ DynamicLibrary _openLoadedLibgit2() {
   try {
     return DynamicLibrary.open(plan.name);
   } on ArgumentError {
+    final String? root = binariesPackageRoot();
+    if (plan.folder == null || root == null) {
+      rethrow;
+    }
+    return DynamicLibrary.open(p.join(root, plan.folder, plan.name));
+  }
+}
+
+/// Where git2dart_binaries is, found as it finds itself (1.14.1), so that
+/// both open the same library file: from its package URI where the
+/// platform resolves one, else from the package configuration, as in
+/// `flutter test` on Linux, where `Isolate.resolvePackageUriSync` is
+/// unsupported (found by CI, 2026-11-30).
+String? binariesPackageRoot() {
+  final String? override =
+      Platform.environment['GIT2DART_BINARIES_PACKAGE_ROOT'];
+  if (override != null && override.isNotEmpty) {
+    return Directory(override).absolute.path;
+  }
+  try {
     final Uri? lib = Isolate.resolvePackageUriSync(
       Uri.parse('package:git2dart_binaries/git2dart_binaries.dart'),
     );
-    if (plan.folder == null || lib == null) {
-      rethrow;
+    if (lib != null) {
+      return File.fromUri(lib).parent.parent.absolute.path;
     }
-    final String root = File.fromUri(lib).parent.parent.path;
-    return DynamicLibrary.open(p.join(root, plan.folder, plan.name));
+  } on UnsupportedError {
+    // Not in this runtime: the package configuration says where it is.
   }
+  final Uri? config = _packageConfig();
+  if (config == null) {
+    return null;
+  }
+  try {
+    final Object? json = jsonDecode(File.fromUri(config).readAsStringSync());
+    if (json case {'packages': final List<Object?> packages}) {
+      for (final Object? entry in packages) {
+        if (entry case {
+          'name': 'git2dart_binaries',
+          'rootUri': final String rootUri,
+        }) {
+          return File.fromUri(config.resolveUri(Uri.parse(rootUri)))
+              .absolute
+              .path;
+        }
+      }
+    }
+  } on Object {
+    return null;
+  }
+  return null;
+}
+
+Uri? _packageConfig() {
+  try {
+    final Uri? uri = Isolate.packageConfigSync;
+    if (uri != null) {
+      return uri;
+    }
+  } on Object {
+    // Fall through to the environment and the executable's arguments.
+  }
+  final String? fromEnvironment = Platform.environment['DART_PACKAGE_CONFIG'];
+  if (fromEnvironment != null && fromEnvironment.isNotEmpty) {
+    return File(fromEnvironment).absolute.uri;
+  }
+  for (final String argument in Platform.executableArguments) {
+    if (argument.startsWith('--packages=')) {
+      return File(argument.substring('--packages='.length)).absolute.uri;
+    }
+  }
+  return null;
 }
 
 /// Sets libgit2's process-wide transport timeouts. Plumo calls it with
