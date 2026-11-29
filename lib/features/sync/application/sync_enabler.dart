@@ -104,6 +104,7 @@ final class SyncEnabler {
     required Vault vault,
     required SerializedVaultStorage storage,
     required String remoteUrl,
+    HostedRemote? hosted,
     CredentialProvider credentials = const NoCredentials(),
     EnableProgress? onProgress,
   }) async {
@@ -126,6 +127,7 @@ final class SyncEnabler {
       vault: vault.id,
       vaultId: vaultId,
       remoteUrl: remoteUrl,
+      hosted: hosted,
     );
     final SyncBackend backend = await backends.create(binding);
     try {
@@ -201,6 +203,7 @@ final class SyncEnabler {
     required SerializedVaultStorage storage,
     required StableVaultId vaultId,
     required String remoteUrl,
+    HostedRemote? hosted,
     CredentialProvider credentials = const NoCredentials(),
     EnableProgress? onProgress,
   }) async {
@@ -213,6 +216,7 @@ final class SyncEnabler {
       vault: vault.id,
       vaultId: vaultId,
       remoteUrl: remoteUrl,
+      hosted: hosted,
     );
     final SyncBackend backend = await backends.create(binding);
     try {

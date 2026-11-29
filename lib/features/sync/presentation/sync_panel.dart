@@ -16,16 +16,28 @@ import 'sync_status.dart';
 /// The app's sync for the views below it; absent where sync is not set up,
 /// as in most widget tests.
 class SyncScope extends InheritedWidget {
-  const SyncScope({super.key, required this.services, required super.child});
+  const SyncScope({
+    super.key,
+    required this.services,
+    this.setUp,
+    required super.child,
+  });
 
   final SyncServices services;
+
+  /// What a vault without a binding offers to set sync up, such as
+  /// "Sync with GitHub" (M7); [onDone] attaches the new binding's sync.
+  final Widget Function(VaultId vault, VoidCallback onDone)? setUp;
 
   static SyncServices? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SyncScope>()?.services;
 
+  static SyncScope? scopeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SyncScope>();
+
   @override
   bool updateShouldNotify(SyncScope oldWidget) =>
-      services != oldWidget.services;
+      services != oldWidget.services || setUp != oldWidget.setUp;
 }
 
 /// The conflict views' controller over a vault's sync.
@@ -152,6 +164,9 @@ class _SyncPanelState extends State<SyncPanel> {
   /// Relink offered for this vault, which has no binding of its own.
   RelinkPreview? _relink;
 
+  /// Whether sync can be set up on this vault, which has no binding.
+  bool _canSetUp = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -190,8 +205,13 @@ class _SyncPanelState extends State<SyncPanel> {
     final SyncServices? services = SyncScope.maybeOf(context);
     final VaultId vault = widget.vault;
     final RelinkPreview? offer = await services?.relinkOffer(vault);
+    final bool canSetUp =
+        offer == null && (await services?.canSetUp(vault) ?? false);
     if (mounted && widget.vault == vault && _sync == null) {
-      setState(() => _relink = offer);
+      setState(() {
+        _relink = offer;
+        _canSetUp = canSetUp;
+      });
     }
   }
 
@@ -282,8 +302,17 @@ class _SyncPanelState extends State<SyncPanel> {
     final SyncStatusController? status = _status;
     final VaultSync? sync = _sync;
     if (status == null || sync == null) {
+      final Widget Function(VaultId, VoidCallback)? setUp = SyncScope.scopeOf(
+        context,
+      )?.setUp;
       return switch (_relink) {
         final RelinkPreview p => RelinkOffer(onRelink: () => _doRelink(p)),
+        null when _canSetUp && setUp != null => setUp(widget.vault, () {
+          if (mounted) {
+            setState(() => _canSetUp = false);
+            _bind();
+          }
+        }),
         null => const SizedBox.shrink(),
       };
     }

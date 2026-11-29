@@ -8,35 +8,6 @@ import '../domain/github_failure.dart';
 import '../domain/github_models.dart';
 import 'github_http.dart';
 
-/// A code GitHub issued after the user pressed Connect.
-final class DeviceCode {
-  const DeviceCode({
-    required this.deviceCode,
-    required this.userCode,
-    required this.verificationUri,
-    required this.expiresAt,
-    required this.interval,
-  });
-
-  /// Secret: whoever polls with it receives the token.
-  final String deviceCode;
-
-  /// What the user types on GitHub, such as `WDJB-MJHT`.
-  final String userCode;
-
-  /// Always exactly [GitHubEndpoints.verificationUri]; checked on receipt.
-  final Uri verificationUri;
-
-  final DateTime expiresAt;
-
-  /// The least time between two polls.
-  final Duration interval;
-
-  @override
-  String toString() =>
-      'DeviceCode(<secret>, $userCode, $verificationUri, until $expiresAt)';
-}
-
 /// One poll's answer.
 sealed class DevicePoll {
   const DevicePoll();

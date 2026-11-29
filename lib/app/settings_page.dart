@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/design.dart';
 import '../features/data_root/application/data_root_startup.dart';
+import '../features/github/presentation/github_settings_section.dart';
 import '../features/notes/domain/editor_mode.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/domain/app_settings.dart';
@@ -87,6 +88,8 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                 ),
+                // GitHub accounts for sync (M7); nothing without GitHub.
+                const GitHubSettingsSection(),
                 if (DataLocationScope.maybeOf(context)
                     case final DataLocation location) ...<Widget>[
                   const SectionLabel('Data location'),

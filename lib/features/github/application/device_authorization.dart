@@ -46,7 +46,18 @@ final class DeviceAuthorizationFailed extends DeviceAuthorizationOutcome {
   final bool retry;
 }
 
-final class DeviceAuthorization {
+/// One attempt, as the UI drives it.
+abstract interface class DeviceAuthorizationAttempt {
+  /// Runs the attempt once; [onCode] receives the code to show.
+  Future<DeviceAuthorizationOutcome> run({
+    required void Function(DeviceCode code) onCode,
+  });
+
+  /// Stops the attempt: no poll is sent after this.
+  void cancel();
+}
+
+final class DeviceAuthorization implements DeviceAuthorizationAttempt {
   DeviceAuthorization({
     required this.oauth,
     required this.api,
@@ -65,7 +76,7 @@ final class DeviceAuthorization {
 
   bool get isCancelled => _cancelled.isCompleted;
 
-  /// Stops the attempt: no poll is sent after this.
+  @override
   void cancel() {
     if (!_cancelled.isCompleted) {
       _cancelled.complete();
@@ -74,6 +85,7 @@ final class DeviceAuthorization {
 
   /// Runs the attempt once. [onCode] receives the code to show, only
   /// after GitHub issued it for this attempt.
+  @override
   Future<DeviceAuthorizationOutcome> run({
     required void Function(DeviceCode code) onCode,
   }) async {

@@ -8,8 +8,12 @@ import '../domain/sync_binding.dart';
 import '../domain/sync_hooks.dart';
 import '../domain/remote_access.dart';
 import '../domain/sync_record.dart';
+import '../domain/remote_transport.dart';
+import '../domain/vault_identity.dart';
 import 'conflict_state.dart';
+import 'sync_enabler.dart';
 import 'sync_safety.dart';
+import 'vault_identity_store.dart';
 import 'sync_step.dart';
 import 'vault_sync.dart';
 
@@ -142,6 +146,118 @@ final class SyncServices {
     return opened == null
         ? null
         : attach(preview.candidate, opened.storage, opened.hooks);
+  }
+
+  SyncEnabler get _enabler =>
+      SyncEnabler(bindings: bindings, backends: backends);
+
+  /// Whether [vault] is opened and has no binding: sync can be set up on
+  /// it (M7, slice 8).
+  Future<bool> canSetUp(VaultId vault) async =>
+      !_stopped &&
+      _opened.containsKey(vault) &&
+      !(await bindings.load()).bindings.any(
+        (SyncBinding b) => b.vault == vault,
+      );
+
+  /// The opened [vault]'s sync identity, as `.plumo/vault.json` says.
+  Future<IdentityRead> identityOf(VaultId vault) async {
+    final ({SerializedVaultStorage storage, SyncHooks hooks})? opened =
+        _opened[vault];
+    if (opened == null) {
+      throw StateError('the vault is not open');
+    }
+    return readVaultIdentity(opened.storage);
+  }
+
+  /// Sets up sync on the opened [vault] with a first upload to [url], then
+  /// starts its sync (M7, slice 8).
+  Future<EnableOutcome> setUpWithUpload(
+    Vault vault, {
+    required String url,
+    HostedRemote? hosted,
+    CredentialProvider credentials = const NoCredentials(),
+    EnableProgress? onProgress,
+  }) => _setUp(
+    vault,
+    (SerializedVaultStorage storage) => _enabler.enableWithUpload(
+      vault: vault,
+      storage: storage,
+      remoteUrl: url,
+      hosted: hosted,
+      credentials: credentials,
+      onProgress: onProgress,
+    ),
+  );
+
+  /// Sets up sync on the opened [vault], an empty folder, with a first
+  /// download of [vaultId] from [url], then starts its sync.
+  Future<EnableOutcome> setUpWithDownload(
+    Vault vault, {
+    required StableVaultId vaultId,
+    required String url,
+    HostedRemote? hosted,
+    CredentialProvider credentials = const NoCredentials(),
+    EnableProgress? onProgress,
+  }) => _setUp(
+    vault,
+    (SerializedVaultStorage storage) => _enabler.enableWithDownload(
+      vault: vault,
+      storage: storage,
+      vaultId: vaultId,
+      remoteUrl: url,
+      hosted: hosted,
+      credentials: credentials,
+      onProgress: onProgress,
+    ),
+  );
+
+  /// For the opened [vault], which already carries [vaultId] but whose
+  /// binding was lost with this device's app data (M6, "Not in M6"):
+  /// binds it to [url] with no history, starts its sync, and runs
+  /// Reconnect sync without history (ADR-015, section 4).
+  Future<SyncOutcome?> setUpWithReconnect(
+    Vault vault, {
+    required StableVaultId vaultId,
+    required String url,
+    HostedRemote? hosted,
+  }) async {
+    final ({SerializedVaultStorage storage, SyncHooks hooks})? opened =
+        _opened[vault.id];
+    if (opened == null || _stopped) {
+      return null;
+    }
+    await bindings.save(
+      SyncBinding(
+        bindingId: StableVaultId.generate().value,
+        vault: vault.id,
+        vaultId: vaultId,
+        remoteUrl: url,
+        hosted: hosted,
+      ),
+    );
+    final VaultSync? sync = await attach(
+      vault.id,
+      opened.storage,
+      opened.hooks,
+    );
+    return sync?.reconnect();
+  }
+
+  Future<EnableOutcome> _setUp(
+    Vault vault,
+    Future<EnableOutcome> Function(SerializedVaultStorage storage) enable,
+  ) async {
+    final ({SerializedVaultStorage storage, SyncHooks hooks})? opened =
+        _opened[vault.id];
+    if (opened == null || _stopped) {
+      throw StateError('the vault is not open');
+    }
+    final EnableOutcome outcome = await enable(opened.storage);
+    if (outcome is SyncEnabled) {
+      await attach(vault.id, opened.storage, opened.hooks);
+    }
+    return outcome;
   }
 
   /// Gives [vault]'s folder a new identity, so that it is a vault of its

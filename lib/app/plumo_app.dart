@@ -10,6 +10,11 @@ import '../features/markdown/presentation/external_links.dart';
 import '../features/notes/presentation/default_editor_mode.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/domain/app_settings.dart';
+import '../features/github/application/github_accounts.dart';
+import '../features/vaults/domain/vault.dart';
+import '../features/github/application/github_vault_setup.dart';
+import '../features/github/presentation/github_scope.dart';
+import '../features/github/presentation/set_up_sync.dart';
 import '../features/sync/application/note_sync_hooks.dart';
 import '../features/sync/application/sync_services.dart';
 import '../features/sync/presentation/sync_panel.dart';
@@ -56,6 +61,7 @@ class PlumoApp extends StatefulWidget {
     this.linkScanner,
     this.dataLocation,
     this.sync,
+    this.github,
   });
 
   final VaultService vaultService;
@@ -97,6 +103,9 @@ class PlumoApp extends StatefulWidget {
 
   /// Sync of the vaults bound on this device (M6); null without sync.
   final SyncServices? sync;
+
+  /// GitHub accounts and vault setup (M7); null without GitHub.
+  final ({GitHubAccounts accounts, GitHubVaultSetup setup})? github;
 
   @override
   State<PlumoApp> createState() => _PlumoAppState();
@@ -208,9 +217,35 @@ class _PlumoAppState extends State<PlumoApp> {
     final DataLocation? location = widget.dataLocation;
     final SyncServices? sync = widget.sync;
     final Widget marked = VaultMarks(marks: _marks, child: app);
+    final ({GitHubAccounts accounts, GitHubVaultSetup setup})? github =
+        widget.github;
+    final ExternalLinkOpener? opener = widget.openExternalLink;
     final Widget synced = sync == null
         ? marked
-        : SyncScope(services: sync, child: marked);
+        : SyncScope(
+            services: sync,
+            setUp: github == null
+                ? null
+                : (VaultId vault, VoidCallback onDone) =>
+                      SetUpSyncOffer(vault: vault, onDone: onDone),
+            child: github == null || opener == null
+                ? marked
+                : GitHubScope(
+                    accounts: github.accounts,
+                    setup: github.setup,
+                    openUrl: opener,
+                    vaultOf: (VaultId id) async {
+                      for (final VaultSummary s
+                          in await widget.vaultService.listVaults()) {
+                        if (s.vault.id == id) {
+                          return s.vault;
+                        }
+                      }
+                      return null;
+                    },
+                    child: marked,
+                  ),
+          );
     final Widget scoped = location == null
         ? synced
         : DataLocationScope(location: location, child: synced);

@@ -19,9 +19,19 @@ import 'features/data_root/data/win32_known_folders.dart';
 import 'features/data_root/domain/data_area.dart';
 import 'features/links/data/isolate_vault_scanner.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
+import 'features/github/application/github_accounts.dart';
+import 'features/github/application/github_remote_access.dart';
+import 'features/github/application/github_vault_setup.dart';
+import 'features/github/data/android_secure_store.dart';
+import 'features/github/data/github_http.dart';
+import 'features/github/data/windows_credential_manager.dart';
+import 'features/github/domain/credential_store.dart';
+import 'features/github/domain/github_models.dart';
 import 'features/sync/application/sync_services.dart';
 import 'features/sync/data/git/android_ca_bundle.dart';
 import 'features/sync/data/git/git_sync_backends.dart';
+import 'features/sync/data/git/loaded_libgit2.dart';
+import 'features/sync/domain/hosted_transport.dart';
 import 'features/vaults/application/vault_service.dart';
 import 'features/vaults/data/local_vault_locations.dart';
 import 'features/vaults/data/windows_explorer.dart';
@@ -67,11 +77,19 @@ Future<void> main() async {
     debugPrint('The CA bundle for sync could not be prepared: $error');
   }
 
+  // Whether hosted remotes may be reached: on Windows only through the
+  // libgit2 build whose timeouts were validated (ADR-014, section 8). A
+  // compatibility check, not a security boundary.
+  final HostedTransport hosted = await checkHostedTransport();
+  if (hosted case HostedTransportRefused(:final String reason)) {
+    debugPrint('Hosted sync is off: $reason');
+  }
+
   runApp(
     StartupGate(
       startup: startup,
       appFor: (StartupReady ready, DataLocationHost host) =>
-          _appOver(ready, host, documents, caBundle),
+          _appOver(ready, host, documents, caBundle, hosted),
       pickFolder: Platform.isWindows ? getDirectoryPath : null,
     ),
   );
@@ -83,6 +101,7 @@ Widget _appOver(
   DataLocationHost host,
   Directory documents,
   String? caBundle,
+  HostedTransport hosted,
 ) {
   final AppStores stores = AppStores.over(
     ready.root,
@@ -140,10 +159,21 @@ Widget _appOver(
     },
   );
 
-  // Sync of the vaults bound on this device (M6). Bindings come only from
-  // test fixtures until M7 (M6, decision 1); without one, nothing runs.
-  // M6 syncs only with remotes on this device (SyncServices refuses any
-  // other); TLS is set up as ADR-014 says, ready for M7.
+  // GitHub (M7, ADR-017): the build's non-secret app configuration, the
+  // platform's secure storage only, and account references in the sync
+  // area. No client secret exists anywhere.
+  final GitHubAccounts accounts = GitHubAccounts(
+    app: GitHubAppConfig.fromEnvironment(),
+    store: stores.syncAccounts,
+    credentials: GitHubCredentials(
+      Platform.isWindows ? WindowsCredentialManager() : AndroidSecureStore(),
+    ),
+    http: GitHubHttp(),
+  );
+
+  // Sync of the vaults bound on this device: remotes on this device as in
+  // M6, and GitHub repositories through the account's credentials and the
+  // hosted-transport gate. TLS is set up as ADR-014 says.
   final RegistryVaultLocator located = RegistryVaultLocator(
     stores.registry,
     vaultService,
@@ -157,6 +187,7 @@ Widget _appOver(
       caBundle: caBundle,
     ),
     vaults: located,
+    access: GitHubRemoteAccess(accounts: accounts, hosted: hosted),
   );
   stores.stopSync = sync.stopAll;
 
@@ -194,6 +225,10 @@ Widget _appOver(
       linkScanner: IsolateVaultScanner.new,
       dataLocation: location,
       sync: sync,
+      github: (
+        accounts: accounts,
+        setup: GitHubVaultSetup(accounts: accounts, sync: sync),
+      ),
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '
