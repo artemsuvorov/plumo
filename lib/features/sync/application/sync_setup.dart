@@ -14,8 +14,10 @@ import '../../vaults/domain/vault.dart';
 import '../domain/remote_access.dart';
 import '../domain/remote_directory.dart';
 import '../domain/remote_transport.dart';
+import '../domain/sync_binding.dart';
 import '../domain/vault_identity.dart';
 import 'sync_enabler.dart';
+import 'sync_safety.dart';
 import 'sync_services.dart';
 import 'sync_step.dart';
 
@@ -39,6 +41,14 @@ final class SetupReconnect extends SetupPlan {
   const SetupReconnect(super.location, this.vaultId);
 
   final StableVaultId vaultId;
+}
+
+/// Another vault on this device already syncs with the location (owner,
+/// 2026-11-29): nothing is bound; the user can open [vault] instead.
+final class SetupAlreadyHere extends SetupPlan {
+  const SetupAlreadyHere(super.location, this.vault);
+
+  final VaultId vault;
 }
 
 final class SetupRefused extends SetupPlan {
@@ -79,6 +89,11 @@ final class SetupFailed extends SetupResult {
   final bool reconnect;
 }
 
+/// What a refusal says when another vault here syncs with the place.
+const String alreadyHereMessage =
+    'Another vault on this device already syncs with that place. Nothing '
+    'was changed.';
+
 final class SyncSetup {
   SyncSetup({required this.sync, required this.directory});
 
@@ -90,6 +105,15 @@ final class SyncSetup {
   /// What setting up [vault] with [location] would do. Reads only.
   /// Failures to read the location are [RemoteDirectoryFailure].
   Future<SetupPlan> plan(VaultId vault, RemoteLocation location) async {
+    // By the location's stable identity, before the provider is asked.
+    final List<VaultId> here = await vaultsBoundToRemote(
+      sync.bindings,
+      remoteKeyOf(location.hosted, location.url),
+    );
+    if (here.where((VaultId v) => v != vault).firstOrNull
+        case final VaultId other) {
+      return SetupAlreadyHere(location, other);
+    }
     final RemoteContents contents = await directory.contentsOf(location);
     final IdentityRead local = await sync.identityOf(vault);
     if (local is IdentityUnreadable) {
@@ -134,6 +158,9 @@ final class SyncSetup {
     if (plan case SetupRefused(:final String reason)) {
       return SetupFailed(reason);
     }
+    if (plan is SetupAlreadyHere) {
+      return const SetupFailed(alreadyHereMessage);
+    }
     final RemoteLocation where = plan.location;
     final CredentialProvider credentials;
     switch (await directory.prepareFor(where)) {
@@ -153,6 +180,8 @@ final class SyncSetup {
     switch (plan) {
       case SetupRefused(:final String reason):
         return SetupFailed(reason);
+      case SetupAlreadyHere():
+        return const SetupFailed(alreadyHereMessage);
       case SetupUpload():
         return _enabled(
           await sync.setUpWithUpload(
@@ -218,6 +247,7 @@ final class SyncSetup {
         EnableRefusal.folderNotEmpty =>
           'This vault is not empty. Plumo downloads only into an empty '
               'vault.',
+        EnableRefusal.remoteAlreadyBound => alreadyHereMessage,
         EnableRefusal.transport =>
           '$_provider could not be reached'
               '${failure == null ? '' : ': ${failure.message}'}. Nothing '

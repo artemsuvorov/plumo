@@ -92,6 +92,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   /// closed note, a finished inline rename), focus stays in the workspace
   /// instead of falling back above it, where its shortcuts are not seen.
   final FocusScopeNode _shellFocus = FocusScopeNode(debugLabel: 'workspace');
+  late final StreamSubscription<VaultId> _openRequests;
 
   /// Splits and tab groups of the main area; one pane per tab, kept alive
   /// while the tab is open.
@@ -146,6 +147,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void initState() {
     super.initState();
     _vaults.addListener(_onVaults);
+    _openRequests = _vaults.openRequests.listen(
+      (VaultId id) => unawaited(_openVaultWithId(id)),
+    );
     _layout.addListener(_onLayout);
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_saveLayoutNow()),
@@ -272,6 +276,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void dispose() {
     _shellFocus.dispose();
     _vaults.removeListener(_onVaults);
+    unawaited(_openRequests.cancel());
     _lifecycle.dispose();
     unawaited(_saveLayoutNow());
     _layout

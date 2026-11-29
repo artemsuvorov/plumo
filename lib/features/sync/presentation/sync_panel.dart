@@ -24,6 +24,7 @@ class SyncScope extends InheritedWidget {
     this.offerSetUp,
     this.providerName,
     this.importVault,
+    this.openVault,
     required super.child,
   });
 
@@ -46,6 +47,10 @@ class SyncScope extends InheritedWidget {
   /// configured.
   final Future<Vault?> Function(BuildContext context)? importVault;
 
+  /// Shows another vault, as if the user had chosen it: for "Open the
+  /// vault that already syncs with this" (owner, 2026-11-29).
+  final void Function(VaultId vault)? openVault;
+
   /// What the import action says, such as "Get a vault from GitHub".
   String get importLabel => switch (providerName) {
     final String name => 'Get a vault from $name',
@@ -64,7 +69,8 @@ class SyncScope extends InheritedWidget {
       setUp != oldWidget.setUp ||
       offerSetUp != oldWidget.offerSetUp ||
       providerName != oldWidget.providerName ||
-      importVault != oldWidget.importVault;
+      importVault != oldWidget.importVault ||
+      openVault != oldWidget.openVault;
 }
 
 /// After [vault] was created: offers to set sync up on it, when a provider
@@ -462,6 +468,17 @@ class _SyncPanelState extends State<SyncPanel> {
                   label: 'Make the other folder independent',
                   run: () => unawaited(_makeIndependent(other)),
                 ),
+          // Another vault here syncs with the same remote (owner,
+          // 2026-11-29): offered to open, never replaced.
+          if (status.activity case SyncIdle(
+            last: SyncNotStarted(
+              detail: BindingSharesRemote(:final List<VaultId> vaults),
+            ),
+          ))
+            if (SyncScope.scopeOf(context)?.openVault
+                case final void Function(VaultId) open)
+              for (final VaultId other in vaults)
+                (label: 'Open the other vault', run: () => open(other)),
         ],
       ),
     );

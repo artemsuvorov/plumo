@@ -86,6 +86,10 @@ String _readinessText(Object? detail) => switch (detail) {
     '${vaults.length} folders on this device carry this vault\'s sync '
         'identity, so none of them is synced until one is made an '
         'independent copy.',
+  BindingSharesRemote() =>
+    'Another vault on this device syncs with the same place, so neither '
+        'syncs until one stops. Nothing was changed. Open the other vault, '
+        'or remove one of the two from this device.',
   _ => 'Sync is not ready for this vault.',
 };
 

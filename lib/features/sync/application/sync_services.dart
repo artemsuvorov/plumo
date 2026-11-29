@@ -256,6 +256,13 @@ final class SyncServices {
     if (opened == null || _stopped) {
       return null;
     }
+    if ((await vaultsBoundToRemote(
+      bindings,
+      remoteKeyOf(hosted, url),
+    )).isNotEmpty) {
+      // Never a second vault here on one remote (owner, 2026-11-29).
+      return const SyncNotStarted(SyncStopReason.notReady);
+    }
     await bindings.save(
       SyncBinding(
         bindingId: StableVaultId.generate().value,

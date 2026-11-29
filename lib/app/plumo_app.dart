@@ -279,6 +279,7 @@ class _PlumoAppState extends State<PlumoApp> {
                       SetUpSyncOffer(vault: vault, onDone: onDone),
             // Offered right after a vault is created (M7).
             providerName: github == null ? null : 'GitHub',
+            openVault: _vaults.requestOpen,
             // A vault that exists on GitHub, as a new vault here (F4).
             importVault: githubReady
                 ? (BuildContext context) =>

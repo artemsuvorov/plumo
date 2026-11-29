@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/design.dart';
 import '../../sync/application/vault_import.dart';
 import '../../sync/domain/remote_directory.dart';
+import '../../sync/presentation/sync_panel.dart';
 import '../../vaults/domain/vault.dart';
 import '../application/github_accounts.dart';
 import 'connect_github.dart';
@@ -44,6 +45,11 @@ Future<Vault?> importVaultFromGitHub(
   if (chosen == null || !context.mounted) {
     return null;
   }
+  // Already synced here: that vault is opened, never a second copy made.
+  if (chosen.localVault case final VaultId here) {
+    SyncScope.scopeOf(context)?.openVault?.call(here);
+    return null;
+  }
   final ImportResult? result = await showDialog<ImportResult>(
     context: context,
     barrierDismissible: false,
@@ -70,6 +76,10 @@ Future<Vault?> importVaultFromGitHub(
       return vault;
     case ImportRefused(:final String message):
       say(message);
+      return null;
+    case ImportAlreadyHere(vault: final VaultId here):
+      say('That vault is already on this device. It is opened instead.');
+      SyncScope.scopeOf(context)?.openVault?.call(here);
       return null;
     case ImportNameTaken() || null:
       return null;
@@ -146,10 +156,11 @@ class _FindDialogState extends State<_FindDialog> {
             leading: const Icon(PlumoIcons.vault),
             title: Text(v.suggestedName),
             subtitle: Text(
-              v.syncedHere ? 'Already on this device' : v.location.displayName,
+              v.syncedHere
+                  ? 'Already on this device: open it'
+                  : v.location.displayName,
             ),
-            enabled: !v.syncedHere,
-            onTap: v.syncedHere ? null : () => Navigator.of(context).pop(v),
+            onTap: () => Navigator.of(context).pop(v),
           ),
         );
       }
@@ -260,7 +271,7 @@ class _NameDialogState extends State<_NameDialog> {
           _busy = false;
           _error = message;
         });
-      case ImportDone() || ImportIncomplete():
+      case ImportDone() || ImportIncomplete() || ImportAlreadyHere():
         Navigator.of(context).pop(r);
     }
   }

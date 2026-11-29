@@ -10,6 +10,7 @@ import '../domain/remote_directory.dart';
 import '../domain/sync_binding.dart';
 import '../domain/vault_identity.dart';
 import 'sync_enabler.dart';
+import 'sync_safety.dart';
 import 'sync_setup.dart';
 
 /// A vault a remote location holds.
@@ -17,15 +18,19 @@ final class FoundVault {
   const FoundVault({
     required this.location,
     required this.vaultId,
-    required this.syncedHere,
+    this.localVault,
   });
 
   final RemoteLocation location;
   final StableVaultId vaultId;
 
-  /// A vault on this device already syncs with it: importing it again
-  /// would make a second copy, so it is shown, not offered.
-  final bool syncedHere;
+  /// The vault on this device that already syncs with it, by the
+  /// location's stable identity or the vault's: importing it again would
+  /// make a second copy, so it is offered to open instead (owner,
+  /// 2026-11-29).
+  final VaultId? localVault;
+
+  bool get syncedHere => localVault != null;
 
   /// What the imported vault is called unless the user says otherwise.
   String get suggestedName => location.name;
@@ -50,6 +55,14 @@ final class ImportDone extends ImportResult {
 
   final Vault vault;
   final int? files;
+}
+
+/// A vault on this device already syncs with the remote vault: nothing
+/// was created; the UI offers to open [vault].
+final class ImportAlreadyHere extends ImportResult {
+  const ImportAlreadyHere(this.vault);
+
+  final VaultId vault;
 }
 
 /// [name] is already a vault on this device: nothing was created. The UI
@@ -126,10 +139,15 @@ final class VaultImport {
   /// are [RemoteDirectoryFailure]s; a location that cannot be read is
   /// reported in [FoundVaults.unreadable].
   Future<FoundVaults> find() async {
-    final Set<String> here = <String>{
-      for (final SyncBinding b in (await bindings.load()).bindings)
-        b.vaultId.value,
-    };
+    final List<SyncBinding> here = (await bindings.load()).bindings;
+    VaultId? localOf(RemoteLocation l, StableVaultId id) {
+      final String? key = remoteKeyOf(l.hosted, l.url);
+      return here
+          .where((SyncBinding b) => b.remoteKey == key || b.vaultId == id)
+          .map((SyncBinding b) => b.vault)
+          .firstOrNull;
+    }
+
     final List<FoundVault> vaults = <FoundVault>[];
     final Map<RemoteLocation, String> unreadable = <RemoteLocation, String>{};
     for (final RemoteLocation l in await _directory.locations()) {
@@ -141,7 +159,7 @@ final class VaultImport {
             FoundVault(
               location: l,
               vaultId: vaultId,
-              syncedHere: here.contains(vaultId.value),
+              localVault: localOf(l, vaultId),
             ),
           );
         }
@@ -158,6 +176,19 @@ final class VaultImport {
     String name, {
     EnableProgress? onProgress,
   }) async {
+    // Checked again now: another import or setup may have bound it.
+    final VaultId? already =
+        (await vaultsBoundToRemote(
+          bindings,
+          remoteKeyOf(found.location.hosted, found.location.url),
+        )).firstOrNull ??
+        (await bindings.load()).bindings
+            .where((SyncBinding b) => b.vaultId == found.vaultId)
+            .map((SyncBinding b) => b.vault)
+            .firstOrNull;
+    if (already != null) {
+      return ImportAlreadyHere(already);
+    }
     final String wanted = name.trim();
     final List<String> names = await vaultNames();
     if (names.any(

@@ -24,6 +24,22 @@ abstract interface class VaultLocator {
   VaultStorage? storageOf(VaultId vault);
 }
 
+/// The vaults whose bindings in [store], other than [except], sync with
+/// the remote of [remoteKey]; empty for no remote.
+Future<List<VaultId>> vaultsBoundToRemote(
+  SyncBindingStore store,
+  String? remoteKey, {
+  String? except,
+}) async {
+  if (remoteKey == null) {
+    return const <VaultId>[];
+  }
+  return <VaultId>[
+    for (final SyncBinding b in (await store.load()).bindings)
+      if (b.bindingId != except && b.remoteKey == remoteKey) b.vault,
+  ];
+}
+
 /// Whether a binding may reach its provider now.
 sealed class BindingReadiness {
   const BindingReadiness();
@@ -65,6 +81,19 @@ final class BindingDuplicated extends BindingReadiness {
 
   @override
   String toString() => 'BindingDuplicated($vaults)';
+}
+
+/// Another vault on this device syncs with the same remote (owner,
+/// 2026-11-29). Neither syncs until one stops: nothing is replaced, and
+/// the user can open the other vault.
+final class BindingSharesRemote extends BindingReadiness {
+  const BindingSharesRemote(this.vaults);
+
+  /// The other registered vaults bound to the same remote.
+  final List<VaultId> vaults;
+
+  @override
+  String toString() => 'BindingSharesRemote($vaults)';
 }
 
 /// Whether Relink is offered for a folder, and what it would mean.
@@ -119,6 +148,9 @@ enum RelinkRefusal {
 
   /// The binding has no history to compare with yet.
   noHistory,
+
+  /// Another vault on this device syncs with the binding's remote.
+  remoteBoundElsewhere,
 }
 
 /// The state of a binding's local history (ADR-015, section 4).
@@ -214,8 +246,20 @@ final class SyncSafety {
     if (same != null) {
       return BindingDuplicated(same);
     }
+    final List<VaultId> sharing = await vaultsBoundTo(
+      binding.remoteKey,
+      except: binding.bindingId,
+    );
+    if (sharing.isNotEmpty) {
+      return BindingSharesRemote(sharing);
+    }
     return const BindingReady();
   }
+
+  /// The vaults on this device whose bindings, other than [except], sync
+  /// with the remote of [remoteKey].
+  Future<List<VaultId>> vaultsBoundTo(String? remoteKey, {String? except}) =>
+      vaultsBoundToRemote(bindings, remoteKey, except: except);
 
   /// Gives [vault]'s folder a new identity, so that it is a vault of its
   /// own: only `.plumo/vault.json` changes, and every other field in it is
@@ -255,6 +299,12 @@ final class SyncSafety {
           b.vault == candidate && b.bindingId != binding.bindingId,
     )) {
       return const RelinkRefused(RelinkRefusal.alreadyBound);
+    }
+    if ((await vaultsBoundTo(
+      binding.remoteKey,
+      except: binding.bindingId,
+    )).isNotEmpty) {
+      return const RelinkRefused(RelinkRefusal.remoteBoundElsewhere);
     }
     final List<VaultId> claiming = <VaultId>[
       for (final MapEntry<VaultId, StableVaultId> e

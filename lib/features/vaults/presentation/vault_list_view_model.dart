@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../links/application/link_offer_store.dart';
@@ -125,6 +127,21 @@ class VaultListViewModel extends ChangeNotifier {
     }
   }
 
+  final StreamController<VaultId> _openRequests =
+      StreamController<VaultId>.broadcast();
+
+  /// Vaults something asked to show, such as "Open the vault that already
+  /// syncs with this" (owner, 2026-11-29); the shell shows each as if the
+  /// user had chosen it.
+  Stream<VaultId> get openRequests => _openRequests.stream;
+
+  /// Asks the shell to show [vault].
+  void requestOpen(VaultId vault) {
+    if (!_disposed) {
+      _openRequests.add(vault);
+    }
+  }
+
   Future<VaultActionResult<Vault>> createVault(String name) =>
       _act(() => _service.createVault(name));
 
@@ -234,6 +251,7 @@ class VaultListViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_openRequests.close());
     super.dispose();
   }
 }

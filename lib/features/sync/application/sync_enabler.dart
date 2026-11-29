@@ -19,6 +19,7 @@ import '../domain/sync_binding.dart';
 import '../domain/sync_scope.dart';
 import '../domain/sync_repository.dart';
 import '../domain/vault_identity.dart';
+import 'sync_safety.dart';
 import 'vault_identity_store.dart';
 
 /// Why a vault was not bound. Nothing in the vault changed, unless the
@@ -44,6 +45,10 @@ enum EnableRefusal {
 
   /// The remote could not be reached; [EnableRefused.failure] says how.
   transport,
+
+  /// Another vault on this device already syncs with this remote (owner,
+  /// 2026-11-29); nothing was bound.
+  remoteAlreadyBound,
 }
 
 sealed class EnableOutcome {
@@ -104,6 +109,12 @@ final class SyncEnabler {
 
   static const String _anchor = 'enable';
 
+  Future<bool> _boundElsewhere(HostedRemote? hosted, String url) async =>
+      (await vaultsBoundToRemote(
+        bindings,
+        remoteKeyOf(hosted, url),
+      )).isNotEmpty;
+
   /// Binds [vault] and uploads its notes as the first revision of a new
   /// history at [remoteUrl]. The vault gets a stable identity unless it
   /// already has one (turning sync on again keeps it).
@@ -118,6 +129,9 @@ final class SyncEnabler {
     final EnableRefusal? root = await _rootRefusal(storage);
     if (root != null) {
       return EnableRefused(root);
+    }
+    if (await _boundElsewhere(hosted, remoteUrl)) {
+      return const EnableRefused(EnableRefusal.remoteAlreadyBound);
     }
     final IdentityRead identity = await readVaultIdentity(storage);
     final StableVaultId vaultId;
@@ -236,6 +250,9 @@ final class SyncEnabler {
     final EnableRefusal? root = await _rootRefusal(storage);
     if (root != null) {
       return EnableRefused(root);
+    }
+    if (await _boundElsewhere(hosted, remoteUrl)) {
+      return const EnableRefused(EnableRefusal.remoteAlreadyBound);
     }
     final SyncBinding binding = SyncBinding(
       bindingId: StableVaultId.generate().value,

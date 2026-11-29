@@ -67,11 +67,33 @@ class _VaultListPageState extends State<VaultListPage> {
     _reopenPending = widget.openLastVault;
     _viewModel.addListener(_reopenLastVault);
     _reopenLastVault();
+    _openRequests = _viewModel.openRequests.listen(_openRequested);
+  }
+
+  late final StreamSubscription<VaultId> _openRequests;
+
+  /// Shows a vault something asked for: back to this list, then into it.
+  void _openRequested(VaultId id) {
+    if (!mounted) {
+      return;
+    }
+    Navigator.of(context).popUntil((Route<Object?> r) => r.isFirst);
+    if (_viewModel.state case VaultListLoaded(
+      :final List<VaultSummary> vaults,
+    )) {
+      final VaultSummary? summary = vaults
+          .where((VaultSummary s) => s.vault.id == id)
+          .firstOrNull;
+      if (summary != null) {
+        unawaited(_open(summary));
+      }
+    }
   }
 
   @override
   void dispose() {
     _viewModel.removeListener(_reopenLastVault);
+    unawaited(_openRequests.cancel());
     super.dispose();
   }
 

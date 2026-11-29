@@ -73,6 +73,17 @@ final class HostedRemote {
       'HostedRemote($provider, account $accountId, repo $repositoryId)';
 }
 
+/// The stable identity of a remote location (owner, 2026-11-29): the
+/// provider and its immutable repository ID, never a name or a URL, which
+/// change with a rename or a transfer. A remote on this device, which has
+/// no provider, is known by its path. Null when there is no remote.
+String? remoteKeyOf(HostedRemote? hosted, String? url) {
+  if (hosted != null) {
+    return '${hosted.provider}/${hosted.repositoryId}';
+  }
+  return url == null ? null : 'local:$url';
+}
+
 final class SyncBinding {
   const SyncBinding({
     required this.bindingId,
@@ -130,6 +141,10 @@ final class SyncBinding {
   /// The vault's sync target: its branch, named from the stable ID only
   /// (ADR-015, section 5).
   String get target => 'vaults/${vaultId.value}';
+
+  /// Its remote's stable identity ([remoteKeyOf]). Two vaults on one device
+  /// never sync with the same remote (owner, 2026-11-29); two devices do.
+  String? get remoteKey => remoteKeyOf(hosted, remoteUrl);
 
   SyncBinding copyWith({
     String? remoteUrl,

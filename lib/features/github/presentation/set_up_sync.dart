@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/design.dart';
 import '../../sync/application/sync_setup.dart';
 import '../../sync/domain/remote_directory.dart';
+import '../../sync/presentation/sync_panel.dart';
 import '../../vaults/domain/vault.dart';
 import '../application/github_accounts.dart';
 import '../domain/github_models.dart';
@@ -123,6 +124,11 @@ Future<bool> setUpSync(BuildContext context, Vault vault) async {
   if (!(go ?? false) || !context.mounted) {
     return false;
   }
+  if (plan case SetupAlreadyHere(vault: final VaultId other)) {
+    // Never a second vault on one remote: the one that syncs is opened.
+    SyncScope.scopeOf(context)?.openVault?.call(other);
+    return false;
+  }
   final SetupResult result =
       await showDialog<SetupResult>(
         context: context,
@@ -194,6 +200,13 @@ class _PlanDialog extends StatelessWidget {
             'and files on one side only are listed for you to keep or remove '
             'before anything is sent.',
         'Reconnect',
+      ),
+      SetupAlreadyHere() => (
+        'Already synced on this device',
+        'Another vault on this device already syncs with $name. Two vaults '
+            'here never sync with the same place, so nothing was changed. '
+            'Open that vault to work with its notes.',
+        'Open that vault',
       ),
       SetupRefused(:final String reason) => (
         'This repository cannot be used',
