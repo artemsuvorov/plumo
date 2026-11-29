@@ -824,9 +824,9 @@ Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic
 
 **Goal:** remove manual Git configuration from the normal user journey. A user connects GitHub from inside Plumo, picks or creates a private repository, and syncs a vault over HTTPS, on Windows and Android, without a Git client, a personal access token, or a client secret.
 
-Status: **built on the `m7-github` branch (2026-11-29); not accepted, with one blocker open.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
+Status: **built on the `m7-github` branch (2026-11-29); not accepted, with one blocker open: the manual release checklist.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
 1. **Android credential durability: closed (owner, 2026-11-29).** It violated the approved requirement that a rotated pair is persisted before it is handed out. Plumo's patched copy of flutter_secure_storage fixes it, with the unconfirmed-commit state the owner then asked for ("Android credential durability" below). The owner reviewed and accepted the fix: all four of its requirements are met by the implementation and tests. No further credential-storage changes are requested.
-2. **The hosted end-to-end tests have not run: open.** They need the GitHub App registered and dedicated test credentials. M7 stays unaccepted until the GitHub App integration is tested against the real service.
+2. **Hosted validation against the real service: automated part accepted, manual part open.** The GitHub App is registered (client ID `Iv23lilTZC7cxw5yxRqI`, slug `plumonotes`, `https://github.com/apps/plumonotes`; both non-secret). The hosted automated suite passed against github.com, and the owner accepted it (2026-11-29; "Hosted validation" below). M7 stays unaccepted until the manual checklist on the Windows and Android release builds is complete.
 
 Slices 0 to 10 are done (see "Acceptance as validated"). Plan approved by the owner (2026-11-29), its structure and all eight decisions, with the refinements below. Slices were built without per-slice approval. Nothing is pushed.
 
@@ -957,7 +957,24 @@ HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed
 - **The acceptance record keeps the limitations:** ARM64 under translation (a physical device in M8); Android trusts only the bundled roots (user and enterprise roots later, ADR-014, section 7); proxies as observed in slice 1; manual sync only.
 
 **Acceptance as validated (2026-11-29), on the `m7-github` branch, for the owner's review:**
-- **Hosted end-to-end on github.com: not validated.** No GitHub App is registered yet and no test credentials were supplied, so connecting, creating, and syncing against GitHub itself has not run. `test/hosted/github_hosted_test.dart` is ready for it: with a git-ignored secrets file (decision 7) it checks rotation, the private repository joining the installation, the first push becoming the default branch, clone, fetch, and push through the callback, a wrong token refused as authentication, `X-Accepted-GitHub-Permissions` on a 403, and an organization repository. Without the file it skips. The two-device convergence through github.com, revoke, and uninstall wait for the same registration.
+- **Hosted validation, automated (accepted by the owner, 2026-11-29).** `test/hosted/github_hosted_test.dart` ran against github.com with the registered app and a dedicated test account (user ID 362712007), its refresh token from a device flow, kept in a file outside the repository and rotated by every run. Each check:
+
+  | Check | Result |
+  |---|---|
+  | Rotation: a refresh issues a new pair, and the old refresh token is then refused | Passed |
+  | `GET /user` with the user token | Passed |
+  | A new private, empty repository joins the "Only select repositories" installation by itself | Passed |
+  | The first push of `vaults/<id>`, user token through the credential callback | Passed |
+  | The pushed branch exists and becomes the default branch, with no Administration permission | Passed, 876 ms after the push |
+  | A second device fetches the pushed revision | Passed |
+  | A wrong credential is refused as authentication | Passed |
+  | A user-token 403 names the missing permission in `X-Accepted-GitHub-Permissions` (`repository_hooks=read`) | Passed |
+  | An organization repository with Repository creation: write only | **Skipped:** no organization in the secrets file; not validated |
+  | No token in any log line of the run | Passed |
+
+  - **Found:** GitHub sets the default branch asynchronously. Read right after the first push, `default_branch` was still `main`, and the pushed branch a few seconds later. The test polls, bounded at 60 seconds, and fails with diagnostics on timeout. ADR-017, section 5 holds; Plumo never relies on the default branch for sync.
+  - The runs left three disposable repositories, `plumonotestest/plumo-m7-test-*`, which Plumo cannot delete.
+- **Hosted validation, manual: open.** On the Windows x64 and Android release builds with the registered app: Connect and the installation step, creating or picking a repository, enabling sync, a second device, syncing both ways with a conflict, revoke, a repository removed from the installation, a rename, uninstall, Disconnect on this device, and the logs. Organization policy refusal is optional.
 - **The flow up to GitHub** is covered against a fake GitHub on this device and local bare remotes: Connect (`device_authorization_test.dart`, `connect_github_test.dart`), accounts and Disconnect (`github_accounts_test.dart`), the REST adapter (`github_api_test.dart`), the plan (`github_vault_setup_test.dart`), and upload, download on a second device with both syncing, reconnect of a vault whose binding was lost, and a moved repository (`sync_setup_test.dart`).
 - **The device flow's safeguards:** a code only after GitHub issued it for this attempt; the verification page exactly GitHub's, or the attempt stops before anything is shown; the page as text and opened in the system browser; the rule on the screen; a countdown and Cancel, after which no poll is sent and a late approval is dropped; the account confirmed before anything is kept (`device_authorization_test.dart`, `connect_github_test.dart`).
 - **Credentials:**
