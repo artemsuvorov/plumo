@@ -21,6 +21,7 @@ class SyncScope extends InheritedWidget {
     super.key,
     required this.services,
     this.setUp,
+    this.offerSetUp,
     required super.child,
   });
 
@@ -30,6 +31,10 @@ class SyncScope extends InheritedWidget {
   /// "Sync with GitHub" (M7); [onDone] attaches the new binding's sync.
   final Widget Function(VaultId vault, VoidCallback onDone)? setUp;
 
+  /// Starts setting sync up on [vault] from anywhere, such as right after
+  /// it was created; null when no provider is configured.
+  final Future<void> Function(BuildContext context, VaultId vault)? offerSetUp;
+
   static SyncServices? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SyncScope>()?.services;
 
@@ -38,7 +43,33 @@ class SyncScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(SyncScope oldWidget) =>
-      services != oldWidget.services || setUp != oldWidget.setUp;
+      services != oldWidget.services ||
+      setUp != oldWidget.setUp ||
+      offerSetUp != oldWidget.offerSetUp;
+}
+
+/// After [vault] was created: offers to set sync up on it, when a provider
+/// is configured (M7); nothing otherwise.
+void offerSyncForNewVault(BuildContext context, Vault vault) {
+  final Future<void> Function(BuildContext, VaultId)? offer = SyncScope.scopeOf(
+    context,
+  )?.offerSetUp;
+  if (offer == null) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        'Vault "${vault.name}" created. Sync it to use it on your other '
+        'devices.',
+      ),
+      duration: const Duration(seconds: 8),
+      action: SnackBarAction(
+        label: 'Sync with GitHub',
+        onPressed: () => unawaited(offer(context, vault.id)),
+      ),
+    ),
+  );
 }
 
 /// The conflict views' controller over a vault's sync.
@@ -168,6 +199,9 @@ class _SyncPanelState extends State<SyncPanel> {
   /// Whether sync can be set up on this vault, which has no binding.
   bool _canSetUp = false;
 
+  StreamSubscription<VaultId>? _attachedSub;
+  SyncServices? _services;
+
   /// The vault the panel last bound to. A vault without sync has no
   /// [VaultSync] before or after, so the sync alone cannot tell a new
   /// vault, or the first build, from an unchanged one.
@@ -176,6 +210,17 @@ class _SyncPanelState extends State<SyncPanel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final SyncServices? services = SyncScope.maybeOf(context);
+    if (!identical(services, _services)) {
+      unawaited(_attachedSub?.cancel());
+      _services = services;
+      // Sync set up from elsewhere (after a vault was created) shows here.
+      _attachedSub = services?.attachedVaults.listen((VaultId v) {
+        if (mounted && v == widget.vault) {
+          setState(_bind);
+        }
+      });
+    }
     _bind();
   }
 
@@ -336,6 +381,7 @@ class _SyncPanelState extends State<SyncPanel> {
 
   @override
   void dispose() {
+    unawaited(_attachedSub?.cancel());
     _unbind();
     super.dispose();
   }

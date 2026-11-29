@@ -220,6 +220,17 @@ class _PlumoAppState extends State<PlumoApp> {
     final ({GitHubAccounts accounts, GitHubVaultSetup setup})? github =
         widget.github;
     final ExternalLinkOpener? opener = widget.openExternalLink;
+    Future<Vault?> vaultOf(VaultId id) async {
+      for (final VaultSummary s in await widget.vaultService.listVaults()) {
+        if (s.vault.id == id) {
+          return s.vault;
+        }
+      }
+      return null;
+    }
+
+    final bool githubReady =
+        github != null && opener != null && github.accounts.configured;
     final Widget synced = sync == null
         ? marked
         : SyncScope(
@@ -228,21 +239,22 @@ class _PlumoAppState extends State<PlumoApp> {
                 ? null
                 : (VaultId vault, VoidCallback onDone) =>
                       SetUpSyncOffer(vault: vault, onDone: onDone),
+            // Offered right after a vault is created (M7).
+            offerSetUp: githubReady
+                ? (BuildContext context, VaultId id) async {
+                    final Vault? vault = await vaultOf(id);
+                    if (vault != null && context.mounted) {
+                      await setUpSync(context, vault);
+                    }
+                  }
+                : null,
             child: github == null || opener == null
                 ? marked
                 : GitHubScope(
                     accounts: github.accounts,
                     setup: github.setup,
                     openUrl: opener,
-                    vaultOf: (VaultId id) async {
-                      for (final VaultSummary s
-                          in await widget.vaultService.listVaults()) {
-                        if (s.vault.id == id) {
-                          return s.vault;
-                        }
-                      }
-                      return null;
-                    },
+                    vaultOf: vaultOf,
                     child: marked,
                   ),
           );

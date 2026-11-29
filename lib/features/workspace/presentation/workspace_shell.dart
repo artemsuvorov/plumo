@@ -406,6 +406,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         return message;
       case VaultActionDone<Vault>(:final Vault value):
         unawaited(_openVaultWithId(value.id));
+        if (mounted) {
+          offerSyncForNewVault(context, value);
+        }
         return null;
     }
   }

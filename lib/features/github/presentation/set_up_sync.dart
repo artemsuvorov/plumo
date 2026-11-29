@@ -32,22 +32,50 @@ class SetUpSyncOffer extends StatelessWidget {
     if (scope == null || !scope.accounts.configured) {
       return const SizedBox.shrink();
     }
+    final PlumoColors colors = PlumoColors.of(context);
+    final PlumoTypography type = PlumoTypography.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.s,
-        vertical: Space.xs,
-      ),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          icon: const Icon(PlumoIcons.sync),
-          label: const Text('Sync with GitHub…'),
-          onPressed: () async {
-            final Vault? v = await scope.vaultOf(vault);
-            if (v != null && context.mounted && await setUpSync(context, v)) {
-              onDone();
-            }
-          },
+      padding: const EdgeInsets.all(Space.s),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.raised,
+          border: Border.all(color: colors.border),
+          borderRadius: BorderRadius.circular(Radii.control),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(PlumoIcons.notSynced, color: colors.textMuted),
+                  const SizedBox(width: Space.s),
+                  Expanded(child: Text('Not synced', style: type.label)),
+                ],
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                'This vault is only on this device. Sync it with a private '
+                'GitHub repository to use it on your other devices.',
+                style: type.small.copyWith(color: colors.textMuted),
+              ),
+              const SizedBox(height: Space.s),
+              FilledButton.tonalIcon(
+                icon: const Icon(PlumoIcons.sync),
+                label: const Text('Sync with GitHub'),
+                onPressed: () async {
+                  final Vault? v = await scope.vaultOf(vault);
+                  if (v != null &&
+                      context.mounted &&
+                      await setUpSync(context, v)) {
+                    onDone();
+                  }
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

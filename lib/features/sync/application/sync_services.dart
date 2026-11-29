@@ -49,6 +49,12 @@ final class SyncServices {
   );
 
   final Map<VaultId, VaultSync> _open = <VaultId, VaultSync>{};
+  final StreamController<VaultId> _attached =
+      StreamController<VaultId>.broadcast();
+
+  /// Each vault whose sync starts, for views that show a vault's sync:
+  /// set-up may start it from elsewhere, such as after a vault is created.
+  Stream<VaultId> get attachedVaults => _attached.stream;
 
   /// What each opened vault's sync runs over, bound or not, so that Relink
   /// can start sync on a vault that opened without a binding.
@@ -103,6 +109,7 @@ final class SyncServices {
     // Before anything else of this vault's sync; queued, so the vault
     // opens meanwhile.
     unawaited(sync.recover());
+    _attached.add(vault);
     return sync;
   }
 
@@ -320,6 +327,7 @@ final class SyncServices {
   /// (ADR-016). A push that has started runs to its end.
   Future<void> stopAll() async {
     _stopped = true;
+    unawaited(_attached.close());
     final List<VaultSync> all = _open.values.toList();
     _open.clear();
     for (final VaultSync s in all) {

@@ -181,13 +181,16 @@ class _VaultListPageState extends State<VaultListPage> {
   }
 
   Future<String?> _create(String name) async {
-    final VaultActionResult<Object?> created = await _viewModel.createVault(
-      name,
-    );
-    return switch (created) {
-      VaultActionFailed<Object?>(:final String message) => message,
-      VaultActionDone<Object?>() => null,
-    };
+    final VaultActionResult<Vault> created = await _viewModel.createVault(name);
+    switch (created) {
+      case VaultActionFailed<Vault>(:final String message):
+        return message;
+      case VaultActionDone<Vault>(:final Vault value):
+        if (mounted) {
+          offerSyncForNewVault(context, value);
+        }
+        return null;
+    }
   }
 
   Future<void> _addFolder(DirectoryPicker picker) async {

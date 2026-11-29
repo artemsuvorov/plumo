@@ -11,6 +11,7 @@ import 'package:plumo/features/sync/domain/remote_scope.dart';
 import 'package:plumo/features/sync/domain/remote_transport.dart';
 import 'package:plumo/features/sync/domain/sync_binding.dart';
 import 'package:plumo/features/sync/domain/vault_identity.dart';
+import 'package:plumo/features/vaults/domain/vault.dart';
 import 'package:plumo/features/sync/application/vault_identity_store.dart';
 
 import '../support/git_fixtures.dart';
@@ -96,6 +97,20 @@ void main() {
       expect(File(p.join(a.folder, 'Plan.md')).readAsStringSync(), 'two\n');
     },
   );
+
+  test('a vault whose sync starts is announced, for views already showing '
+      'it', () async {
+    final SyncDevice a = fixture.device('a');
+    final SyncServices services = servicesOf(a);
+    final List<VaultId> announced = <VaultId>[];
+    services.attachedVaults.listen(announced.add);
+    await services.attach(a.vault.id, a.storage, a.hooks);
+    expect(announced, isEmpty); // Opened, but not bound.
+    writeText(a.folder, 'Plan.md', 'one\n');
+    await services.setUpWithUpload(a.vault, url: fixture.remote);
+    await Future<void>.delayed(Duration.zero);
+    expect(announced, <VaultId>[a.vault.id]);
+  });
 
   test('a moved repository is followed only by its new address, with '
       'nothing else changed', () async {

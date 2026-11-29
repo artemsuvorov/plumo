@@ -79,6 +79,31 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
     }
   }
 
+  /// Connect, then say what comes next.
+  Future<void> _connect() async {
+    final bool connected = await connectGitHub(context);
+    await _load();
+    if (connected && mounted) {
+      final GitHubAccountState state = await _accounts!.state();
+      if (!mounted || state is! GitHubConnected) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 10),
+          content: Text(
+            (_installations?.isEmpty ?? true)
+                ? 'Connected as @${state.user.login}. Next: install Plumo on '
+                      'GitHub, below, then open a vault and choose Sync with '
+                      'GitHub.'
+                : 'Connected as @${state.user.login}. Next: open a vault '
+                      'and choose Sync with GitHub.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _disconnect(GitHubUser user) async {
     final GitHubScope scope = GitHubScope.maybeOf(context)!;
     final bool? yes = await showDialog<bool>(
@@ -153,8 +178,7 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
           ),
           trailing: FilledButton(
             onPressed: () async {
-              await connectGitHub(context);
-              await _load();
+              await _connect();
             },
             child: const Text('Connect'),
           ),
@@ -174,8 +198,7 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
             subtitle: Text(reconnectMessage(reason)),
             trailing: FilledButton(
               onPressed: () async {
-                await connectGitHub(context);
-                await _load();
+                await _connect();
               },
               child: const Text('Reconnect'),
             ),
@@ -189,8 +212,7 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
           ),
           trailing: FilledButton(
             onPressed: () async {
-              await connectGitHub(context);
-              await _load();
+              await _connect();
             },
             child: const Text('Connect'),
           ),
@@ -227,6 +249,16 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
           ),
         );
       } else if (installations != null) {
+        rows.add(
+          const ListTile(
+            leading: Icon(PlumoIcons.info),
+            title: Text('Next: open a vault and choose Sync with GitHub'),
+            subtitle: Text(
+              'A vault that is not synced shows "Not synced" with a Sync with '
+              'GitHub button. A new vault offers it right away.',
+            ),
+          ),
+        );
         for (final GitHubInstallation i in installations) {
           rows.add(
             ListTile(
