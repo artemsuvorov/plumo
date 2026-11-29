@@ -323,6 +323,8 @@ class _NameDialogState extends State<_NameDialog> {
   });
 
   Widget _folderView(ImportFolderHere here) => AlertDialog(
+    // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+    scrollable: true,
     title: Semantics(
       header: true,
       child: Text(
@@ -380,6 +382,8 @@ class _NameDialogState extends State<_NameDialog> {
     }
     final String? suggestion = _suggestion;
     return AlertDialog(
+      // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+      scrollable: true,
       title: Text('Get "${widget.found.suggestedName}"'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),

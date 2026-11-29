@@ -172,6 +172,8 @@ class RelinkDialog extends StatelessWidget {
     String n(int count, String what) =>
         '$count ${count == 1 ? 'note' : 'notes'} $what';
     return AlertDialog(
+      // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+      scrollable: true,
       title: const Text('Relink sync to this folder?'),
       content: Text(
         <String>[
@@ -321,6 +323,8 @@ class _SyncPanelState extends State<SyncPanel> {
     final bool? yes = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+        scrollable: true,
         title: const Text('Make the other folder an independent copy?'),
         content: const Text(
           'The other folder gets a sync identity of its own: it is no '
@@ -354,6 +358,8 @@ class _SyncPanelState extends State<SyncPanel> {
     final bool? yes = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+        scrollable: true,
         title: const Text("Use the repository's new address?"),
         content: Text(
           '${diagnosis.message}\n\nThis vault then syncs with '

@@ -256,6 +256,8 @@ class ConfirmAccountDialog extends StatelessWidget {
     };
     final bool switching = other != null && other.id != user.id;
     return AlertDialog(
+      // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+      scrollable: true,
       title: const Text('Is this your GitHub account?'),
       content: Text(
         <String>[

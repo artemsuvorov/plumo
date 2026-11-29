@@ -47,6 +47,8 @@ Future<List<GitHubInstallation>?> ensureGitHubAccess(
     context: context,
     barrierDismissible: false,
     builder: (BuildContext context) => AlertDialog(
+      // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+      scrollable: true,
       title: const Text('Give Plumo access on GitHub'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),

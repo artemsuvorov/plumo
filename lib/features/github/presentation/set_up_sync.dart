@@ -431,14 +431,24 @@ class _SetUpSyncDialogState extends State<SetUpSyncDialog> {
       _Step.done => _doneView(context),
     };
     return AlertDialog(
+      // The whole dialog scrolls: on a narrow phone its buttons stack and
+      // the keyboard takes half the height, which left a content area too
+      // small to use (CI, 2026-11-30).
+      scrollable: true,
       title: Semantics(header: true, child: Text(title)),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 520),
-        child: SingleChildScrollView(child: body),
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: body,
       ),
       actions: actions,
     );
   }
+
+  static bool _touchFirst(BuildContext context) =>
+      switch (Theme.of(context).platform) {
+        TargetPlatform.android || TargetPlatform.iOS => true,
+        _ => false,
+      };
 
   Widget _cancel() => TextButton(
     onPressed: () => Navigator.of(context).pop(),
@@ -479,7 +489,9 @@ class _SetUpSyncDialogState extends State<SetUpSyncDialog> {
           ),
         TextField(
           controller: _name,
-          autofocus: true,
+          // On a phone the keyboard would cover the repositories to choose
+          // from before the user chose to type a name.
+          autofocus: !_touchFirst(context),
           decoration: InputDecoration(
             labelText: 'Repository name',
             errorText: _nameError,

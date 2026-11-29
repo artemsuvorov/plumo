@@ -7,6 +7,8 @@ Future<bool> confirmRemoveVault(BuildContext context, String name) async =>
     await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        // Scrolls on a small screen with the keyboard open (CI, 2026-11-30).
+        scrollable: true,
         title: Semantics(
           header: true,
           child: Text('Remove "$name" from the list?'),
