@@ -14,6 +14,9 @@ abstract interface class VaultLocations {
   /// compared as the filesystem does.
   Future<bool> appFolderExists(String folderName);
 
+  /// The names of the folders under the vaults home.
+  Future<List<String>> appFolderNames();
+
   /// A storage for the vault's folder. Does not check that it exists.
   VaultStorage storageFor(VaultLocation location);
 

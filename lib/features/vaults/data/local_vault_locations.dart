@@ -51,6 +51,18 @@ class LocalVaultLocations implements VaultLocations {
       FileSystemEntityType.directory;
 
   @override
+  Future<List<String>> appFolderNames() async {
+    final Directory home = Directory(vaultsHome);
+    if (!await home.exists()) {
+      return const <String>[];
+    }
+    return <String>[
+      await for (final FileSystemEntity e in home.list(followLinks: false))
+        if (e is Directory) p.basename(e.path),
+    ]..sort();
+  }
+
+  @override
   VaultStorage storageFor(VaultLocation location) =>
       LocalVaultStorage(_rootPath(location));
 

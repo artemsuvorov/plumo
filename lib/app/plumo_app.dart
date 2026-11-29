@@ -186,6 +186,7 @@ class _PlumoAppState extends State<PlumoApp> {
       );
       return there == null ? null : readVaultIdentity(there);
     },
+    unlistedFolders: widget.vaultService.unlistedAppFolders,
     register: (String name) async =>
         switch (await _vaults.registerAppFolder(name)) {
           VaultActionDone<Vault>(:final Vault value) => value,

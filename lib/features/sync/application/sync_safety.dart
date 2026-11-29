@@ -25,10 +25,11 @@ abstract interface class VaultLocator {
 }
 
 /// The vaults whose bindings in [store], other than [except], sync with
-/// the remote of [remoteKey]; empty for no remote. With [registered], only
-/// vaults still in this device's list count: a vault removed from Plumo
-/// keeps its binding (never deleted), but it cannot sync and is not
-/// "another vault on this device" (owner, 2026-11-30).
+/// the remote of [remoteKey]; empty for no remote. Every binding counts,
+/// a removed vault's too: a vault removed from Plumo keeps its binding,
+/// and no other vault may bind to its remote; getting it again reopens it
+/// (owner, 2026-11-30). With [registered], only vaults in the list are
+/// returned, for offering one to open.
 Future<List<VaultId>> vaultsBoundToRemote(
   SyncBindingStore store,
   String? remoteKey, {
@@ -266,15 +267,8 @@ final class SyncSafety {
 
   /// The vaults on this device whose bindings, other than [except], sync
   /// with the remote of [remoteKey].
-  Future<List<VaultId>> vaultsBoundTo(
-    String? remoteKey, {
-    String? except,
-  }) async => vaultsBoundToRemote(
-    bindings,
-    remoteKey,
-    except: except,
-    registered: await vaults.vaults(),
-  );
+  Future<List<VaultId>> vaultsBoundTo(String? remoteKey, {String? except}) =>
+      vaultsBoundToRemote(bindings, remoteKey, except: except);
 
   /// Gives [vault]'s folder a new identity, so that it is a vault of its
   /// own: only `.plumo/vault.json` changes, and every other field in it is

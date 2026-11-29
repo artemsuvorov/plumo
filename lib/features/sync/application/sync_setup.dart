@@ -109,11 +109,20 @@ final class SyncSetup {
     final List<VaultId> here = await vaultsBoundToRemote(
       sync.bindings,
       remoteKeyOf(location.hosted, location.url),
-      registered: await sync.registeredVaults(),
     );
     if (here.where((VaultId v) => v != vault).firstOrNull
         case final VaultId other) {
-      return SetupAlreadyHere(location, other);
+      if ((await sync.registeredVaults()).contains(other)) {
+        return SetupAlreadyHere(location, other);
+      }
+      // Its vault was removed from Plumo and keeps its binding: only
+      // getting it again, which reopens its folder, may use this place.
+      return SetupRefused(
+        location,
+        '${location.displayName} is synced with a vault that was removed '
+        'from Plumo on this device. Get that vault from GitHub again to '
+        'reopen its folder; no other vault here may sync with it.',
+      );
     }
     final RemoteContents contents = await directory.contentsOf(location);
     final IdentityRead local = await sync.identityOf(vault);

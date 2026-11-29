@@ -143,6 +143,18 @@ class VaultService {
     return _locations.storageFor(location);
   }
 
+  /// The folders under the vaults home that no vault in the list uses.
+  Future<List<String>> unlistedAppFolders() async {
+    final List<Vault> vaults = await _registry.load();
+    return <String>[
+      for (final String name in await _locations.appFolderNames())
+        if (!vaults.any(
+          (Vault v) => _locations.overlaps(v.location, AppVaultLocation(name)),
+        ))
+          name,
+    ];
+  }
+
   /// Puts the existing folder called [name] under the vaults home back in
   /// the list, as it is: nothing in it is created, changed, or removed.
   Future<Vault> registerAppFolder(String name) {

@@ -299,6 +299,12 @@ class FakeVaultLocations implements VaultLocations {
       folders.containsKey(_key(AppVaultLocation(folderName)));
 
   @override
+  Future<List<String>> appFolderNames() async => <String>[
+    for (final String key in folders.keys)
+      if (key.startsWith('app:')) key.substring('app:'.length),
+  ]..sort();
+
+  @override
   VaultStorage storageFor(VaultLocation location) => folder(location);
 
   @override

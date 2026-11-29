@@ -152,7 +152,14 @@ final class VaultImport {
     required this.open,
     required this.folderIdentity,
     required this.register,
+    this.unlistedFolders = _none,
   });
+
+  static Future<List<String>> _none() async => const <String>[];
+
+  /// The names of vault folders here that are not in Plumo's list, where a
+  /// removed vault's folder is looked for by its identity.
+  final Future<List<String>> Function() unlistedFolders;
 
   final SyncSetup setup;
   final SyncBindingStore bindings;
@@ -200,6 +207,18 @@ final class VaultImport {
   /// The vaults in every location the account reaches. Failures to list
   /// are [RemoteDirectoryFailure]s; a location that cannot be read is
   /// reported in [FoundVaults.unreadable].
+  /// Whether a vault removed from Plumo keeps a binding to [found]'s
+  /// remote, or to its vault.
+  Future<bool> _removedHere(FoundVault found) async {
+    final Set<VaultId> registered = (await _sync.registeredVaults()).toSet();
+    final String? key = remoteKeyOf(found.location.hosted, found.location.url);
+    return (await bindings.load()).bindings.any(
+      (SyncBinding b) =>
+          !registered.contains(b.vault) &&
+          (b.remoteKey == key || b.vaultId == found.vaultId),
+    );
+  }
+
   /// A name no vault and no folder here has.
   Future<String> _freeName(String wanted, List<String> names) async {
     final List<String> taken = <String>[...names];
@@ -336,6 +355,26 @@ final class VaultImport {
     // Checked again now: another import or setup may have bound it.
     if (await _alreadyHere(found) case final VaultId already) {
       return ImportAlreadyHere(already);
+    }
+    // A vault removed from Plumo kept its binding: it is reopened, never
+    // replaced by a new vault on the same remote (owner, 2026-11-30).
+    if (await _removedHere(found)) {
+      for (final String folder in await unlistedFolders()) {
+        if (await folderIdentity(folder)
+            case IdentityFound(:final VaultIdentity identity)
+            when identity.vaultId == found.vaultId) {
+          return ImportFolderHere(
+            folder,
+            isThisVault: true,
+            suggestion: folder,
+          );
+        }
+      }
+      return const ImportRefused(
+        'This vault was on this device before and still has its sync data '
+        'here, but its folder is not where Plumo keeps vaults. Open that '
+        'folder to bring it back; no other vault may sync with it.',
+      );
     }
     final String wanted = name.trim();
     final List<String> names = await vaultNames();

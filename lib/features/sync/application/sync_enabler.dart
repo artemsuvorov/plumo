@@ -102,18 +102,10 @@ final class EnableRefused extends EnableOutcome {
 typedef EnableProgress = void Function(int done, int total);
 
 final class SyncEnabler {
-  SyncEnabler({
-    required this.bindings,
-    required this.backends,
-    this.registered,
-  });
+  SyncEnabler({required this.bindings, required this.backends});
 
   final SyncBindingStore bindings;
   final SyncBackends backends;
-
-  /// The vaults in this device's list, for the one-remote rule; without
-  /// it every binding counts.
-  final Future<List<VaultId>> Function()? registered;
 
   static const String _anchor = 'enable';
 
@@ -121,7 +113,6 @@ final class SyncEnabler {
       (await vaultsBoundToRemote(
         bindings,
         remoteKeyOf(hosted, url),
-        registered: await registered?.call(),
       )).isNotEmpty;
 
   /// Binds [vault] and uploads its notes as the first revision of a new
