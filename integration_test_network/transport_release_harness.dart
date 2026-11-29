@@ -12,7 +12,8 @@
 //
 // It runs M6's stall matrix through the worker with both timeouts at 3 s,
 // checks that an untrusted certificate is refused, fetches from github.com
-// over TLS with verification on (a public repository, no credential), and
+// over TLS with verification on (a public repository, no credential),
+// reaches api.github.com through the REST client's own trust store, and
 // reports the gate's own answer for the loaded libgit2. Each result is a
 // PLUMO_RELEASE line in the log and, on Windows, an entry of the results
 // file. Exit code 0 when every case is as expected.
@@ -24,6 +25,8 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:plumo/features/github/data/github_http.dart';
+import 'package:plumo/features/github/domain/github_failure.dart';
 import 'package:plumo/features/sync/data/git/android_ca_bundle.dart';
 import 'package:plumo/features/sync/data/git/git_worker.dart';
 import 'package:plumo/features/sync/data/git/libgit2_direct.dart';
@@ -136,7 +139,9 @@ Future<void> _run(Directory root) async {
 
   final SelfSignedServer selfSigned = await SelfSignedServer.start();
   {
-    final GitWorker w = await device('https://127.0.0.1:${selfSigned.port}/r.git');
+    final GitWorker w = await device(
+      'https://127.0.0.1:${selfSigned.port}/r.git',
+    );
     final FetchOutcome o = await w.fetch(_target);
     await w.close();
     _report(
@@ -155,9 +160,9 @@ Future<void> _run(Directory root) async {
     final Random random = Random(7);
     final Set<String> notes = <String>{};
     for (int i = 0; i < 24; i++) {
-      File(p.join(root.path, 'd${n - 1}', 'big$i.md')).writeAsBytesSync(
-        <int>[for (int b = 0; b < 1 << 20; b++) random.nextInt(256)],
-      );
+      File(p.join(root.path, 'd${n - 1}', 'big$i.md')).writeAsBytesSync(<int>[
+        for (int b = 0; b < 1 << 20; b++) random.nextInt(256),
+      ]);
       notes.add('big$i.md');
     }
     final Revision r = await w.prepareResult(
@@ -178,6 +183,24 @@ Future<void> _run(Directory root) async {
     );
   }
   await upload.close();
+
+  // The REST client's own trust (Dart's, not libgit2's bundle) against
+  // api.github.com, with no token: a public endpoint answers.
+  {
+    final GitHubHttp http = GitHubHttp();
+    try {
+      final GitHubReply reply = await http.send(
+        'GET',
+        Uri.parse('https://api.github.com/zen'),
+      );
+      _report('rest-tls', reply.ok, 'HTTP ${reply.status}');
+    } on GitHubFailure catch (f) {
+      // A rate limit still proves the TLS handshake.
+      _report('rest-tls', f.kind == GitHubFailureKind.rateLimited, '$f');
+    } finally {
+      http.close();
+    }
+  }
 
   // github.com over TLS, verification on, no credential: a target that a
   // public repository does not have comes back as no revision.

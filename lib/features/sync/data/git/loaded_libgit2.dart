@@ -28,8 +28,11 @@ const String plumoWindowsLibgit2Sha256 =
 
 typedef _GetModuleHandleNative = Pointer<Void> Function(Pointer<Utf16>);
 typedef _GetModuleHandle = Pointer<Void> Function(Pointer<Utf16>);
-typedef _GetModuleFileNameNative =
-    Uint32 Function(Pointer<Void>, Pointer<Utf16>, Uint32);
+typedef _GetModuleFileNameNative = Uint32 Function(
+  Pointer<Void>,
+  Pointer<Utf16>,
+  Uint32,
+);
 typedef _GetModuleFileName = int Function(Pointer<Void>, Pointer<Utf16>, int);
 
 /// The file of the `libgit2.dll` module loaded in this process, on

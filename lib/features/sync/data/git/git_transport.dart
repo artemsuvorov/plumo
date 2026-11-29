@@ -9,6 +9,7 @@ library;
 import 'package:git2dart/git2dart.dart' as g2;
 import 'package:git2dart_binaries/git2dart_binaries.dart' as bin;
 
+import '../../../../core/redaction.dart';
 import '../../domain/history.dart';
 import '../../domain/remote_transport.dart';
 import 'git_vault_repository.dart';
@@ -153,6 +154,7 @@ TransportFailure classifyFailure(Object error, Credential? credential) {
   if (credential != null && credential.secret.isNotEmpty) {
     message = message.replaceAll(credential.secret, '<secret>');
   }
+  message = redactSecrets(message);
   final String text = _scrubbed(message);
   final String? klass = _classOf(error);
   return TransportFailure(_kindOf(klass, text), message);

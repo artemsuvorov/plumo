@@ -46,11 +46,7 @@ void main() {
     );
   });
 
-  test(
-    'other platforms are allowed without a check',
-    () async {
-      expect(await checkHostedTransport(), isA<HostedTransportAllowed>());
-    },
-    skip: Platform.isWindows ? 'Windows checks the loaded build' : false,
-  );
+  test('other platforms are allowed without a check', () async {
+    expect(await checkHostedTransport(), isA<HostedTransportAllowed>());
+  }, skip: Platform.isWindows ? 'Windows checks the loaded build' : false);
 }

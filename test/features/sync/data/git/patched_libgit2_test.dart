@@ -9,7 +9,6 @@ import 'package:plumo/features/sync/data/git/libgit2_probe.dart';
 import 'package:plumo/features/sync/data/git/loaded_libgit2.dart';
 import 'package:plumo/features/sync/domain/hosted_transport.dart';
 
-
 /// Windows tests use Plumo's patched libgit2, as the app does
 /// (native/libgit2-windows/README.md); without it, WinHTTP's stalls are
 /// unbounded.
