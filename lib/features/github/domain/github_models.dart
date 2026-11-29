@@ -10,6 +10,7 @@ final class GitHubEndpoints {
     required this.web,
     required this.api,
     required this.gitHost,
+    this.gitOnThisDevice = false,
   });
 
   /// github.com itself.
@@ -27,6 +28,13 @@ final class GitHubEndpoints {
 
   /// The host of HTTPS clone URLs.
   final String gitHost;
+
+  /// For the end-to-end suite only (M7, 2026-11-30): clone URLs are
+  /// folders on this device, local bare repositories that stand in for
+  /// GitHub's Git, while the REST API is a fake server. Never set for
+  /// [github]: there, only HTTPS clone URLs on [gitHost] are used, and no
+  /// token is given to any other URL.
+  final bool gitOnThisDevice;
 
   /// The only verification page Plumo shows or opens (ADR-017, section 1).
   Uri get verificationUri => web.replace(path: '/login/device');

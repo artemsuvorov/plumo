@@ -8,6 +8,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../sync/domain/remote_scope.dart';
 import '../domain/github_failure.dart';
 import '../domain/github_models.dart';
 import 'github_http.dart';
@@ -240,10 +241,13 @@ final class GitHubApi {
     final Map<String, Object?> owner = _map(m['owner']);
     final String clone = _string(m, 'clone_url');
     final Uri? url = Uri.tryParse(clone);
-    if (url == null ||
-        url.scheme != endpoints.web.scheme ||
-        url.host != endpoints.gitHost ||
-        url.userInfo.isNotEmpty) {
+    final bool usable = endpoints.gitOnThisDevice
+        ? isRemoteOnThisDevice(clone)
+        : url != null &&
+              url.scheme == endpoints.web.scheme &&
+              url.host == endpoints.gitHost &&
+              url.userInfo.isEmpty;
+    if (!usable) {
       throw GitHubFailure(
         GitHubFailureKind.malformed,
         'GitHub gave a clone URL Plumo does not use',

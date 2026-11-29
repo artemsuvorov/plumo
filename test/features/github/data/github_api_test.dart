@@ -258,6 +258,34 @@ void main() {
     );
   });
 
+  test('a folder on this device as clone URL is refused, unless the '
+      'endpoints are the end-to-end suite\'s', () async {
+    gh.on('GET', '/api/repositories/3', (_) {
+      return FakeReply(
+        200,
+        json: <String, Object?>{
+          ...gh.repositoryJson(id: 3, name: 'x'),
+          'clone_url': Platform.isWindows ? r'C:\repos\x.git' : '/repos/x.git',
+        },
+      );
+    });
+    expect(
+      (await failureOf(api.repository(token, 3))).kind,
+      GitHubFailureKind.malformed,
+    );
+    expect(GitHubEndpoints.github.gitOnThisDevice, isFalse);
+    final GitHubApi suite = GitHubApi(
+      http,
+      endpoints: GitHubEndpoints(
+        web: gh.endpoints.web,
+        api: gh.endpoints.api,
+        gitHost: gh.endpoints.gitHost,
+        gitOnThisDevice: true,
+      ),
+    );
+    expect((await suite.repository(token, 3)).id, 3);
+  });
+
   group('failures', () {
     Future<GitHubFailure> replyWith(FakeReply reply) {
       gh.on('GET', '/api/user', (_) => reply);

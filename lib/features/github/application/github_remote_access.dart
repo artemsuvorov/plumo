@@ -6,6 +6,7 @@ library;
 
 import '../../sync/domain/hosted_transport.dart';
 import '../../sync/domain/remote_access.dart';
+import '../../sync/domain/remote_scope.dart';
 import '../../sync/domain/remote_transport.dart';
 import '../../sync/domain/sync_account.dart';
 import '../../sync/domain/sync_binding.dart';
@@ -47,7 +48,9 @@ final class GitHubRemoteAccess implements RemoteAccess {
   bool _isGitHubRemote(HostedRemote? hosted, String? url) =>
       hosted?.provider == githubProvider &&
       url != null &&
-      isGitHubCloneUrl(url, host: accounts.endpoints.gitHost);
+      (accounts.endpoints.gitOnThisDevice
+          ? isRemoteOnThisDevice(url)
+          : isGitHubCloneUrl(url, host: accounts.endpoints.gitHost));
 
   @override
   bool reaches(SyncBinding binding) =>
