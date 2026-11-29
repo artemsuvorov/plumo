@@ -12,6 +12,7 @@ import '../../../design/design.dart';
 import '../application/github_accounts.dart';
 import '../domain/github_models.dart';
 import 'connect_github.dart';
+import 'github_access.dart';
 import 'github_scope.dart';
 
 class GitHubSettingsSection extends StatefulWidget {
@@ -79,29 +80,25 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
     }
   }
 
-  /// Connect, then say what comes next.
+  /// Connect, then give Plumo access if it has none (F9): the journey
+  /// continues instead of leaving a hint to read.
   Future<void> _connect() async {
     final bool connected = await connectGitHub(context);
-    await _load();
     if (connected && mounted) {
-      final GitHubAccountState state = await _accounts!.state();
-      if (!mounted || state is! GitHubConnected) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 10),
-          content: Text(
-            (_installations?.isEmpty ?? true)
-                ? 'Connected as @${state.user.login}. Next: install Plumo on '
-                      'GitHub, below, then open a vault and choose Sync with '
-                      'GitHub.'
-                : 'Connected as @${state.user.login}. Next: open a vault '
-                      'and choose Sync with GitHub.',
+      final List<GitHubInstallation>? found = await ensureGitHubAccess(context);
+      if (found != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 8),
+            content: Text(
+              'GitHub is ready. Open a vault and choose Sync with GitHub, '
+              'or get a vault that is already on GitHub.',
+            ),
           ),
-        ),
-      );
+        );
+      }
     }
+    await _load();
   }
 
   Future<void> _disconnect(GitHubUser user) async {

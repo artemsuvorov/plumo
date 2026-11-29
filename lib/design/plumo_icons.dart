@@ -62,6 +62,15 @@ abstract final class PlumoIcons {
 
   /// A file that sync leaves on this device (attachments until M10).
   static const IconData notSynced = Icons.cloud_off_outlined;
+
+  /// Opens a page in the system browser.
+  static const IconData externalLink = Icons.open_in_new;
+
+  /// Gets a vault that exists remotely onto this device.
+  static const IconData download = Icons.cloud_download_outlined;
+
+  /// Everything here is on the remote too.
+  static const IconData synced = Icons.cloud_done_outlined;
   static const IconData taskDone = Icons.check_box_outlined;
   static const IconData taskOpen = Icons.check_box_outline_blank;
   static const IconData vault = Icons.book_outlined;

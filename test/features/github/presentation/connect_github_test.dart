@@ -6,7 +6,7 @@ import 'package:plumo/features/github/application/device_authorization.dart';
 import 'package:plumo/features/github/application/github_accounts.dart';
 import 'package:plumo/features/github/domain/github_models.dart';
 import 'package:plumo/features/github/presentation/connect_github.dart';
-import 'package:plumo/features/github/presentation/repository_picker.dart';
+import 'package:plumo/features/github/presentation/set_up_sync.dart';
 
 import '../../../support/plumo_test_theme.dart';
 

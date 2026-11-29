@@ -16,6 +16,7 @@ import '../../sync/presentation/sync_panel.dart';
 import '../../vaults/domain/vault.dart';
 import '../application/github_accounts.dart';
 import 'connect_github.dart';
+import 'github_access.dart';
 import 'github_scope.dart';
 
 /// The whole flow; the imported vault, or null when nothing was imported.
@@ -35,6 +36,10 @@ Future<Vault?> importVaultFromGitHub(
     }
   }
   if (!context.mounted) {
+    return null;
+  }
+  // Nothing can be found before Plumo has access (F9).
+  if (await ensureGitHubAccess(context) == null || !context.mounted) {
     return null;
   }
   final FoundVault? chosen = await showDialog<FoundVault>(

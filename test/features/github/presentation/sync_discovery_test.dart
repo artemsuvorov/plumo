@@ -125,8 +125,8 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Not synced'), findsOneWidget);
-    expect(find.textContaining('only on this device'), findsOneWidget);
+    expect(find.text('Only on this device'), findsOneWidget);
+    expect(find.textContaining('your other devices'), findsOneWidget);
     expect(find.text('Sync with GitHub'), findsOneWidget);
   });
 }
