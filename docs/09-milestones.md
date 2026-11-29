@@ -824,7 +824,7 @@ Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic
 
 **Goal:** remove manual Git configuration from the normal user journey. A user connects GitHub from inside Plumo, picks or creates a private repository, and syncs a vault over HTTPS, on Windows and Android, without a Git client, a personal access token, or a client secret.
 
-Status: **built on the `m7-github` branch (2026-11-29); not accepted. Every M7 finding of the owner's manual testing is fixed, with the owner's later M7 decisions (Check now, one vault per remote on a device); see "Manual testing findings" below. Open: the manual release checklist on release builds made after these commits.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
+Status: **built on the `m7-github` branch (2026-11-29); not accepted. Every M7 finding of the owner's manual testing is fixed, with the owner's later M7 decisions (Check now, one vault per remote on a device); see "Manual testing findings" below. The M7 workflows are covered end to end on both platforms by an automated suite over the composed app (2026-11-30). Open: the two checks that stay manual, GitHub's real browser authorization and looking at the screens, on release builds made after these commits.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
 1. **Android credential durability: closed (owner, 2026-11-29).** It violated the approved requirement that a rotated pair is persisted before it is handed out. Plumo's patched copy of flutter_secure_storage fixes it, with the unconfirmed-commit state the owner then asked for ("Android credential durability" below). The owner reviewed and accepted the fix: all four of its requirements are met by the implementation and tests. No further credential-storage changes are requested.
 2. **Hosted validation against the real service: automated part accepted, manual part open.** The GitHub App is registered (client ID `Iv23lilTZC7cxw5yxRqI`, slug `plumonotes`, `https://github.com/apps/plumonotes`; both non-secret). The hosted automated suite passed against github.com, and the owner accepted it (2026-11-29; "Hosted validation" below). M7 stays unaccepted until the manual checklist on the Windows and Android release builds is complete.
 
@@ -982,7 +982,10 @@ HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed
 
   - **Found:** GitHub sets the default branch asynchronously. Read right after the first push, `default_branch` was still `main`, and the pushed branch a few seconds later. The test polls, bounded at 60 seconds, and fails with diagnostics on timeout. ADR-017, section 5 holds; Plumo never relies on the default branch for sync.
   - The runs left three disposable repositories, `plumonotestest/plumo-m7-test-*`, which Plumo cannot delete.
-- **Hosted validation, manual: open.** On the Windows x64 and Android release builds with the registered app: Connect and the installation step, creating or picking a repository, enabling sync, a second device, syncing both ways with a conflict, revoke, a repository removed from the installation, a rename, uninstall, Disconnect on this device, and the logs. Organization policy refusal is optional.
+- **Hosted validation, manual: open, reduced (owner, 2026-11-30).** Everything a test can drive is automated in the end-to-end suite ("End-to-end suite" below). What stays manual, on the Windows x64 and Android release builds with the registered app:
+  1. GitHub's real browser authorization: the device code approved on github.com, the installation chosen there, and revoking or uninstalling there;
+  2. looking at the screens: the journey from an empty installation to a synced vault, the status card, the dialogs, and their wording, in light and dark, on a phone and on the desktop.
+  The organization policy refusal stays optional.
 - **The flow up to GitHub** is covered against a fake GitHub on this device and local bare remotes: Connect (`device_authorization_test.dart`, `connect_github_test.dart`), accounts and Disconnect (`github_accounts_test.dart`), the REST adapter (`github_api_test.dart`), the plan (`github_vault_setup_test.dart`), and upload, download on a second device with both syncing, reconnect of a vault whose binding was lost, and a moved repository (`sync_setup_test.dart`).
 - **The device flow's safeguards:** a code only after GitHub issued it for this attempt; the verification page exactly GitHub's, or the attempt stops before anything is shown; the page as text and opened in the system browser; the rule on the screen; a countdown and Cancel, after which no poll is sent and a late approval is dropped; the account confirmed before anything is kept (`device_authorization_test.dart`, `connect_github_test.dart`).
 - **Credentials:**
@@ -1069,6 +1072,27 @@ Each finding was investigated in the code and reproduced where possible. "Reprod
 
 - **Not validated:** none of these, or of F1 to F8's fixes, has been run by hand on release builds yet. The full suite passes (2025 tests, 6 skipped), with `flutter analyze` clean.
 - **Limitation of Check now:** it fetches the vault's target into the sync history, which a later sync would fetch anyway; it never changes notes, bindings, or the remote.
+
+**Reopening an existing folder (owner, 2026-11-30):**
+
+| Item | Commit | What changed | Tests |
+|---|---|---|---|
+| Reopen on import | `M7: Reopen a vault folder already on this device on import` | Before creating a vault, import looks at a folder of the chosen name that is not in Plumo's list. If its identity is the remote vault's, **Reopen** puts it back as it is and relinks its earlier binding, or runs Reconnect; nothing is downloaded or overwritten. If it cannot be verified, the choices are **Open existing folder** (as it is, not synced), **Choose another name** (free among vaults and folders), or **Cancel**. The one-remote rule counts only vaults in the list. ADR-015 records it. | `vault_reopen_test.dart`, `vault_service_test.dart` |
+| Removing deletes nothing | `M7: Say plainly that removing a vault deletes nothing` | One dialog for both layouts: nothing is deleted, here or where it is synced, and how the vault comes back. The button says "Remove from list". | `vault_list_page_test.dart` |
+| First sync's time | `M7: Record the time of a first upload or download` | Found by the suite: right after setup the status said "Synced earlier". Setup now records its time. | `sync_setup_test.dart`, `sync_check_test.dart` |
+
+**End-to-end suite (owner, 2026-11-30).** `integration_test/m7_sync_e2e_test.dart` runs the app as `main` composes it (`composePlumo`), over temporary folders and an in-memory secure store, driven through its navigation and dialogs, with real storage and real Git to local bare repositories. `FakeGitHubWorld` plays GitHub's device flow, installations, and REST API, including repository creation, renames, and access removed; another device is the sync engine on its own folder. The only seam is `GitHubEndpoints.gitOnThisDevice`, never set for github.com.
+
+| Scenario | Windows desktop | Android emulator (ARM64 under translation) |
+|---|---|---|
+| Connect, a new private repository, upload; the other device downloads; Check now finds its change and changes nothing; Sync now brings it and the tree follows; an edit shows as not synced at once and reaches the other device; a conflict keeps both versions | Passed (twice) | Passed (twice) |
+| Import on an empty installation; removing keeps every file; getting it again reopens the folder with a local edit intact, its earlier binding relinked | Passed (twice) | Passed (twice) |
+| An import name used here, with a free one offered; a repository another vault here syncs with offers that vault, and nothing is bound | Passed (twice) | Passed (twice) |
+| Access given on GitHub continues by itself; a renamed repository is followed only after consent; lost access says so and keeps every note | Passed (twice) | Passed (twice) |
+
+- **Found by the suite:** the missing time after setup (fixed above), and that a vanished local remote reads as "offline" while GitHub's answer is "not found": the world leaves an empty folder at an old address so that Git answers as GitHub does.
+- **Not covered by the suite:** GitHub's real browser pages, TLS to github.com (covered by the release harnesses), and how the screens look.
+- The full unit and widget suite passes (2031 tests, 6 skipped), with `flutter analyze` clean.
 
 **Moved to M8 (owner, 2026-11-29):** configurable automatic sync, sync on close or in the background (not promised), the full status and navigation redesign (F10), and the local Git identity (F11); see M8.
 

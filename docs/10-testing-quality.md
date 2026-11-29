@@ -252,6 +252,15 @@ CI (`.github/workflows/ci.yaml`) runs the complete automated suite on every push
 - A separate Android emulator job for the integration tests (x86_64).
 - In both integration jobs, the Git network tests (below).
 
+**M7 end-to-end suite** (owner, 2026-11-30). `integration_test/m7_sync_e2e_test.dart` runs the composed app (`composePlumo`) through its UI over real storage and real Git, with a fake GitHub (`integration_test/support/fake_github_world.dart`) whose repositories are local bare repositories, and another device played by the sync engine. It needs no network and runs as any integration test:
+
+```
+flutter test integration_test/m7_sync_e2e_test.dart -d windows
+flutter test integration_test/m7_sync_e2e_test.dart -d <android device id>
+```
+
+Only GitHub's real browser authorization and visual inspection stay manual for M7.
+
 **Git network tests on a device** (M6, 2026-11-28). The on-device tests that open network connections through libgit2 are in `integration_test_network/`, not `integration_test/`, and run with:
 
 ```
