@@ -147,6 +147,11 @@ Future<bool> setUpSync(BuildContext context, Vault vault) async {
             : 'Sync is set up with ${repo.fullName}: $files files.',
       );
       return true;
+    case SetupNotPublished(:final String message):
+      // Set up on this device: the panel attaches it, and its status
+      // says the notes are not on GitHub yet.
+      _say(context, message);
+      return true;
     case SetupFailed(:final String message):
       _say(context, message);
       return false;

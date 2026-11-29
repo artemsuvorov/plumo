@@ -56,6 +56,7 @@ final class SyncEnabled extends EnableOutcome {
     required this.files,
     required this.nestedRepositories,
     this.push,
+    this.published = true,
   });
 
   /// The binding as saved, after the push when there was one.
@@ -70,6 +71,12 @@ final class SyncEnabled extends EnableOutcome {
 
   /// The first upload's push; null for a download.
   final PushOutcome? push;
+
+  /// Whether the remote is confirmed to hold the first revision: the push
+  /// succeeded, or an uncertain push was settled by a fetch (owner,
+  /// 2026-11-29). Always true for a download. When false, the binding is
+  /// kept and the next sync sends or settles it.
+  final bool published;
 
   @override
   String toString() => 'SyncEnabled(${binding.bindingId}, $files files, $push)';
@@ -171,15 +178,33 @@ final class SyncEnabler {
         binding.target,
         credentials: credentials,
       );
+      bool published = false;
       switch (push) {
         case PushSucceeded():
           saved = saved.copyWith(lastPushed: first.id);
           await bindings.save(saved);
+          published = true;
         case PushUncertain():
           saved = saved.copyWith(
             uncertainPush: UncertainPush(expected: null, intended: first.id),
           );
           await bindings.save(saved);
+          // Settled by a fetch at once, as a sync would (owner,
+          // 2026-11-28): the remote at the first revision is success.
+          // Anything else stays uncertain for the next sync to settle.
+          final FetchOutcome check = await backend.fetch(
+            binding.target,
+            credentials: credentials,
+          );
+          if (check case Fetched(:final Revision? remote)
+              when remote?.id == first.id) {
+            saved = saved.copyWith(
+              lastPushed: first.id,
+              clearUncertainPush: true,
+            );
+            await bindings.save(saved);
+            published = true;
+          }
         case PushRefused() || PushNotStarted():
           break;
       }
@@ -188,6 +213,7 @@ final class SyncEnabler {
         files: paths.length,
         nestedRepositories: await _nestedRepositories(storage),
         push: push,
+        published: published,
       );
     } finally {
       await backend.close();

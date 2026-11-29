@@ -10,12 +10,14 @@ import 'package:plumo/features/github/data/github_http.dart';
 import 'package:plumo/features/github/domain/credential_store.dart';
 import 'package:plumo/features/github/domain/github_models.dart';
 import 'package:plumo/features/sync/application/sync_services.dart';
+import 'package:plumo/features/sync/domain/remote_transport.dart';
 import 'package:plumo/features/sync/application/vault_identity_store.dart';
 import 'package:plumo/features/sync/data/json_sync_accounts.dart';
 import 'package:plumo/features/sync/domain/vault_identity.dart';
 
 import '../../sync/support/git_fixtures.dart';
 import '../../sync/support/sync_fixture.dart';
+import '../../sync/support/push_outcome_backends.dart';
 import '../support/fake_github.dart';
 
 /// What setting up sync with a repository would do (M7, slice 8), decided
@@ -169,6 +171,38 @@ void main() {
       );
     });
     expect(await setup.plan(device.vault.id, repo()), isA<SetupRefused>());
+  });
+
+  test('a first upload GitHub does not confirm is never reported as '
+      'done', () async {
+    final SyncServices refusing = SyncServices(
+      bindings: device.bindings,
+      records: device.records,
+      backends: PushOutcomeBackends(
+        device.backends,
+        const PushRefused('protected'),
+      ),
+      vaults: device,
+    );
+    addTearDown(refusing.stopAll);
+    await services.stopAll();
+    await refusing.attach(device.vault.id, device.storage, device.hooks);
+    writeText(device.folder, 'Plan.md', 'one\n');
+    final GitHubVaultSetup s = GitHubVaultSetup(
+      accounts: accounts,
+      sync: refusing,
+    );
+    final GitHubRepository local = GitHubRepository(
+      id: 42,
+      ownerId: 583231,
+      ownerLogin: 'octocat',
+      name: 'notes',
+      private: true,
+      cloneUrl: fixture.remote,
+    );
+    final SetupResult r = await s.run(device.vault, SetupUpload(local));
+    expect(r, isA<SetupNotPublished>());
+    expect((r as SetupNotPublished).message, contains('protected'));
   });
 
   test('running needs a connected account', () async {

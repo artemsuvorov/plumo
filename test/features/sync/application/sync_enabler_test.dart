@@ -14,6 +14,7 @@ import 'package:plumo/features/sync/domain/sync_repository.dart';
 import 'package:plumo/features/sync/domain/vault_identity.dart';
 
 import '../support/git_fixtures.dart';
+import '../support/push_outcome_backends.dart';
 import '../support/sync_fixture.dart';
 
 void main() {
@@ -174,6 +175,66 @@ void main() {
         File(p.join(a.folder, '.plumo', 'vault.json')).readAsStringSync(),
         '{"format":',
       );
+    });
+  });
+
+  // F2 (owner, 2026-11-29): published only once the remote is confirmed
+  // to hold the first revision; an uncertain push is settled by a fetch.
+  group('the first push', () {
+    const TransportFailure dropped = TransportFailure(
+      TransportFailureKind.connection,
+      'dropped',
+    );
+
+    Future<SyncEnabled> uploadWith(
+      SyncDevice d,
+      PushOutcome outcome, {
+      bool land = false,
+    }) async {
+      writeText(d.folder, 'Plan.md', 'one\n');
+      final SyncEnabler enabler = SyncEnabler(
+        bindings: d.bindings,
+        backends: PushOutcomeBackends(d.backends, outcome, land: land),
+      );
+      return await enabler.enableWithUpload(
+        vault: d.vault,
+        storage: d.storage,
+        remoteUrl: fixture.remote,
+      ) as SyncEnabled;
+    }
+
+    test('uncertain but landed: settled by a fetch, published', () async {
+      final SyncEnabled e = await uploadWith(
+        fixture.device('a'),
+        const PushUncertain(dropped),
+        land: true,
+      );
+      expect(e.published, isTrue);
+      expect(e.binding.lastPushed, e.binding.firstRevision);
+      expect(e.binding.uncertainPush, isNull);
+    });
+
+    test('uncertain and not landed: not published, still uncertain', () async {
+      final SyncEnabled e = await uploadWith(
+        fixture.device('a'),
+        const PushUncertain(dropped),
+      );
+      expect(e.published, isFalse);
+      expect(e.binding.lastPushed, isNull);
+      expect(e.binding.uncertainPush, isNotNull);
+    });
+
+    test('refused or not started: not published, binding kept', () async {
+      for (final PushOutcome o in <PushOutcome>[
+        const PushRefused('no'),
+        const PushNotStarted(failure: dropped),
+      ]) {
+        final SyncDevice d = fixture.device('d${o.hashCode}');
+        final SyncEnabled e = await uploadWith(d, o);
+        expect(e.published, isFalse);
+        expect(e.binding.lastPushed, isNull);
+        expect((await d.bindings.load()).bindings, hasLength(1));
+      }
     });
   });
 

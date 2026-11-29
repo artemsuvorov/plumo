@@ -16,6 +16,7 @@ import 'dart:typed_data';
 import '../../sync/application/sync_enabler.dart';
 import '../../sync/application/sync_services.dart';
 import '../../sync/application/sync_step.dart';
+import '../../sync/domain/remote_transport.dart';
 import '../../sync/domain/sync_binding.dart';
 import '../../sync/domain/vault_identity.dart';
 import '../../vaults/domain/vault.dart';
@@ -63,6 +64,15 @@ final class SetupDone extends SetupResult {
 
   /// The outcome of Reconnect sync without history.
   final SyncOutcome? reconnect;
+}
+
+/// Sync is set up on this device, but GitHub is not confirmed to hold the
+/// vault yet (owner, 2026-11-29): never reported as success. The next sync
+/// sends or settles it.
+final class SetupNotPublished extends SetupResult {
+  const SetupNotPublished(this.message);
+
+  final String message;
 }
 
 final class SetupFailed extends SetupResult {
@@ -216,7 +226,18 @@ final class GitHubVaultSetup {
   }
 
   static SetupResult _enabled(EnableOutcome o) => switch (o) {
-    SyncEnabled(:final int files) => SetupDone(files: files),
+    SyncEnabled(published: true, :final int files) => SetupDone(files: files),
+    SyncEnabled(:final PushOutcome? push) => SetupNotPublished(switch (push) {
+      PushRefused(:final String reason) =>
+        'GitHub refused the first upload ($reason). Your notes are safe '
+            'on this device; sync again to send them.',
+      PushNotStarted(:final TransportFailure? failure) =>
+        'The first upload could not start${failure == null ? '' : ': ${failure.message}'}. '
+            'Your notes are safe on this device; sync again to send them.',
+      _ =>
+        'It is not certain that your notes reached GitHub. The next sync '
+            'checks and sends them.',
+    }),
     EnableRefused(:final EnableRefusal reason, :final failure) => SetupFailed(
       switch (reason) {
         EnableRefusal.gitRepositoryInVault =>
