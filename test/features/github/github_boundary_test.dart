@@ -32,6 +32,17 @@ void main() {
     );
   });
 
+  test('sync names no provider: nothing in it imports GitHub (F5)', () {
+    final RegExp github = RegExp(
+      r'''import\s+['"][^'"]*github[^'"]*['"]''',
+      caseSensitive: false,
+    );
+    expect(<String>[
+      for (final File f in dartFiles(p.join('lib', 'features', 'sync')))
+        if (github.hasMatch(f.readAsStringSync())) f.path,
+    ], isEmpty);
+  });
+
   test('no client secret or private key is anywhere in the app', () {
     final RegExp secret = RegExp(
       r'client_secret\s*[:=]|BEGIN (RSA )?PRIVATE KEY|PLUMO_GITHUB_CLIENT_SECRET',

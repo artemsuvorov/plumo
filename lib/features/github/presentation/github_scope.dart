@@ -4,22 +4,30 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../sync/application/sync_setup.dart';
 import '../../vaults/domain/vault.dart';
 import '../application/github_accounts.dart';
-import '../application/github_vault_setup.dart';
+import '../application/github_remote_directory.dart';
 
 class GitHubScope extends InheritedWidget {
   const GitHubScope({
     super.key,
     required this.accounts,
+    required this.directory,
     required this.setup,
     required this.openUrl,
     required this.vaultOf,
     required super.child,
   });
 
+  /// Sign-in, installations, and repositories: GitHub's own steps.
   final GitHubAccounts accounts;
-  final GitHubVaultSetup setup;
+
+  /// GitHub as sync's discovery port (F5).
+  final GitHubRemoteDirectory directory;
+
+  /// Setting sync up, provider-neutral (F5).
+  final SyncSetup setup;
 
   /// Opens a page in the system browser, never an embedded web view
   /// (ADR-017, section 1).
@@ -34,6 +42,7 @@ class GitHubScope extends InheritedWidget {
   @override
   bool updateShouldNotify(GitHubScope oldWidget) =>
       accounts != oldWidget.accounts ||
+      directory != oldWidget.directory ||
       setup != oldWidget.setup ||
       openUrl != oldWidget.openUrl;
 }

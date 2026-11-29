@@ -12,7 +12,8 @@ import '../features/settings/application/settings_controller.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../features/github/application/github_accounts.dart';
 import '../features/vaults/domain/vault.dart';
-import '../features/github/application/github_vault_setup.dart';
+import '../features/github/application/github_remote_directory.dart';
+import '../features/sync/application/sync_setup.dart';
 import '../features/github/presentation/github_scope.dart';
 import '../features/github/presentation/set_up_sync.dart';
 import '../features/sync/application/note_sync_hooks.dart';
@@ -104,8 +105,9 @@ class PlumoApp extends StatefulWidget {
   /// Sync of the vaults bound on this device (M6); null without sync.
   final SyncServices? sync;
 
-  /// GitHub accounts and vault setup (M7); null without GitHub.
-  final ({GitHubAccounts accounts, GitHubVaultSetup setup})? github;
+  /// GitHub's accounts and its discovery port (M7, F5); null without
+  /// GitHub.
+  final ({GitHubAccounts accounts, GitHubRemoteDirectory directory})? github;
 
   @override
   State<PlumoApp> createState() => _PlumoAppState();
@@ -140,6 +142,9 @@ class _PlumoAppState extends State<PlumoApp> {
     // Every vault refuses relocating an unresolved conflict's files.
     relocationGuard: SyncServices.relocationReason,
   );
+
+  /// Setting sync up with GitHub's discovery port (F5), made once.
+  SyncSetup? _setup;
 
   /// Marks of the vault shown, above every route (M6).
   final VaultMarksController _marks = VaultMarksController();
@@ -217,7 +222,7 @@ class _PlumoAppState extends State<PlumoApp> {
     final DataLocation? location = widget.dataLocation;
     final SyncServices? sync = widget.sync;
     final Widget marked = VaultMarks(marks: _marks, child: app);
-    final ({GitHubAccounts accounts, GitHubVaultSetup setup})? github =
+    final ({GitHubAccounts accounts, GitHubRemoteDirectory directory})? github =
         widget.github;
     final ExternalLinkOpener? opener = widget.openExternalLink;
     Future<Vault?> vaultOf(VaultId id) async {
@@ -240,6 +245,7 @@ class _PlumoAppState extends State<PlumoApp> {
                 : (VaultId vault, VoidCallback onDone) =>
                       SetUpSyncOffer(vault: vault, onDone: onDone),
             // Offered right after a vault is created (M7).
+            providerName: github == null ? null : 'GitHub',
             offerSetUp: githubReady
                 ? (BuildContext context, VaultId id) async {
                     final Vault? vault = await vaultOf(id);
@@ -252,7 +258,11 @@ class _PlumoAppState extends State<PlumoApp> {
                 ? marked
                 : GitHubScope(
                     accounts: github.accounts,
-                    setup: github.setup,
+                    directory: github.directory,
+                    setup: _setup ??= SyncSetup(
+                      sync: sync,
+                      directory: github.directory,
+                    ),
                     openUrl: opener,
                     vaultOf: vaultOf,
                     child: marked,

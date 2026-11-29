@@ -40,13 +40,14 @@ final class GitHubRemoteAccess implements RemoteAccess {
   final HostedTransport hosted;
 
   static const LocalRemoteAccess _local = LocalRemoteAccess();
+  static const String _name = 'GitHub';
 
-  bool _isGitHub(SyncBinding b) {
-    final String? url = b.remoteUrl;
-    return b.hosted?.provider == githubProvider &&
-        url != null &&
-        isGitHubCloneUrl(url, host: accounts.endpoints.gitHost);
-  }
+  bool _isGitHub(SyncBinding b) => _isGitHubRemote(b.hosted, b.remoteUrl);
+
+  bool _isGitHubRemote(HostedRemote? hosted, String? url) =>
+      hosted?.provider == githubProvider &&
+      url != null &&
+      isGitHubCloneUrl(url, host: accounts.endpoints.gitHost);
 
   @override
   bool reaches(SyncBinding binding) =>
@@ -60,7 +61,17 @@ final class GitHubRemoteAccess implements RemoteAccess {
     if (_local.reaches(binding)) {
       return const RemoteAccessReady(NoCredentials());
     }
-    if (!_isGitHub(binding)) {
+    return prepareHosted(binding.hosted, binding.remoteUrl, force: force);
+  }
+
+  /// Access to the GitHub repository of [remote] at [url], with or without
+  /// a binding: before each transfer, and for setting sync up.
+  Future<RemoteAccessState> prepareHosted(
+    HostedRemote? remote,
+    String? url, {
+    bool force = false,
+  }) async {
+    if (!_isGitHubRemote(remote, url)) {
       return const RemoteAccessBlocked(
         RemoteAccessProblem.notConfigured,
         'This vault is synced with a remote Plumo does not reach.',
@@ -71,21 +82,24 @@ final class GitHubRemoteAccess implements RemoteAccess {
       return RemoteAccessBlocked(
         RemoteAccessProblem.hostedTransportOff,
         gate.reason,
+        providerName: _name,
       );
     }
     if (!accounts.configured) {
       return const RemoteAccessBlocked(
         RemoteAccessProblem.notConfigured,
         'This build of Plumo has no GitHub configuration.',
+        providerName: _name,
       );
     }
-    final int accountId = binding.hosted!.accountId;
+    final int accountId = remote!.accountId;
     final SyncAccount? account = await accounts.accountOf(accountId);
     if (account == null || !account.connected) {
       return RemoteAccessBlocked(
         RemoteAccessProblem.notConnected,
         'Connect GitHub as ${account?.login ?? 'the account this vault '
                 'uses'} on this device to sync it.',
+        providerName: _name,
       );
     }
     final GitHubCredentialProvider provider = accounts.providerFor(accountId);
@@ -98,9 +112,14 @@ final class GitHubRemoteAccess implements RemoteAccess {
         return RemoteAccessBlocked(
           RemoteAccessProblem.reconnectRequired,
           reconnectMessage(reason),
+          providerName: _name,
         );
       case CredentialUnavailable(:final String message):
-        return RemoteAccessBlocked(RemoteAccessProblem.unavailable, message);
+        return RemoteAccessBlocked(
+          RemoteAccessProblem.unavailable,
+          message,
+          providerName: _name,
+        );
     }
   }
 

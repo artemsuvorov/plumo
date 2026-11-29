@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
 import '../application/github_accounts.dart';
+import '../application/github_remote_directory.dart';
 import '../domain/github_failure.dart';
 import '../domain/github_models.dart';
 import 'github_scope.dart';
@@ -155,20 +156,7 @@ class _RepositoryPickerState extends State<RepositoryPickerDialog> {
     }
   }
 
-  static String _describe(GitHubFailure e) => switch (e.kind) {
-    GitHubFailureKind.offline => 'No network: GitHub could not be reached.',
-    GitHubFailureKind.connection => 'The connection to GitHub failed.',
-    GitHubFailureKind.tls => "GitHub's certificate was not trusted.",
-    GitHubFailureKind.rateLimited =>
-      'GitHub asked Plumo to wait. Try again later.',
-    GitHubFailureKind.ssoRequired =>
-      'This organization requires single sign-on. Sign in to it on GitHub, '
-          'then try again.',
-    GitHubFailureKind.forbidden =>
-      'GitHub refused: Plumo may need updated permissions approved on '
-          'GitHub.',
-    _ => 'GitHub refused the request.',
-  };
+  static String _describe(GitHubFailure e) => describeGitHubFailure(e);
 
   static String _createFailure(
     GitHubFailure e,

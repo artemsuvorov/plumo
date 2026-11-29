@@ -8,10 +8,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
+import '../../sync/application/sync_setup.dart';
+import '../../sync/domain/remote_directory.dart';
 import '../../vaults/domain/vault.dart';
 import '../application/github_accounts.dart';
-import '../application/github_vault_setup.dart';
-import '../domain/github_failure.dart';
 import '../domain/github_models.dart';
 import 'connect_github.dart';
 import 'github_scope.dart';
@@ -103,15 +103,13 @@ Future<bool> setUpSync(BuildContext context, Vault vault) async {
   }
   final SetupPlan plan;
   try {
-    plan = await scope.setup.plan(vault.id, repo);
-  } on GitHubAccessFailure catch (e) {
+    plan = await scope.setup.plan(
+      vault.id,
+      await scope.directory.locationOf(repo),
+    );
+  } on RemoteDirectoryFailure catch (e) {
     if (context.mounted) {
       _say(context, e.message);
-    }
-    return false;
-  } on GitHubFailure catch (e) {
-    if (context.mounted) {
-      _say(context, 'GitHub could not be read: ${e.message}');
     }
     return false;
   }
@@ -173,7 +171,7 @@ class _PlanDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String name = plan.repository.fullName;
+    final String name = plan.location.displayName;
     final (String title, String text, String? action) = switch (plan) {
       SetupUpload() => (
         'Sync "${vault.name}" with $name?',

@@ -22,6 +22,7 @@ class SyncScope extends InheritedWidget {
     required this.services,
     this.setUp,
     this.offerSetUp,
+    this.providerName,
     required super.child,
   });
 
@@ -35,6 +36,10 @@ class SyncScope extends InheritedWidget {
   /// it was created; null when no provider is configured.
   final Future<void> Function(BuildContext context, VaultId vault)? offerSetUp;
 
+  /// The configured provider's name for the user, such as "GitHub" (F5);
+  /// sync itself names none.
+  final String? providerName;
+
   static SyncServices? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SyncScope>()?.services;
 
@@ -45,15 +50,15 @@ class SyncScope extends InheritedWidget {
   bool updateShouldNotify(SyncScope oldWidget) =>
       services != oldWidget.services ||
       setUp != oldWidget.setUp ||
-      offerSetUp != oldWidget.offerSetUp;
+      offerSetUp != oldWidget.offerSetUp ||
+      providerName != oldWidget.providerName;
 }
 
 /// After [vault] was created: offers to set sync up on it, when a provider
 /// is configured (M7); nothing otherwise.
 void offerSyncForNewVault(BuildContext context, Vault vault) {
-  final Future<void> Function(BuildContext, VaultId)? offer = SyncScope.scopeOf(
-    context,
-  )?.offerSetUp;
+  final SyncScope? scope = SyncScope.scopeOf(context);
+  final Future<void> Function(BuildContext, VaultId)? offer = scope?.offerSetUp;
   if (offer == null) {
     return;
   }
@@ -65,7 +70,10 @@ void offerSyncForNewVault(BuildContext context, Vault vault) {
       ),
       duration: const Duration(seconds: 8),
       action: SnackBarAction(
-        label: 'Sync with GitHub',
+        label: switch (scope?.providerName) {
+          final String name => 'Sync with $name',
+          null => 'Set up sync',
+        },
         onPressed: () => unawaited(offer(context, vault.id)),
       ),
     ),

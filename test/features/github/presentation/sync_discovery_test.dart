@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plumo/features/github/application/github_accounts.dart';
-import 'package:plumo/features/github/application/github_vault_setup.dart';
+import 'package:plumo/features/github/application/github_remote_access.dart';
+import 'package:plumo/features/github/application/github_remote_directory.dart';
+import 'package:plumo/features/sync/application/sync_setup.dart';
+import 'package:plumo/features/sync/domain/hosted_transport.dart';
 import 'package:plumo/features/github/data/github_http.dart';
 import 'package:plumo/features/github/domain/credential_store.dart';
 import 'package:plumo/features/github/domain/github_models.dart';
@@ -48,6 +51,7 @@ void main() {
     home: SyncScope(
       services: services ?? noSync(),
       offerSetUp: offer,
+      providerName: 'GitHub',
       child: Scaffold(body: child),
     ),
   );
@@ -113,7 +117,8 @@ void main() {
         services: services,
         child: GitHubScope(
           accounts: accounts,
-          setup: GitHubVaultSetup(accounts: accounts, sync: services),
+          directory: _directoryOf(accounts),
+          setup: SyncSetup(sync: services, directory: _directoryOf(accounts)),
           openUrl: (Uri u) async => true,
           vaultOf: (VaultId id) async => created,
           child: SetUpSyncOffer(vault: created.id, onDone: () {}),
@@ -125,3 +130,12 @@ void main() {
     expect(find.text('Sync with GitHub'), findsOneWidget);
   });
 }
+
+GitHubRemoteDirectory _directoryOf(GitHubAccounts accounts) =>
+    GitHubRemoteDirectory(
+      accounts: accounts,
+      access: GitHubRemoteAccess(
+        accounts: accounts,
+        hosted: const HostedTransportAllowed(),
+      ),
+    );

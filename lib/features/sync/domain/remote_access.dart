@@ -39,12 +39,19 @@ final class RemoteAccessReady extends RemoteAccessState {
 }
 
 final class RemoteAccessBlocked extends RemoteAccessState {
-  const RemoteAccessBlocked(this.problem, this.message);
+  const RemoteAccessBlocked(
+    this.problem,
+    this.message, {
+    this.providerName = 'the sync service',
+  });
 
   final RemoteAccessProblem problem;
 
   /// For the user, as it is.
   final String message;
+
+  /// Who blocks, for the user, such as "GitHub" (F5): sync names none.
+  final String providerName;
 
   @override
   String toString() => 'RemoteAccessBlocked(${problem.name}: $message)';

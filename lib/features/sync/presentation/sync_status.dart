@@ -237,18 +237,15 @@ SyncStatusText _accessText(Object? detail) {
   final RemoteAccessBlocked? blocked = detail is RemoteAccessBlocked
       ? detail
       : null;
+  final String who = blocked?.providerName ?? 'the sync service';
   final String title = switch (blocked?.problem) {
     RemoteAccessProblem.notConfigured =>
-      'Sync with GitHub is not available '
-          'in this build',
+      'Sync with $who is not available in this build',
     RemoteAccessProblem.hostedTransportOff =>
-      'Sync with GitHub is off on '
-          'this installation',
-    RemoteAccessProblem.notConnected =>
-      'GitHub is not connected on this '
-          'device',
-    RemoteAccessProblem.reconnectRequired => 'Reconnect GitHub to sync',
-    RemoteAccessProblem.unavailable || null => 'GitHub could not be reached',
+      'Sync with $who is off on this device',
+    RemoteAccessProblem.notConnected => '$who is not connected on this device',
+    RemoteAccessProblem.reconnectRequired => 'Reconnect $who to sync',
+    RemoteAccessProblem.unavailable || null => '$who could not be reached',
   };
   return SyncStatusText(
     title,

@@ -21,7 +21,7 @@ import 'features/links/data/isolate_vault_scanner.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
 import 'features/github/application/github_accounts.dart';
 import 'features/github/application/github_remote_access.dart';
-import 'features/github/application/github_vault_setup.dart';
+import 'features/github/application/github_remote_directory.dart';
 import 'features/github/data/android_secure_store.dart';
 import 'features/github/data/github_http.dart';
 import 'features/github/data/windows_credential_manager.dart';
@@ -174,6 +174,10 @@ Widget _appOver(
   // Sync of the vaults bound on this device: remotes on this device as in
   // M6, and GitHub repositories through the account's credentials and the
   // hosted-transport gate. TLS is set up as ADR-014 says.
+  final GitHubRemoteAccess access = GitHubRemoteAccess(
+    accounts: accounts,
+    hosted: hosted,
+  );
   final RegistryVaultLocator located = RegistryVaultLocator(
     stores.registry,
     vaultService,
@@ -187,7 +191,7 @@ Widget _appOver(
       caBundle: caBundle,
     ),
     vaults: located,
-    access: GitHubRemoteAccess(accounts: accounts, hosted: hosted),
+    access: access,
   );
   stores.stopSync = sync.stopAll;
 
@@ -227,7 +231,7 @@ Widget _appOver(
       sync: sync,
       github: (
         accounts: accounts,
-        setup: GitHubVaultSetup(accounts: accounts, sync: sync),
+        directory: GitHubRemoteDirectory(accounts: accounts, access: access),
       ),
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
