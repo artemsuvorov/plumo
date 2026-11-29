@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import '../../vaults/presentation/remove_vault_dialog.dart';
+
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
@@ -443,27 +446,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 
   Future<void> _removeVault(VaultSummary summary) async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text('Remove "${summary.vault.name}" from the list?'),
-        content: const Text(
-          'The folder and its notes are not deleted. You can add the folder '
-          'again later.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+    final bool confirmed = await confirmRemoveVault(
+      context,
+      summary.vault.name,
     );
-    if (confirmed != true || !await _leaveAll()) {
+    if (!confirmed || !await _leaveAll()) {
       return;
     }
     await _saveLayoutNow();

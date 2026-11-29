@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'remove_vault_dialog.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/design.dart';
@@ -312,27 +314,8 @@ class _VaultListPageState extends State<VaultListPage> {
   /// Removing from the list is confirmed: on Android a vault removed from
   /// the list cannot be added back, because there is no folder picker.
   Future<void> _confirmRemove(Vault vault) async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text('Remove "${vault.name}" from the list?'),
-        content: const Text(
-          'The folder and its notes are not deleted. You can add the folder '
-          'again later.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) {
+    final bool confirmed = await confirmRemoveVault(context, vault.name);
+    if (!confirmed || !mounted) {
       return;
     }
     _report(await _viewModel.removeVault(vault.id));

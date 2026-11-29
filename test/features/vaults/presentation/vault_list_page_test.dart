@@ -197,9 +197,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove from list'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('are not deleted'), findsOneWidget);
+    expect(find.textContaining('Nothing is deleted'), findsOneWidget);
 
-    await tester.tap(find.text('Remove'));
+    await tester.tap(find.widgetWithText(TextButton, 'Remove from list'));
     await tester.pumpAndSettle();
     expect(find.text('No vaults yet'), findsOneWidget);
     expect(locations().folders.containsKey('app:${vault.name}'), isTrue);
