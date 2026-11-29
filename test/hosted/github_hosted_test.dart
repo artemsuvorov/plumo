@@ -173,12 +173,37 @@ void main() {
       expect(pushed, isA<PushSucceeded>());
       await a.close();
 
-      final GitHubRepository after = await api.repository(
-        tokens.accessToken,
-        repo.id,
+      // GitHub sets the default branch a few seconds after the first push
+      // (found 2026-11-29): poll, bounded, for the branch to exist and to
+      // become the default.
+      final Stopwatch waited = Stopwatch()..start();
+      const Duration limit = Duration(seconds: 60);
+      int polls = 0;
+      String? defaultBranch;
+      List<String> branches = <String>[];
+      while (true) {
+        polls++;
+        branches = await api.vaultBranches(tokens.accessToken, repo);
+        defaultBranch = (await api.repository(
+          tokens.accessToken,
+          repo.id,
+        )).defaultBranch;
+        if (branches.contains(target) && defaultBranch == target) {
+          break;
+        }
+        if (waited.elapsed >= limit) {
+          fail(
+            'after ${waited.elapsed.inSeconds} s and $polls polls, '
+            'default_branch is "$defaultBranch" and the vault branches are '
+            '$branches; expected "$target" to exist and be the default',
+          );
+        }
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+      log(
+        'default branch: $defaultBranch after '
+        '${waited.elapsed.inMilliseconds} ms, $polls polls; branches $branches',
       );
-      expect(after.defaultBranch, target);
-      log('default branch: ${after.defaultBranch}');
 
       final GitWorker b = await device('b');
       final FetchOutcome fetched = await b.fetch(target, credentials: creds);
@@ -192,7 +217,9 @@ void main() {
         target,
         credentials: const _Token('ghu_notavalidtoken000000000000000000000'),
       );
-      log('wrong token: $refused');
+      // Not "token:": the redaction check below treats "token: <value>" as a
+      // secret field, as redactSecrets does.
+      log('wrong credential refused: $refused');
       expect(
         (refused as FetchFailed).failure.kind,
         TransportFailureKind.authentication,
