@@ -261,6 +261,8 @@ flutter test integration_test/m7_sync_e2e_test.dart -d <android device id>
 
 Only GitHub's real browser authorization and visual inspection stay manual for M7.
 
+**Socket tests on Linux CI** (2026-11-30). The unit tests that send Git traffic over a local socket (the transport's stall, timeout, and uncertain-push cases, and a refused credential) are skipped on Linux (`skipSocketsOnLinux`): under `flutter test` the profiler's signals interrupt libgit2's socket calls with EINTR there at random, as on Android. They run in CI's Windows job, and the same transport runs on Android without the profiler in `integration_test_network/`. Linux is not a target platform.
+
 **Git network tests on a device** (M6, 2026-11-28). The on-device tests that open network connections through libgit2 are in `integration_test_network/`, not `integration_test/`, and run with:
 
 ```

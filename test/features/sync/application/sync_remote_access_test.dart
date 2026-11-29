@@ -11,6 +11,7 @@ import 'package:plumo/features/sync/domain/sync_binding.dart';
 import 'package:plumo/features/sync/domain/vault_identity.dart';
 import 'package:plumo/features/vaults/domain/vault.dart';
 
+import '../support/socket_tests.dart';
 import '../support/git_fixtures.dart';
 import '../support/sync_fixture.dart';
 import '../support/transport_servers.dart';
@@ -103,7 +104,7 @@ void main() {
     ]);
     expect(o.diagnosis!.message, 'Plumo can no longer reach o/r.');
     expect(server.authorizations.join(), isNot(contains('p@')));
-  });
+  }, skip: skipSocketsOnLinux);
 
   test('the local rule reaches only remotes on this device, never a hosted '
       'binding', () {

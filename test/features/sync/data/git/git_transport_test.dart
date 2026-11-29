@@ -12,6 +12,7 @@ import 'package:plumo/features/sync/domain/commit_messages.dart';
 import 'package:plumo/features/sync/domain/history.dart';
 import 'package:plumo/features/sync/domain/remote_transport.dart';
 
+import '../../support/socket_tests.dart';
 import '../../support/git_fixtures.dart';
 import '../../support/transport_servers.dart';
 
@@ -235,7 +236,7 @@ void main() {
       expect(outcome, isA<FetchCancelled>());
       expect(watch.elapsed, greaterThan(const Duration(seconds: 2)));
       expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
-    });
+    }, skip: skipSocketsOnLinux);
   });
 
   group('uncertain push outcomes', () {
@@ -277,7 +278,7 @@ void main() {
         expect(await a.push(target), isA<PushUncertain>());
       },
     );
-  });
+  }, skip: skipSocketsOnLinux);
 
   group('timeouts and failures', () {
     Future<(FetchOutcome, Duration)> fetchFrom(
@@ -467,7 +468,7 @@ void main() {
         expect(took, lessThan(const Duration(seconds: 15)));
       },
     );
-  });
+  }, skip: skipSocketsOnLinux);
 
   group('classification', () {
     TransportFailureKind kindOf(String message, [String? klass]) =>
