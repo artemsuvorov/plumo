@@ -60,10 +60,19 @@ final class GitSyncBackends implements SyncBackends {
         .toIso8601String()
         .replaceAll(RegExp(r'[^0-9T]'), '')
         .substring(0, 15);
-    final String name = '${binding.bindingId}.git.corrupt-$stamp';
-    await dir.rename('${dir.parent.path}${Platform.pathSeparator}$name');
+    // Never onto an earlier copy: two set aside within one second would
+    // otherwise share a name, and a rename onto an existing folder fails,
+    // or on Linux replaces an empty one (found by CI, 2026-11-30).
+    String name = '${binding.bindingId}.git.corrupt-$stamp';
+    for (int n = 2; await Directory(_besides(dir, name)).exists(); n++) {
+      name = '${binding.bindingId}.git.corrupt-$stamp-$n';
+    }
+    await dir.rename(_besides(dir, name));
     return name;
   }
+
+  static String _besides(Directory dir, String name) =>
+      '${dir.parent.path}${Platform.pathSeparator}$name';
 
   @override
   Future<void> discardNew(SyncBinding binding) async {

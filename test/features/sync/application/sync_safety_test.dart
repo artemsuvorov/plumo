@@ -262,6 +262,22 @@ void main() {
       ).validate(p.dirname(a.bindings.folder.path));
       expect(v, isA<AreaValid>());
     });
+
+    // Found by CI (2026-11-30): two set aside within one second shared a
+    // name, and the second rename failed on Linux.
+    test('a history set aside again keeps both copies, each whole', () async {
+      final String gitDir = a.bindings.gitDirOf(binding.bindingId);
+      File(p.join(gitDir, 'HEAD')).writeAsStringSync('first');
+      final String first = await a.backends.setAside(binding);
+      Directory(gitDir).createSync();
+      File(p.join(gitDir, 'HEAD')).writeAsStringSync('second');
+      final String second = await a.backends.setAside(binding);
+      expect(second, isNot(first));
+      String head(String name) =>
+          File(p.join(a.bindings.folder.path, name, 'HEAD')).readAsStringSync();
+      expect(head(first), 'first');
+      expect(head(second), 'second');
+    });
   });
 
   group('renames under the mass-deletion guard (F8)', () {
