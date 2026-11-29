@@ -87,14 +87,14 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Sync'), findsOneWidget);
+    expect(find.text('Sync now'), findsOneWidget);
     // Real Git work runs outside the test's fake clock; tapping Sync is
     // covered by the bar's own tests.
     await tester.runAsync(() => sync.sync());
     await tester.pump();
 
     expect(find.textContaining('Synced at'), findsOneWidget);
-    expect(find.text('Sync'), findsOneWidget);
+    expect(find.text('Sync now'), findsOneWidget);
   });
 
   testWidgets('an unbound vault offers to set sync up, and so does the next '
@@ -168,6 +168,6 @@ void main() {
     );
     await tester.pump();
     expect(find.text('offer'), findsNothing);
-    expect(find.text('Sync'), findsOneWidget);
+    expect(find.text('Sync now'), findsOneWidget);
   });
 }

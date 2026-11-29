@@ -204,6 +204,26 @@ void main() {
           syncStatusText(const SyncIdle(), now: now).headline,
           'Not synced yet',
         );
+        // Synced by a version that kept no time: no time is made up.
+        expect(
+          syncStatusText(const SyncIdle(syncedBefore: true), now: now).headline,
+          'Synced earlier',
+        );
+        expect(
+          syncStatusText(
+            SyncIdle(
+              last: const SyncChecked(
+                localChanges: false,
+                unpublished: false,
+                incoming: false,
+              ),
+              times: SyncTimes(checkedAt: times.checkedAt),
+              syncedBefore: true,
+            ),
+            now: now,
+          ).detail,
+          'Synced earlier; that time was not kept.',
+        );
       });
 
       test('changes on both sides are named', () {
@@ -302,11 +322,29 @@ void main() {
 
     testWidgets('Sync runs a step', (WidgetTester tester) async {
       await pump(tester);
-      await tester.tap(find.text('Sync'));
+      await tester.tap(find.text('Sync now'));
       await tester.pumpAndSettle();
 
       expect(fake.syncs, <bool>[false]);
       expect(find.text('Synced'), findsOneWidget);
+    });
+
+    testWidgets('when it was true is always shown; Sync now stands out only '
+        'when something waits', (WidgetTester tester) async {
+      await pump(tester);
+      fake.set(
+        SyncIdle(
+          last: const SyncDone(),
+          times: SyncTimes(syncedAt: DateTime.now().toUtc()),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('sync detail')), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Sync now'), findsNothing);
+      fake.set(const SyncIdle(last: SyncDone(), localChanges: true));
+      await tester.pump();
+      expect(find.text(notSyncedYet), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Sync now'), findsOneWidget);
     });
 
     testWidgets('Check now compares only, and says what is waiting', (
@@ -325,7 +363,7 @@ void main() {
       fake.set(const SyncRunning());
       await tester.pump();
 
-      expect(find.text('Sync'), findsNothing);
+      expect(find.text('Sync now'), findsNothing);
       await tester.tap(find.text('Cancel'));
       expect(fake.cancels, 1);
     });
@@ -355,7 +393,7 @@ void main() {
         'x.md',
       ], reason: BlockReason.copyNameTaken);
       await pump(tester);
-      await tester.tap(find.text('Sync'));
+      await tester.tap(find.text('Sync now'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('could not be created'), findsWidgets);
@@ -372,7 +410,7 @@ void main() {
         MassDeletion(deleted: <String>['a.md', 'b.md'], tracked: 3),
       );
       await pump(tester);
-      await tester.tap(find.text('Sync'));
+      await tester.tap(find.text('Sync now'));
       await tester.pumpAndSettle();
       expect(find.textContaining('delete 2 of 3 notes'), findsOneWidget);
 
@@ -380,7 +418,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.syncs, <bool>[false]);
 
-      await tester.tap(find.text('Sync'));
+      await tester.tap(find.text('Sync now'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete them'));
       await tester.pumpAndSettle();
@@ -391,7 +429,7 @@ void main() {
         'every file is kept unless removed', (WidgetTester tester) async {
       fake.next = const SyncNotStarted(SyncStopReason.historyNotIntact);
       await pump(tester);
-      await tester.tap(find.text('Sync'));
+      await tester.tap(find.text('Sync now'));
       await tester.pumpAndSettle();
       expect(find.text('Sync history on this device was reset'), findsOne);
 
@@ -420,7 +458,7 @@ void main() {
       WidgetTester tester,
     ) async {
       await pump(tester, conflicts: 2);
-      expect(find.text('2 conflicts'), findsOneWidget);
+      expect(find.text('2 conflicts need a choice'), findsOneWidget);
     });
   });
 

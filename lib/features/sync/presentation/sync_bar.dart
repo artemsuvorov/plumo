@@ -59,33 +59,56 @@ class SyncBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final PlumoColors colors = PlumoColors.of(context);
     final PlumoTypography type = PlumoTypography.of(context);
+    final double icon = PlumoDensity.of(context).iconSize;
     return ListenableBuilder(
       listenable: status,
       builder: (BuildContext context, Widget? _) {
         final SyncStatusText text = status.text;
-        final Widget line = Row(
-          children: <Widget>[
-            if (status.running)
-              SizedBox.square(
-                dimension: PlumoDensity.of(context).iconSize,
-                child: const CircularProgressIndicator(strokeWidth: 2),
-              )
-            else
-              Icon(
-                text.problem ? PlumoIcons.warning : PlumoIcons.sync,
-                size: PlumoDensity.of(context).iconSize,
-                color: text.problem ? colors.warning : colors.textMuted,
+        // One state, said by icon, colour, and words alike (owner,
+        // 2026-11-29): working, a problem, something waiting, or in sync.
+        final (IconData mark, Color tint) = text.problem
+            ? (PlumoIcons.warning, colors.warning)
+            : text.pending
+            ? (PlumoIcons.sync, colors.accent)
+            : (PlumoIcons.synced, colors.success);
+        final bool waiting = text.pending || text.problem;
+        final Widget line = Semantics(
+          liveRegion: true,
+          container: true,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(top: Space.xxs),
+                child: status.running
+                    ? SizedBox.square(
+                        dimension: icon,
+                        child: const CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(mark, size: icon, color: tint),
               ),
-            const SizedBox(width: Space.xs),
-            Expanded(
-              child: Text(
-                text.headline,
-                key: const ValueKey<String>('sync headline'),
-                overflow: TextOverflow.ellipsis,
-                style: type.small,
+              const SizedBox(width: Space.s),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      text.headline,
+                      key: const ValueKey<String>('sync headline'),
+                      style: type.label,
+                    ),
+                    // Always shown: it says when the headline was true.
+                    if (text.detail case final String detail)
+                      Text(
+                        detail,
+                        key: const ValueKey<String>('sync detail'),
+                        style: type.small.copyWith(color: colors.textMuted),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
         return Padding(
           padding: const EdgeInsets.symmetric(
@@ -96,48 +119,61 @@ class SyncBar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              if (text.detail case final String detail)
-                Tooltip(message: detail, child: line)
-              else
-                line,
-              if (text.detail case final String detail when text.problem)
+              line,
+              if (conflicts > 0 && onOpenConflicts != null)
                 Padding(
                   padding: const EdgeInsets.only(top: Space.xs),
-                  child: Text(
-                    detail,
-                    key: const ValueKey<String>('sync detail'),
-                    style: type.small.copyWith(color: colors.textMuted),
+                  child: FilledButton.tonalIcon(
+                    onPressed: onOpenConflicts,
+                    icon: const Icon(PlumoIcons.warning),
+                    label: Text(
+                      conflicts == 1
+                          ? '1 conflict needs a choice'
+                          : '$conflicts conflicts need a choice',
+                    ),
                   ),
                 ),
               if (localOnly > 0)
                 Tooltip(
                   message: localOnlyExplanation,
-                  child: Row(
-                    children: <Widget>[
-                      Icon(
-                        PlumoIcons.notSynced,
-                        size: PlumoDensity.of(context).iconSize,
-                        color: colors.textMuted,
-                      ),
-                      const SizedBox(width: Space.xs),
-                      Expanded(
-                        child: Text(
-                          localOnly == 1
-                              ? '1 file stays on this device only'
-                              : '$localOnly files stay on this device only',
-                          style: type.small.copyWith(color: colors.textMuted),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: Space.xs),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          PlumoIcons.notSynced,
+                          size: icon,
+                          color: colors.textMuted,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: Space.xs),
+                        Expanded(
+                          child: Text(
+                            localOnly == 1
+                                ? '1 file stays on this device only'
+                                : '$localOnly files stay on this device only',
+                            style: type.small.copyWith(color: colors.textMuted),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
+              const SizedBox(height: Space.xs),
               Wrap(
                 spacing: Space.xs,
+                runSpacing: Space.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
-                  if (!status.running)
+                  // The next step is the prominent one.
+                  if (!status.running && waiting)
+                    FilledButton.tonal(
+                      onPressed: () => unawaited(_sync(context)),
+                      child: const Text('Sync now'),
+                    ),
+                  if (!status.running && !waiting)
                     TextButton(
                       onPressed: () => unawaited(_sync(context)),
-                      child: const Text('Sync'),
+                      child: const Text('Sync now'),
                     ),
                   if (!status.running)
                     Tooltip(
@@ -176,13 +212,6 @@ class SyncBar extends StatelessWidget {
                     TextButton(
                       onPressed: () => unawaited(status.retry()),
                       child: const Text('Retry'),
-                    ),
-                  if (conflicts > 0 && onOpenConflicts != null)
-                    TextButton(
-                      onPressed: onOpenConflicts,
-                      child: Text(
-                        conflicts == 1 ? '1 conflict' : '$conflicts conflicts',
-                      ),
                     ),
                 ],
               ),

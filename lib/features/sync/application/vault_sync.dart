@@ -28,6 +28,7 @@ final class SyncIdle extends SyncActivity {
     this.unpublished = false,
     this.localChanges = false,
     this.times = SyncTimes.none,
+    this.syncedBefore = false,
   });
 
   /// How the last step on this device in this session ended; null before
@@ -43,6 +44,10 @@ final class SyncIdle extends SyncActivity {
 
   /// When this device last synced and last checked, across restarts.
   final SyncTimes times;
+
+  /// The remote confirmed a revision of this binding at some point, even
+  /// if no time was kept then (a vault synced before times were kept).
+  final bool syncedBefore;
 
   /// Whether anything here is not on the remote yet.
   bool get notSynced => unpublished || localChanges;
@@ -128,6 +133,7 @@ final class VaultSync implements SyncControls {
   final DateTime Function() _now;
   SyncTimes _times = SyncTimes.none;
   bool _timesLoaded = false;
+  bool _syncedBefore = false;
 
   // What the idle state shows, kept so that a live change re-emits it.
   SyncOutcome? _last;
@@ -145,11 +151,13 @@ final class VaultSync implements SyncControls {
         unpublished: !_published,
         localChanges: _local,
         times: _times,
+        syncedBefore: _syncedBefore,
       ),
     );
   }
 
   Future<void> _loadTimes(SyncBinding b) async {
+    _syncedBefore = b.lastPushed != null;
     if (_timesLoaded) {
       return;
     }

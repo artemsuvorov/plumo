@@ -61,7 +61,7 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
       } on GitHubAccessFailure catch (e) {
         problem = e.message;
       } on Exception {
-        problem = 'GitHub could not be reached to list installations.';
+        problem = "GitHub could not be reached to see Plumo's access.";
       }
     }
     if (mounted) {
@@ -223,11 +223,10 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
       } else if (installations != null && installations.isEmpty) {
         rows.add(
           ListTile(
-            title: const Text('Install Plumo on GitHub'),
+            title: const Text('Give Plumo access on GitHub'),
             subtitle: const Text(
-              'Plumo reaches only the repositories you give it. Install it '
-              'on your account, choose "Only select repositories" if you '
-              'like, then check again.',
+              'Plumo can use only the repositories you allow. GitHub asks '
+              'which ones; then come back and choose Check again.',
             ),
             trailing: Wrap(
               spacing: Space.xs,
@@ -235,7 +234,7 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
                 TextButton(
                   onPressed: () =>
                       unawaited(scope.openUrl(accounts.installUrl)),
-                  child: const Text('Install'),
+                  child: const Text('Open GitHub'),
                 ),
                 TextButton(
                   onPressed: () => unawaited(_load()),
@@ -251,8 +250,9 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
             leading: Icon(PlumoIcons.info),
             title: Text('Next: open a vault and choose Sync with GitHub'),
             subtitle: Text(
-              'A vault that is not synced shows "Not synced" with a Sync with '
-              'GitHub button. A new vault offers it right away.',
+              'A vault that is only on this device says so, with a Sync with '
+              'GitHub button. To get a vault that is already on GitHub, '
+              'choose Get a vault from GitHub in the vault list.',
             ),
           ),
         );
@@ -260,11 +260,11 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
           rows.add(
             ListTile(
               dense: true,
-              title: Text('Installed on ${i.accountLogin}'),
+              title: Text('Access on ${i.accountLogin}'),
               subtitle: Text(
                 i.allRepositories
-                    ? 'All repositories'
-                    : 'Only selected repositories',
+                    ? 'Plumo may use all repositories'
+                    : 'Plumo may use the repositories you chose',
               ),
               trailing: TextButton(
                 onPressed: () => unawaited(
@@ -278,10 +278,10 @@ class _GitHubSettingsSectionState extends State<GitHubSettingsSection> {
         rows.add(
           ListTile(
             dense: true,
-            title: const Text('Install on another account'),
+            title: const Text('Give access on another account'),
             trailing: TextButton(
               onPressed: () => unawaited(scope.openUrl(accounts.installUrl)),
-              child: const Text('Install'),
+              child: const Text('Open GitHub'),
             ),
           ),
         );

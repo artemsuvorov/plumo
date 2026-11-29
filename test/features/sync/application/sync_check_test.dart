@@ -72,6 +72,16 @@ void main() {
     addTearDown(syncB.close);
   });
 
+  test(
+    'a vault synced before times were kept is never "not synced yet"',
+    () async {
+      expect(await syncA.recover(), isA<NothingToRecover>());
+      final SyncIdle idle = syncA.activity as SyncIdle;
+      expect(idle.times.syncedAt, isNull);
+      expect(idle.syncedBefore, isTrue);
+    },
+  );
+
   test('in step: in sync, and when it was checked is kept', () async {
     final SyncOutcome o = await syncA.check();
     expect(o, isA<SyncChecked>());

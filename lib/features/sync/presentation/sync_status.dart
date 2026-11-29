@@ -11,13 +11,22 @@ import '../domain/sync_record.dart';
 
 /// What the sync status shows: a short line, and what it means.
 final class SyncStatusText {
-  const SyncStatusText(this.headline, {this.detail, this.problem = false});
+  const SyncStatusText(
+    this.headline, {
+    this.detail,
+    this.problem = false,
+    this.pending = false,
+  });
 
   final String headline;
   final String? detail;
 
   /// Shown as a problem the user should look at.
   final bool problem;
+
+  /// Something is waiting to be synced, here or on the server: Sync is
+  /// the next step, and is shown as such.
+  final bool pending;
 }
 
 /// Why Cancel is unavailable once a push has started (owner, 2026-11-25).
@@ -157,7 +166,9 @@ SyncStatusText _idleText(SyncIdle idle, DateTime now) {
   final DateTime? checkedAt = idle.times.checkedAt;
   // Every line says when it was true (owner, 2026-11-29).
   final String lastSynced = syncedAt == null
-      ? 'Not synced on this device yet.'
+      ? (idle.syncedBefore
+            ? 'Synced earlier; that time was not kept.'
+            : 'Not synced on this device yet.')
       : 'Last synced ${describeWhen(syncedAt, now)}.';
   final String synced = syncedAt == null
       ? 'Synced'
@@ -174,13 +185,21 @@ SyncStatusText _idleText(SyncIdle idle, DateTime now) {
             ?t.detail,
           ].join('\n'),
           problem: t.problem,
+          pending: !t.problem,
         )
       : t;
   // Before this session's first step: what is known, and since when.
   final SyncStatusText earlier = unpublished
-      ? SyncStatusText(notSyncedYet, detail: lastSynced)
+      ? SyncStatusText(notSyncedYet, detail: lastSynced, pending: true)
+      : syncedAt == null && idle.syncedBefore
+      // Synced by an earlier version, which kept no time: never "not
+      // synced yet", and no time is made up.
+      ? const SyncStatusText(
+          'Synced earlier',
+          detail: 'Check now to see whether anything changed since.',
+        )
       : syncedAt == null
-      ? const SyncStatusText('Not synced yet')
+      ? const SyncStatusText('Not synced yet', pending: true)
       : SyncStatusText(
           'Last synced ${describeWhen(syncedAt, now)}',
           detail: 'Check now to see whether anything changed since.',
@@ -201,10 +220,12 @@ SyncStatusText _idleText(SyncIdle idle, DateTime now) {
       detail:
           '${unpublished ? 'Sync to combine them.' : 'Sync to get them.'}'
           '$checked',
+      pending: true,
     ),
     SyncChecked() when unpublished => SyncStatusText(
       notSyncedYet,
       detail: '$lastSynced$checked',
+      pending: true,
     ),
     SyncChecked() => SyncStatusText(
       checkedAt == null
