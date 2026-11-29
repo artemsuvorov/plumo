@@ -824,9 +824,9 @@ Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic
 
 **Goal:** remove manual Git configuration from the normal user journey. A user connects GitHub from inside Plumo, picks or creates a private repository, and syncs a vault over HTTPS, on Windows and Android, without a Git client, a personal access token, or a client secret.
 
-Status: **built on the `m7-github` branch (2026-11-29); not accepted.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
-1. **Android credential durability** violated the approved requirement that a rotated pair is persisted before it is handed out. **Fixed** by Plumo's patched copy of flutter_secure_storage (owner, 2026-11-29; "Android credential durability" below), with the unconfirmed-commit state the owner then asked for, and validated on the release build; for the owner's review. The owner found the core fix convincing, subject to that state.
-2. **The hosted end-to-end tests have not run.** They need the GitHub App registered and dedicated test credentials. **Still open,** and a separate blocker: M7 stays unaccepted until the GitHub App integration is tested against the real service, even once item 1 is accepted.
+Status: **built on the `m7-github` branch (2026-11-29); not accepted, with one blocker open.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
+1. **Android credential durability: closed (owner, 2026-11-29).** It violated the approved requirement that a rotated pair is persisted before it is handed out. Plumo's patched copy of flutter_secure_storage fixes it, with the unconfirmed-commit state the owner then asked for ("Android credential durability" below). The owner reviewed and accepted the fix: all four of its requirements are met by the implementation and tests. No further credential-storage changes are requested.
+2. **The hosted end-to-end tests have not run: open.** They need the GitHub App registered and dedicated test credentials. M7 stays unaccepted until the GitHub App integration is tested against the real service.
 
 Slices 0 to 10 are done (see "Acceptance as validated"). Plan approved by the owner (2026-11-29), its structure and all eight decisions, with the refinements below. Slices were built without per-slice approval. Nothing is pushed.
 
@@ -976,7 +976,7 @@ HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed
 **Found in slice 10 (2026-11-29):**
 - **flutter_secure_storage wrote Android's shared preferences with `apply()`,** which reaches the disk asynchronously: a process that ended right after a "successful" write lost it. The restart harness, exiting at once, found no record on every launch. This violated ADR-017's "persist the new record and confirm the write", and the owner did not accept M7 with it.
 
-**Android credential durability** (owner, 2026-11-29): a narrow Plumo-owned patch of the pinned plugin, `third_party/flutter_secure_storage/` (`PLUMO.md` there; `plumo.patch` against the 11.2.0 archive). Its encryption, Keystore use, and stored format are unchanged; no new cryptography and no second format.
+**Android credential durability** (owner, 2026-11-29; **accepted by the owner, 2026-11-29**, which closes this blocker): a narrow Plumo-owned patch of the pinned plugin, `third_party/flutter_secure_storage/` (`PLUMO.md` there; `plumo.patch` against the 11.2.0 archive). Its encryption, Keystore use, and stored format are unchanged; no new cryptography and no second format.
 - Every write of stored values, and of the key and configuration metadata they depend on (the wrapped storage key, the app key, the key cipher's IV, the algorithm markers, key deletions, resets, recoveries), is a synchronous `commit()` that is checked; no `apply()` remains. Deletion is committed the same way.
 - A failed commit is an error. `write` no longer deletes the stored value and retries, and `resetOnError` no longer turns a failure into `success("Data has been reset")`, which upstream did for a failed delete.
 - The plugin already runs every call on its own worker `HandlerThread`, so the blocking commit stays off the UI thread.
