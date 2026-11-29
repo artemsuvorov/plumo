@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault.dart';
 import '../../vaults/domain/vault_path.dart';
+import '../../vaults/domain/vault_storage.dart';
 import '../domain/sync_backend.dart';
 import '../domain/sync_binding.dart';
 import '../domain/sync_hooks.dart';
@@ -175,6 +176,27 @@ final class SyncServices {
       throw StateError('the vault is not open');
     }
     return readVaultIdentity(opened.storage);
+  }
+
+  /// Whether the opened [vault] holds no file at all, hidden or not, synced
+  /// or not: the only vault a download may go into (owner, 2026-11-29).
+  /// Empty folders do not count.
+  Future<bool> holdsNoFiles(VaultId vault) async {
+    final ({SerializedVaultStorage storage, SyncHooks hooks})? opened =
+        _opened[vault];
+    if (opened == null) {
+      throw StateError('the vault is not open');
+    }
+    Future<bool> walk(VaultStorage s, VaultPath folder) async {
+      for (final VaultEntry e in await s.list(folder)) {
+        if (!e.isDirectory || !await walk(s, e.path)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    return opened.storage.barrier((VaultStorage s) => walk(s, VaultPath.root));
   }
 
   /// Sets up sync on the opened [vault] with a first upload to [url], then

@@ -145,6 +145,20 @@ void main() {
     expect(await setup.plan(device.vault.id, repo()), isA<SetupRefused>());
   });
 
+  // F1 (M7 manual test, 2026-11-29): a vault with no sync identity that
+  // holds any file is never offered a download, synced file or not.
+  for (final String file in <String>['Plan.md', 'photo.png', '.hidden/x']) {
+    test('another vault into a vault holding $file is refused', () async {
+      writeText(device.folder, file, 'one\n');
+      final StableVaultId id = StableVaultId.generate();
+      branches(<String>['vaults/${id.value}']);
+      gh.on('GET', '/api/repositories/42/contents/.plumo/vault.json', (_) {
+        return FakeReply(200, text: utf8.decode(VaultIdentity(id).encode()));
+      });
+      expect(await setup.plan(device.vault.id, repo()), isA<SetupRefused>());
+    });
+  }
+
   test('a branch whose identity file does not match is refused', () async {
     final StableVaultId id = StableVaultId.generate();
     branches(<String>['vaults/${id.value}']);

@@ -7,7 +7,7 @@
 /// - it holds this vault's ID: this device lost its sync data, so
 ///   Reconnect sync without history runs (ADR-015, section 4);
 /// - it holds another vault and this vault is empty: download it here;
-/// - it holds another vault and this one is not empty, or more than one
+/// - it holds another vault and this one holds any file, or more than one
 ///   vault: refused, nothing changes.
 library;
 
@@ -130,11 +130,14 @@ final class GitHubVaultSetup {
         'read.',
       );
     }
-    if (localId != null) {
+    if (localId != null || !await sync.holdsNoFiles(vault)) {
+      // Never downloaded into a vault that holds anything (owner,
+      // 2026-11-29): nothing here is overwritten or mixed in.
       return SetupRefused(
         repository,
-        '${repository.fullName} holds another vault. To get it on this '
-        'device, create a new empty vault and set up sync there.',
+        '${repository.fullName} holds another vault, and this vault is not '
+        'empty. Plumo downloads only into an empty vault: add that vault '
+        'to Plumo as a new vault instead.',
       );
     }
     return SetupDownload(repository, remote.identity.vaultId);
