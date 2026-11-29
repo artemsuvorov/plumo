@@ -38,7 +38,7 @@ void main() {
       await d.close();
     }
     devices.clear();
-    await app.stop();
+    await app.stop(unmount: false);
     await world.close();
     await AppDriver.deleteDirectories(documents, support);
   });

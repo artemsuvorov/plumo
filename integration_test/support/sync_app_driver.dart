@@ -76,12 +76,19 @@ class SyncAppDriver extends AppDriver {
   }
 
   /// Stops this app's sync and indexes, as the process ending would.
-  Future<void> stop() async {
+  /// Each test calls it at its end, with [unmount], while the tester is
+  /// in use; tearDown calls it without, for a test that failed midway: a
+  /// tearDown that pumps the tester conflicts with the framework's own pump
+  /// (CI, 2026-11-30).
+  Future<void> stop({bool unmount = true}) async {
     final AppStores? old = _stores;
     if (old != null) {
-      // The app goes away first, so none of its work outlives its folders.
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(milliseconds: 500));
+      if (unmount) {
+        // The app goes away first, so none of its work outlives its
+        // folders.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 500));
+      }
       await old.stopSync?.call();
       await old.indexes.closeAll();
     }
@@ -108,10 +115,34 @@ class SyncAppDriver extends AppDriver {
   Future<void> tapText(String text, {int seconds = 30}) async {
     final Finder f = find.text(text);
     await waitFor(f, seconds: seconds);
-    await tester.ensureVisible(f.last);
+    await _tapWhenHittable(f);
+  }
+
+  /// Taps [finder] once it can take the tap: scrolled into view, and
+  /// nothing moving or lying over it. On CI's emulator the on-screen
+  /// keyboard opens for a focused field and moves the dialog, and a tap
+  /// sent meanwhile landed on another widget (CI, 2026-11-30).
+  Future<void> _tapWhenHittable(Finder finder) async {
+    await tester.ensureVisible(finder.last);
+    await settle();
+    final Finder hittable = finder.hitTestable();
+    await waitFor(hittable, seconds: 10);
+    await tester.tap(hittable.last);
     await tester.pump();
-    await tester.tap(f.last);
-    await tester.pump();
+  }
+
+  /// Lets animations end, for at most a few seconds: a dialog's countdown
+  /// would otherwise keep frames coming.
+  Future<void> settle() async {
+    try {
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 5),
+      );
+    } on FlutterError {
+      // Still animating: the tap waits for hit-testability instead.
+    }
   }
 
   /// The sync card's headline.
@@ -191,8 +222,7 @@ class SyncAppDriver extends AppDriver {
       matching: find.byWidgetPredicate((Widget w) => w is FilledButton),
     );
     await waitFor(button);
-    await tester.tap(button.first);
-    await tester.pump();
+    await _tapWhenHittable(button.first);
   }
 
   /// "Get a vault from GitHub" from the vault list or empty workspace.
