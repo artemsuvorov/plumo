@@ -53,6 +53,7 @@ Trade-off: the pointer is the only way to give users their history in ordinary G
   4. Plumo attaches the folder in memory and shows what sync would see against the last commit: how many notes changed, were added, or are missing. The mass-deletion guard (below) applies.
   5. Only after the user confirms does Plumo update the binding (one atomic write).
 - **Mass-deletion guard** (owner, 2026-11-22), independent of the cause and of the vault's size: a sync that would commit the deletion of more than half of the tracked notes stops and asks for explicit confirmation, showing a preview of the affected notes and their count. Prototyped as a rule.
+  - **Renames do not count** (owner, 2026-11-29, F8): a deleted note whose exact bytes reappear at a newly added note, matched one to one, is renamed, not lost. Content that is only similar still counts as deleted, and so do identical notes beyond the copies that remain. This applies both to this device's changes and to changes arriving from the remote. Relink's preview is unchanged.
 
 ### 3a. Copying a synced vault versus moving it
 

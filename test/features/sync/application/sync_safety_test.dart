@@ -264,6 +264,49 @@ void main() {
     });
   });
 
+  group('renames under the mass-deletion guard (F8)', () {
+    test('exact content at an added note is a rename, matched one to one', () {
+      expect(
+        movedNotes(
+          deleted: <String, String>{'a.md': 'x', 'b.md': 'x', 'c.md': 'y'},
+          added: <String, String>{'Work/a.md': 'x', 'Work/c.md': 'z'},
+        ),
+        <String>{'a.md'},
+        reason: 'one copy of x accounts for one deleted x; z is not y',
+      );
+    });
+
+    test('a note renamed to a file that is not a note is no rename', () {
+      expect(
+        movedNotes(
+          deleted: <String, String>{'a.md': 'x'},
+          added: <String, String>{'a.txt': 'x'},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('renamed notes do not count; real deletions still do', () {
+      final List<String> tracked = <String>['a.md', 'b.md', 'c.md', 'd.md'];
+      expect(
+        massDeletionOf(
+          tracked: tracked,
+          deleted: <String>['a.md', 'b.md', 'c.md'],
+          moved: <String>{'a.md', 'b.md', 'c.md'},
+        ),
+        isNull,
+      );
+      expect(
+        massDeletionOf(
+          tracked: <String>['a.md', 'b.md', 'c.md'],
+          deleted: <String>['a.md', 'b.md', 'c.md'],
+          moved: <String>{'a.md'},
+        )!.deleted,
+        <String>['b.md', 'c.md'],
+      );
+    });
+  });
+
   group('the mass-deletion guard', () {
     test('asks when more than half of the notes go, whatever the size', () {
       expect(

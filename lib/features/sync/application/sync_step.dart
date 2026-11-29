@@ -385,7 +385,7 @@ final class SyncStep {
     SyncBackend backend,
     bool massDeletionConfirmed,
   ) {
-    return storage.barrier<SyncOutcome?>((VaultStorage _) async {
+    return storage.barrier<SyncOutcome?>((VaultStorage s) async {
       final String? blocked = await hooks.blocker();
       if (blocked != null) {
         return SyncWaiting(blocked);
@@ -401,15 +401,26 @@ final class SyncStep {
       if (changes.isEmpty) {
         return null;
       }
-      final MassDeletion? guard = massDeletionOf(
-        tracked: <String>[
-          for (final TreeFile f in await backend.filesOf(tip)) f.path,
-        ],
-        deleted: <String>[
-          for (final WorkingChange c in changes)
-            if (c.kind == WorkingChangeKind.deleted) c.path,
-        ],
+      final List<TreeFile> tracked = await backend.filesOf(tip);
+      final List<String> deleted = <String>[
+        for (final WorkingChange c in changes)
+          if (c.kind == WorkingChangeKind.deleted) c.path,
+      ];
+      MassDeletion? guard = massDeletionOf(
+        tracked: tracked.map((TreeFile f) => f.path),
+        deleted: deleted,
       );
+      if (guard != null) {
+        // Only when the guard would stop: renames lose nothing (F8).
+        guard = massDeletionOf(
+          tracked: tracked.map((TreeFile f) => f.path),
+          deleted: deleted,
+          moved: await _renames(backend, tracked, deleted, <String>[
+            for (final WorkingChange c in changes)
+              if (c.kind == WorkingChangeKind.added) c.path,
+          ], (String path) => _bytesAt(s, path)),
+        );
+      }
       if (guard != null && !massDeletionConfirmed) {
         return SyncNeedsConfirmation(guard);
       }
@@ -427,6 +438,36 @@ final class SyncStep {
       await backend.dropAnchor(_localAnchor);
       return null;
     });
+  }
+
+  /// Which of [deleted], tracked in [tracked], reappear byte for byte at
+  /// one of [added] (F8): genuine renames, by [movedNotes]' rule.
+  Future<Set<String>> _renames(
+    SyncBackend backend,
+    List<TreeFile> tracked,
+    List<String> deleted,
+    List<String> added,
+    Future<Uint8List?> Function(String path) bytesOf,
+  ) async {
+    final Map<String, String> contentOf = <String, String>{
+      for (final TreeFile f in tracked) f.path: f.content,
+    };
+    final Map<String, String> gone = <String, String>{
+      for (final String path in deleted)
+        if (contentOf[path] case final String id when isGuardedNote(path))
+          path: sha256.convert(await backend.content(id)).toString(),
+    };
+    final Map<String, String> arrived = <String, String>{};
+    for (final String path in added) {
+      if (!isGuardedNote(path)) {
+        continue;
+      }
+      final Uint8List? bytes = await bytesOf(path);
+      if (bytes != null) {
+        arrived[path] = sha256.convert(bytes).toString();
+      }
+    }
+    return movedNotes(deleted: gone, added: arrived);
   }
 
   /// The owner's rule for an uncertain push (2026-11-28): after the fetch,
@@ -843,15 +884,29 @@ final class SyncStep {
       }
       return null;
     }
-    final MassDeletion? guard = massDeletionOf(
-      tracked: <String>[
-        for (final TreeFile f in await backend.filesOf(local)) f.path,
-      ],
-      deleted: <String>[
-        for (final MapEntry<String, Uint8List?> e in planned.entries)
-          if (e.value == null) e.key,
-      ],
+    final List<TreeFile> localFiles = await backend.filesOf(local);
+    final List<String> plannedDeletions = <String>[
+      for (final MapEntry<String, Uint8List?> e in planned.entries)
+        if (e.value == null) e.key,
+    ];
+    MassDeletion? guard = massDeletionOf(
+      tracked: localFiles.map((TreeFile f) => f.path),
+      deleted: plannedDeletions,
     );
+    if (guard != null) {
+      // Only when the guard would stop: renames lose nothing (F8).
+      final Set<String> known = <String>{
+        for (final TreeFile f in localFiles) f.path,
+      };
+      guard = massDeletionOf(
+        tracked: known,
+        deleted: plannedDeletions,
+        moved: await _renames(backend, localFiles, plannedDeletions, <String>[
+          for (final MapEntry<String, Uint8List?> e in planned.entries)
+            if (e.value != null && !known.contains(e.key)) e.key,
+        ], (String path) async => planned[path]),
+      );
+    }
     if (guard != null && !massDeletionConfirmed) {
       return SyncNeedsConfirmation(guard);
     }
