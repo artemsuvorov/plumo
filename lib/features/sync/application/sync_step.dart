@@ -1783,6 +1783,27 @@ final class SyncStep {
   /// Whether this device holds changes the remote may not have:
   /// "committed locally, not yet synced". True after a push whose outcome
   /// is uncertain, until a later sync settles it.
+  /// Whether a synced path on disk differs from the binding's last
+  /// revision: changes made here, by Plumo or another editor, that no sync
+  /// has recorded yet (F3, owner, 2026-11-29). Reads only.
+  Future<bool> hasLocalChanges(SyncBinding binding) async {
+    if (await safety.readiness(binding) is! BindingReady ||
+        await safety.history(binding) is! HistoryIntact) {
+      return false;
+    }
+    final SyncBackend backend = await backends.open(binding);
+    try {
+      if (await backend.revisionOf(binding.target) == null) {
+        return false;
+      }
+      return (await backend.changes()).any(
+        (WorkingChange c) => isSyncedPath(c.path),
+      );
+    } finally {
+      await backend.close();
+    }
+  }
+
   Future<bool> hasUnpublished(SyncBinding binding) async {
     if (binding.uncertainPush != null) {
       return true;

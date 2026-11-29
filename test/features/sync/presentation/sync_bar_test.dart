@@ -121,11 +121,11 @@ void main() {
       expect(const SyncRunning().canCancel, isTrue);
     });
 
-    test('committed locally, not yet synced, whatever the last outcome', () {
+    test('changes not synced yet, whatever the last outcome', () {
       expect(
         syncStatusText(const SyncIdle(last: SyncCancelled(), unpublished: true))
             .headline,
-        'Committed locally, not yet synced',
+        'Changes not synced yet',
       );
     });
 

@@ -97,14 +97,18 @@ SyncStatusText syncStatusText(SyncActivity a) => switch (a) {
   ),
   SyncRunning(cancelRequested: true) => const SyncStatusText('Cancelling...'),
   SyncRunning() => const SyncStatusText('Syncing...'),
-  SyncIdle(:final SyncOutcome? last, :final bool unpublished) => _idleText(
+  SyncIdle(:final SyncOutcome? last, :final bool notSynced) => _idleText(
     last,
-    unpublished,
+    notSynced,
   ),
 };
 
+/// The headline while anything here is not on the remote yet (F3): never
+/// "Up to date" over edits no sync has taken.
+const String notSyncedYet = 'Changes not synced yet';
+
 SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
-  const String notYet = 'Committed locally, not yet synced';
+  const String notYet = notSyncedYet;
   SyncStatusText withPending(SyncStatusText t) => unpublished
       ? SyncStatusText(
           notYet,

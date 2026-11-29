@@ -214,7 +214,11 @@ Widget _appOver(
     // and time when it returns, for as long as this app is shown: after a
     // change of data location the app over the old stores is gone, and so
     // is its listener.
-    onResume: () => unawaited(stores.indexes.reconcileAll()),
+    onResume: () {
+      unawaited(stores.indexes.reconcileAll());
+      // Edits made in other apps meanwhile show as not synced (F3).
+      unawaited(sync.checkLocalChanges());
+    },
     child: PlumoApp(
       vaultService: vaultService,
       pickDirectory: Platform.isWindows ? getDirectoryPath : null,

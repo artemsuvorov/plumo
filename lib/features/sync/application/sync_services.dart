@@ -345,6 +345,12 @@ final class SyncServices {
     VaultPath path,
   ) async => (await readConflictState(storage)).relocationBlocked(path);
 
+  /// Checks every synced vault for changes no sync has taken, such as edits
+  /// made in another app while Plumo was in the background (F3).
+  Future<void> checkLocalChanges() => Future.wait(<Future<void>>[
+    for (final VaultSync s in _open.values) s.checkLocalChanges(),
+  ]);
+
   /// Waits for every running step and stops sync, for a data-root move
   /// (ADR-016). A push that has started runs to its end.
   Future<void> stopAll() async {

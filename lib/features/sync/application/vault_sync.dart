@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../../vaults/application/serialized_vault_storage.dart';
+import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../domain/conflict_resolution.dart';
@@ -21,15 +22,25 @@ sealed class SyncActivity {
 
 /// No step is running.
 final class SyncIdle extends SyncActivity {
-  const SyncIdle({this.last, this.unpublished = false});
+  const SyncIdle({
+    this.last,
+    this.unpublished = false,
+    this.localChanges = false,
+  });
 
   /// How the last step on this device in this session ended; null before
   /// the first.
   final SyncOutcome? last;
 
-  /// "Committed locally, not yet synced": this device holds changes the
-  /// remote may not have.
+  /// This device recorded changes the remote may not have yet.
   final bool unpublished;
+
+  /// Files here differ from what sync last recorded: edits no sync has
+  /// taken yet (F3, owner, 2026-11-29), kept live as they are made.
+  final bool localChanges;
+
+  /// Whether anything here is not on the remote yet.
+  bool get notSynced => unpublished || localChanges;
 }
 
 /// A step is running.
@@ -74,7 +85,11 @@ final class VaultSync implements SyncControls {
     required this._step,
     required this.storage,
     required this.hooks,
-  });
+  }) {
+    // Live: an edit shows as not synced at once, without asking Git
+    // (F3); a change sync cannot judge by its path is checked exactly.
+    _watch = storage.changes.listen(_changed);
+  }
 
   /// The vault's storage, the same its notes use.
   final SerializedVaultStorage storage;
@@ -93,6 +108,97 @@ final class VaultSync implements SyncControls {
   Future<Object?> _queue = Future<Object?>.value();
   Future<SyncOutcome>? _running;
   bool _closed = false;
+  late final StreamSubscription<VaultChange> _watch;
+
+  // What the idle state shows, kept so that a live change re-emits it.
+  SyncOutcome? _last;
+  bool _published = true;
+  bool _local = false;
+  Future<void>? _queuedCheck;
+
+  void _idle({SyncOutcome? last, bool? unpublished, bool? local}) {
+    _last = last ?? _last;
+    _published = !(unpublished ?? !_published);
+    _local = local ?? _local;
+    _set(SyncIdle(last: _last, unpublished: !_published, localChanges: _local));
+  }
+
+  void _changed(VaultChange change) {
+    final List<String> paths = switch (change) {
+      FileWritten(:final VaultPath path) ||
+      FolderCreated(:final VaultPath path) ||
+      EntryDeleted(:final VaultPath path) => <String>[path.toString()],
+      EntryMoved(:final VaultPath from, :final VaultPath to) => <String>[
+        from.toString(),
+        to.toString(),
+      ],
+    };
+    if (_closed || _activity is SyncRunning || paths.every(_ignored)) {
+      // A step's own writes are judged when it ends.
+      return;
+    }
+    if (!_local && paths.any(isSyncedPath)) {
+      _idle(local: true);
+    }
+    if (change is! FileWritten) {
+      // A folder deleted or moved may hold notes, or none: checked.
+      unawaited(checkLocalChanges());
+    }
+  }
+
+  /// Paths sync never takes and that hold nothing it takes: files it does
+  /// not sync, and anything in a hidden folder but `.plumo/`.
+  static bool _ignored(String path) {
+    if (isSyncedPath(path)) {
+      return false;
+    }
+    final List<String> s = path.split('/');
+    if (s.any((String x) => x.startsWith('.'))) {
+      return s.first != '.plumo';
+    }
+    return s.last.contains('.');
+  }
+
+  /// Compares the vault with what sync last recorded, exactly, on the
+  /// history's worker and between steps: on attach, after each step, when
+  /// the app returns to the foreground (another editor may have changed
+  /// files), and after folders were deleted or moved. A check already
+  /// queued is not queued again.
+  Future<void> checkLocalChanges() {
+    // A check that has not started yet reads the vault when it runs, so
+    // it answers this request too.
+    final Future<void>? queued = _queuedCheck;
+    if (queued != null) {
+      return queued;
+    }
+    if (_closed) {
+      return Future<void>.value();
+    }
+    Future<void> run() async {
+      try {
+        await _serial(() async {
+          _queuedCheck = null;
+          final SyncBinding? b = await binding();
+          if (b != null && _activity is SyncIdle) {
+            _idle(local: await _localChanges(b));
+          }
+        });
+      } on SyncStopped {
+        // Closed meanwhile: nothing to show.
+      }
+    }
+
+    return _queuedCheck = run();
+  }
+
+  Future<bool> _localChanges(SyncBinding b) async {
+    try {
+      return await _step().hasLocalChanges(b);
+    } on Object {
+      // When it cannot tell, it says what it last knew.
+      return _local;
+    }
+  }
 
   @override
   SyncActivity get activity => _activity;
@@ -242,7 +348,7 @@ final class VaultSync implements SyncControls {
     final SyncBinding? b = await binding();
     if (b != null) {
       await _step().retryBlocked(b);
-      _set(SyncIdle(unpublished: await _unpublished(b)));
+      _idle(unpublished: await _unpublished(b), local: await _localChanges(b));
     }
   });
 
@@ -263,7 +369,7 @@ final class VaultSync implements SyncControls {
     final SyncBinding? b = await binding();
     if (b != null) {
       await _step().finishReconnect(b, remove: remove);
-      _set(SyncIdle(unpublished: await _unpublished(b)));
+      _idle(unpublished: await _unpublished(b), local: await _localChanges(b));
     }
   });
 
@@ -296,11 +402,10 @@ final class VaultSync implements SyncControls {
       _cancellation = null;
     }
     final SyncBinding? after = await binding();
-    _set(
-      SyncIdle(
-        last: outcome,
-        unpublished: after != null && await _unpublished(after),
-      ),
+    _idle(
+      last: outcome,
+      unpublished: after != null && await _unpublished(after),
+      local: after != null && await _localChanges(after),
     );
     return outcome;
   }
@@ -320,6 +425,7 @@ final class VaultSync implements SyncControls {
     _cancellation?.cancel();
     final Future<Object?> idle = _queue;
     _closed = true;
+    await _watch.cancel();
     await idle;
     await _changes.close();
   }
