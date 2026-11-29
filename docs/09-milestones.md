@@ -824,7 +824,7 @@ Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic
 
 **Goal:** remove manual Git configuration from the normal user journey. A user connects GitHub from inside Plumo, picks or creates a private repository, and syncs a vault over HTTPS, on Windows and Android, without a Git client, a personal access token, or a client secret.
 
-Status: **built on the `m7-github` branch (2026-11-29); not accepted. F1 to F5, F7, and F8 of the owner's manual testing are fixed ("Manual testing findings" below); open: F6, F9, F10, then the rest of the manual release checklist on new release builds.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
+Status: **built on the `m7-github` branch (2026-11-29); not accepted. Every M7 finding of the owner's manual testing is fixed, with the owner's later M7 decisions (Check now, one vault per remote on a device); see "Manual testing findings" below. Open: the manual release checklist on release builds made after these commits.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
 1. **Android credential durability: closed (owner, 2026-11-29).** It violated the approved requirement that a rotated pair is persisted before it is handed out. Plumo's patched copy of flutter_secure_storage fixes it, with the unconfirmed-commit state the owner then asked for ("Android credential durability" below). The owner reviewed and accepted the fix: all four of its requirements are met by the implementation and tests. No further credential-storage changes are requested.
 2. **Hosted validation against the real service: automated part accepted, manual part open.** The GitHub App is registered (client ID `Iv23lilTZC7cxw5yxRqI`, slug `plumonotes`, `https://github.com/apps/plumonotes`; both non-secret). The hosted automated suite passed against github.com, and the owner accepted it (2026-11-29; "Hosted validation" below). M7 stays unaccepted until the manual checklist on the Windows and Android release builds is complete.
 
@@ -956,6 +956,14 @@ HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed
 - **No secret or token is embedded or logged:** no client secret exists; the client ID and app slug are the only GitHub values in the build; redaction tests cover the REST client and the Git adapter.
 - **The acceptance record keeps the limitations:** ARM64 under translation (a physical device in M8); Android trusts only the bundled roots (user and enterprise roots later, ADR-014, section 7); proxies as observed in slice 1; manual sync only.
 
+**Acceptance added after the owner's manual testing (2026-11-29).** The guiding principle: a user installs Plumo, imports an existing vault, edits it, and syncs it without having to understand Git, branches, repository bindings, or installation permissions.
+- **Import:** on an empty installation of either platform, "Get a vault from GitHub" is offered at once; it lists vaults by name, creates a new vault under a name the user confirms (a name used here is refused explicitly, with a free one offered), and downloads into it. Nothing is ever downloaded into a vault or folder that holds a file.
+- **Setup:** "Sync with GitHub" is one guided journey: Connect, then Give Plumo access if needed (continuing by itself once GitHub confirms), a new private repository by default with its name checked as typed and GitHub's refusal shown at the field, the plan in plain words, and a clear end. Success is reported only after the first push is confirmed; an uncertain push is settled by a fetch.
+- **One vault per remote on a device:** two vaults on one device never bind to the same remote, known by its provider and immutable repository ID. Checked on import, setup, bind, relink, and before every sync; the vault already bound is offered to open; nothing is replaced or changed. The same remote on different devices stays valid.
+- **Truthful status:** edits show as not synced at once; other apps' edits at the next check (on resume, after each step, and by Check now). Check now scans local files and fetches the remote's state without pushing, merging, or changing a note. Every status says when it was true; nothing says "Up to date".
+- **Renames and file trees:** a genuine rename never triggers the mass-deletion confirmation, which still guards real deletions; the Windows tree and Android's folder screens follow every change, sync's included.
+- **Provider independence:** sync defines the discovery and setup contracts; GitHub implements listing, creation, authentication, and access; nothing in `lib/features/sync` imports GitHub.
+
 **Acceptance as validated (2026-11-29), on the `m7-github` branch, for the owner's review:**
 - **Hosted validation, automated (accepted by the owner, 2026-11-29).** `test/hosted/github_hosted_test.dart` ran against github.com with the registered app and a dedicated test account (user ID 362712007), its refresh token from a device flow, kept in a file outside the repository and rotated by every run. Each check:
 
@@ -1050,13 +1058,19 @@ Each finding was investigated in the code and reproduced where possible. "Reprod
 | F3 | `M7: Show edits no sync has taken as not synced, live` | A write to a synced path shows "Changes not synced yet" at once, without Git; an exact check on the worker runs on attach, after every step, after folder deletions and moves, and when the app returns to the foreground. | `local_changes_test.dart`, `sync_bar_test.dart` |
 
 - **Limitation of F3:** an edit made by another app while Plumo stays in the foreground shows at the next check, not at once; there is no file watcher.
-- **Not validated:** none of the fixes has been run by hand on the release builds yet. The full suite passes (2003 tests, 6 skipped), with `flutter analyze` clean.
+**Later M7 decisions (owner, 2026-11-29),** implemented without per-fix approval:
 
-**Still open:**
-- **F6** (repository-name refusal in the picker) and **F9** (the installation step at the end of Connect, and the visible words): proposed as above, not yet approved.
-- **F10:** the words and states came with F3; the status layout is M8's.
-- **F11:** M8.
-- The rest of the manual release checklist, on release builds made after these commits.
+| Item | Commit | What changed | Tests |
+|---|---|---|---|
+| One vault per remote | `M7: Never bind two vaults on one device to the same remote` | `remoteKeyOf`: provider and immutable repository ID (a remote on this device by its path), never name or URL. `BindingSharesRemote` in readiness stops every sync and provider call of both bindings, with nothing changed; bind, setup (`SetupAlreadyHere`), import (`ImportAlreadyHere`), and relink refuse. "Open that vault" works in both layouts (`VaultListViewModel.requestOpen`). ADR-015 records the rule. | `sync_shared_remote_test.dart` |
+| Check now and times | `M7: Add Check now, and say when every status was true` | `SyncStep.check`: the same gates as a sync, then a local scan and a fetch of the target; never a push, merge, record, settled uncertain push, or vault write. `SyncTimes` (`times.json` beside the report) keeps the last sync and check across restarts. Statuses: "Synced at 10:42", "In sync, checked at 15:05", "Changes not synced yet" with when it last synced, "New changes are waiting", "Changes here and on the server"; absolute local times, never relative. | `sync_check_test.dart`, `sync_bar_test.dart` |
+| F6 and F9 | `M7: Guide sync setup in one dialog, with access and name checks` | The journey above in one dialog; `GitHubAccessStep` (watches for the installation); Connect in Settings and import end with it. Names checked as typed, ignoring case and for refused characters; Create disabled while a name cannot work; a free name offered; GitHub's refusal at the field. The old picker is gone. | `set_up_sync_test.dart`, `import_vault_test.dart` |
+| Status card (F10, the M7 part) | `M7: Redesign the sync status as one clear card` | One state by icon, colour, and words; the time line always visible; a live region; Sync now prominent when something waits; conflicts as a prominent action; Settings speaks of access, not installations. | `sync_bar_test.dart`, `sync_panel_test.dart` |
+
+- **Not validated:** none of these, or of F1 to F8's fixes, has been run by hand on release builds yet. The full suite passes (2025 tests, 6 skipped), with `flutter analyze` clean.
+- **Limitation of Check now:** it fetches the vault's target into the sync history, which a later sync would fetch anyway; it never changes notes, bindings, or the remote.
+
+**Moved to M8 (owner, 2026-11-29):** configurable automatic sync, sync on close or in the background (not promised), the full status and navigation redesign (F10), and the local Git identity (F11); see M8.
 
 **Limitations kept:** ARM64 under translation, not hardware (M8); Android trusts only the bundled roots; WinHTTP behind a proxy not tested (no proxy here); manual sync only.
 
@@ -1077,6 +1091,10 @@ Deliverables:
 - **Physical arm64 Android device validation before release** (owner, 2026-11-22): release builds of Plumo, sync, and storage on real ARM hardware, which M5 replaced with the emulator's ARM64 translation.
 - Large vault performance review.
 - Keyboard/touch/accessibility polish.
+- **Configurable automatic sync** (owner, 2026-11-29): on app open and resume, after local edits (debounced), and periodically while Plumo is in the foreground; each on or off in Settings, with manual Sync and Check now kept. It uses the same step, gates, and status as a manual sync, and never confirms a mass deletion or resolves a conflict on its own.
+- **No promise of sync on close or in the background** (owner, 2026-11-29), above all on Android, which may end the process at any time: the status and the documentation say that changes are sent the next time Plumo syncs; nothing claims they were sent on close.
+- **The full sync status and navigation redesign (F10)** (owner, 2026-11-29), building on M7's status card: one place for every vault's sync state, its history of outcomes, and its actions, across both layouts; free to change navigation, layouts, dialogs, and flows, keeping the provider-independent architecture and the data-safety guarantees.
+- **The local Git identity (F11):** the sync history's reflog uses Plumo's identity, not the machine's global Git configuration.
 - Robust errors for permission loss, revoked auth, offline state, conflict, disk full.
 - Backups/recovery strategy for destructive operations and interrupted conflict resolution, including a recoverable trash for deleted notes and folders (deletion is permanent until then).
 - Conservative concurrent-append auto-merge for the strict safe case described in `docs/16-conflict-resolution.md`.
@@ -1099,6 +1117,8 @@ Deliverables:
 
 Acceptance:
 - The end-to-end workflows are reliable on Windows and Android.
+- Automatic sync, when on, keeps an edited vault in step without a manual Sync, says when it last ran, and stops with the same states as a manual sync; turning it off returns to manual sync only.
+- Nothing claims that changes were sent on close or in the background.
 - Known limitations are written down.
 
 Estimate: 2–4 weeks initially, with ongoing polish afterward.
