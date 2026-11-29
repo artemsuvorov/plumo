@@ -7,6 +7,7 @@ import '../features/index/data/vault_indexes.dart';
 import '../features/links/data/file_link_offer_store.dart';
 import '../features/links/data/file_link_update_journals.dart';
 import '../features/settings/data/json_app_settings_store.dart';
+import '../features/sync/data/json_sync_accounts.dart';
 import '../features/sync/data/json_sync_bindings.dart';
 import '../features/sync/data/json_sync_records.dart';
 import '../features/vaults/data/json_vault_registry.dart';
@@ -48,6 +49,10 @@ final class AppStores {
       // Sync records beside the bindings (doc 18).
       syncRecords = JsonSyncRecords(
         Directory(resolveAreaPath(root, layout.sync)),
+      ),
+      // Account references, never secrets (ADR-017, section 6).
+      syncAccounts = JsonSyncAccounts(
+        Directory(resolveAreaPath(root, layout.sync)),
       );
 
   /// The stores over [root], every one closed before it is returned, for
@@ -73,6 +78,7 @@ final class AppStores {
   final FileLinkOfferStore linkOffers;
   final JsonSyncBindings syncBindings;
   final JsonSyncRecords syncRecords;
+  final JsonSyncAccounts syncAccounts;
 
   /// Stops sync before its area is prepared for a move (ADR-016); set by
   /// the composition root once sync exists.
@@ -90,6 +96,7 @@ final class AppStores {
       registry: registry,
       sync: syncBindings,
       syncRecords: syncRecords,
+      syncAccounts: syncAccounts,
       stopSync: () async => stopSync?.call(),
     ),
   );

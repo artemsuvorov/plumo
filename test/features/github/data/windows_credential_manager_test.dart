@@ -21,8 +21,13 @@ void main() {
   }
 
   tearDownAll(() async {
+    // Best effort: a cleanup failure is not this test's subject.
     for (final String n in made) {
-      await store.delete(n);
+      try {
+        await store.delete(n);
+      } on SecureStoreFailure {
+        // Left under this run's own prefix.
+      }
     }
   });
 

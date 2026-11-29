@@ -4,6 +4,7 @@ import '../../data_root/domain/data_area.dart';
 import '../domain/sync_binding.dart';
 import '../domain/sync_record.dart';
 import 'git/git_directory_check.dart';
+import 'json_sync_accounts.dart';
 import 'json_sync_bindings.dart';
 import 'json_sync_records.dart';
 
@@ -11,12 +12,21 @@ import 'json_sync_records.dart';
 /// ADR-015, section 1): bindings and their Git directories. Durable: the Git
 /// directory is the only copy of unpushed history, never a cache.
 final class SyncArea implements DataArea {
-  SyncArea(this._bindings, {required this.path, this.records, this.stopWork});
+  SyncArea(
+    this._bindings, {
+    required this.path,
+    this.records,
+    this.accounts,
+    this.stopWork,
+  });
 
   final JsonSyncBindings _bindings;
 
   /// The sync records, closed with the bindings for a move.
   final JsonSyncRecords? records;
+
+  /// The account references, closed with the bindings for a move.
+  final JsonSyncAccounts? accounts;
 
   /// The sync area's folder, relative to the root.
   final String path;
@@ -38,6 +48,7 @@ final class SyncArea implements DataArea {
   Future<void> prepare() async {
     await stopWork?.call();
     await records?.closeForMove();
+    await accounts?.closeForMove();
     await _bindings.closeForMove();
   }
 
@@ -54,6 +65,10 @@ final class SyncArea implements DataArea {
     final JsonSyncRecords recordsThere = JsonSyncRecords(there.folder);
     final Map<String, String> problems = <String, String>{
       ...read.problems,
+      // Account references must read; they are how bindings find their
+      // credentials (ADR-017, section 6).
+      if (await _accountsProblem(there.folder) case final String reason)
+        JsonSyncAccounts.fileName: reason,
       // A record that cannot be read is kept for diagnosis (doc 18, rule
       // 2), and blocks a move rather than being left behind or dropped.
       for (final SyncBinding b in read.bindings)
@@ -74,5 +89,14 @@ final class SyncArea implements DataArea {
       ]),
     };
     return validationOf(problems, group);
+  }
+
+  static Future<String?> _accountsProblem(Directory folder) async {
+    try {
+      await JsonSyncAccounts(folder).load();
+      return null;
+    } on Object catch (error) {
+      return '$error';
+    }
   }
 }

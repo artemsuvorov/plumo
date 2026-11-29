@@ -6,6 +6,7 @@ import '../features/links/data/file_link_update_journals.dart';
 import '../features/links/data/link_areas.dart';
 import '../features/settings/data/json_app_settings_store.dart';
 import '../features/settings/data/settings_area.dart';
+import '../features/sync/data/json_sync_accounts.dart';
 import '../features/sync/data/json_sync_bindings.dart';
 import '../features/sync/data/json_sync_records.dart';
 import '../features/sync/data/sync_area.dart';
@@ -31,9 +32,16 @@ List<DataArea> dataAreas({
   required JsonVaultRegistry registry,
   required JsonSyncBindings sync,
   JsonSyncRecords? syncRecords,
+  JsonSyncAccounts? syncAccounts,
   Future<void> Function()? stopSync,
 }) => <DataArea>[
-  SyncArea(sync, path: layout.sync, records: syncRecords, stopWork: stopSync),
+  SyncArea(
+    sync,
+    path: layout.sync,
+    records: syncRecords,
+    accounts: syncAccounts,
+    stopWork: stopSync,
+  ),
   IndexArea(indexes, path: layout.indexes),
   LinkJournalArea(linkJournals, path: layout.linkJournals),
   LinkOfferArea(linkOffers, path: layout.linkOffers),
