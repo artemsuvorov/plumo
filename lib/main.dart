@@ -7,33 +7,21 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app/app_stores.dart';
+import 'app/compose_plumo.dart';
 import 'app/data_location.dart';
 import 'app/native_library_licenses.dart';
-import 'app/plumo_app.dart';
-import 'app/registry_vault_locator.dart';
 import 'app/startup_gate.dart';
 import 'core/directory_sync.dart';
 import 'design/font_licenses.dart';
 import 'features/data_root/application/data_root_startup.dart';
 import 'features/data_root/data/win32_known_folders.dart';
 import 'features/data_root/domain/data_area.dart';
-import 'features/links/data/isolate_vault_scanner.dart';
 import 'features/markdown/data/url_launcher_link_opener.dart';
-import 'features/github/application/github_accounts.dart';
-import 'features/github/application/github_remote_access.dart';
-import 'features/github/application/github_remote_directory.dart';
 import 'features/github/data/android_secure_store.dart';
-import 'features/github/data/github_http.dart';
 import 'features/github/data/windows_credential_manager.dart';
-import 'features/github/domain/credential_store.dart';
-import 'features/github/domain/github_models.dart';
-import 'features/sync/application/sync_services.dart';
 import 'features/sync/data/git/android_ca_bundle.dart';
-import 'features/sync/data/git/git_sync_backends.dart';
 import 'features/sync/data/git/loaded_libgit2.dart';
 import 'features/sync/domain/hosted_transport.dart';
-import 'features/vaults/application/vault_service.dart';
-import 'features/vaults/data/local_vault_locations.dart';
 import 'features/vaults/data/windows_explorer.dart';
 import 'features/vaults/domain/vault.dart';
 import 'features/vaults/domain/vault_registry.dart';
@@ -144,99 +132,19 @@ Widget _appOver(
           cleanupResult: host.cleanupResult,
         )
       : null;
-  final VaultService vaultService = VaultService(
-    registry: stores.registry,
-    locations: LocalVaultLocations(
-      appVaults,
-      fileManager: Platform.isWindows ? showInExplorer : null,
-    ),
-    removalBlocker: (VaultId vault) async =>
-        stores.linkJournals.removalBlockReason(vault.value),
-    forgetAppData: (VaultId vault) async {
-      await stores.indexes.forget(vault);
-      await stores.layouts.forget(vault);
-      stores.linkOffers.forget(vault);
-    },
-  );
-
-  // GitHub (M7, ADR-017): the build's non-secret app configuration, the
-  // platform's secure storage only, and account references in the sync
-  // area. No client secret exists anywhere.
-  final GitHubAccounts accounts = GitHubAccounts(
-    app: GitHubAppConfig.fromEnvironment(),
-    store: stores.syncAccounts,
-    credentials: GitHubCredentials(
-      Platform.isWindows ? WindowsCredentialManager() : AndroidSecureStore(),
-    ),
-    http: GitHubHttp(),
-  );
-
-  // Sync of the vaults bound on this device: remotes on this device as in
-  // M6, and GitHub repositories through the account's credentials and the
-  // hosted-transport gate. TLS is set up as ADR-014 says.
-  final GitHubRemoteAccess access = GitHubRemoteAccess(
-    accounts: accounts,
-    hosted: hosted,
-  );
-  final RegistryVaultLocator located = RegistryVaultLocator(
-    stores.registry,
-    vaultService,
-  );
-  final SyncServices sync = SyncServices(
-    bindings: stores.syncBindings,
-    records: stores.syncRecords,
-    backends: GitSyncBackends(
-      stores.syncBindings,
-      folderOf: located.folderOf,
+  return composePlumo(
+    PlumoComposition(
+      stores: stores,
+      appVaults: appVaults,
+      secureStore: Platform.isWindows
+          ? WindowsCredentialManager()
+          : AndroidSecureStore(),
+      hosted: hosted,
       caBundle: caBundle,
-    ),
-    vaults: located,
-    access: access,
-  );
-  stores.stopSync = sync.stopAll;
-
-  // Data of vaults removed while the app could not delete it.
-  unawaited(() async {
-    try {
-      final Set<VaultId> known = <VaultId>{
-        for (final Vault vault in await stores.registry.load()) vault.id,
-      };
-      stores.indexes.sweep(known);
-      stores.layouts.sweep(known);
-      stores.linkOffers.sweep(known);
-    } on RegistryUnreadable {
-      // Without a readable list nothing is known to be orphaned.
-    }
-  }());
-
-  return _WhileShown(
-    // Changes made while the app was in the background are found by size
-    // and time when it returns, for as long as this app is shown: after a
-    // change of data location the app over the old stores is gone, and so
-    // is its listener.
-    onResume: () {
-      unawaited(stores.indexes.reconcileAll());
-      // Edits made in other apps meanwhile show as not synced (F3).
-      unawaited(sync.checkLocalChanges());
-    },
-    child: PlumoApp(
-      vaultService: vaultService,
+      fileManager: Platform.isWindows ? showInExplorer : null,
       pickDirectory: Platform.isWindows ? getDirectoryPath : null,
       openExternalLink: openInPlatformApp,
-      settingsStore: stores.settings,
-      layoutStore: stores.layouts,
-      openCatalog: (Vault vault, String rootPath, storage) =>
-          stores.indexes.open(vault.id, rootPath, storage),
-      linkJournals: stores.linkJournals,
-      linkOffers: stores.linkOffers,
-      // Renames and moves read the whole vault, off the UI isolate.
-      linkScanner: IsolateVaultScanner.new,
       dataLocation: location,
-      sync: sync,
-      github: (
-        accounts: accounts,
-        directory: GitHubRemoteDirectory(accounts: accounts, access: access),
-      ),
       storageNotice: Platform.isAndroid
           ? 'Notes are stored only inside this app on this device. '
                 'Uninstalling the app or clearing its storage deletes them, '
@@ -244,36 +152,4 @@ Widget _appOver(
           : null,
     ),
   );
-}
-
-/// [child], with a lifecycle listener that lives exactly as long as it.
-class _WhileShown extends StatefulWidget {
-  const _WhileShown({required this.onResume, required this.child});
-
-  final VoidCallback onResume;
-  final Widget child;
-
-  @override
-  State<_WhileShown> createState() => _WhileShownState();
-}
-
-class _WhileShownState extends State<_WhileShown> {
-  late final AppLifecycleListener _listener = AppLifecycleListener(
-    onResume: () => widget.onResume(),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _listener;
-  }
-
-  @override
-  void dispose() {
-    _listener.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
