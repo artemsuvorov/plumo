@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../notes/application/note_service.dart';
+import '../application/listing_refresh.dart';
+import '../domain/vault_change.dart';
 import '../domain/vault_path.dart';
 import '../domain/vault_storage.dart';
 import '../domain/visible_entries.dart' as domain;
@@ -29,10 +33,33 @@ final class VaultBrowserFailed extends VaultBrowserState {
 
 /// Listing of one folder in a vault, and the actions on its entries.
 class VaultBrowserViewModel extends ChangeNotifier {
-  VaultBrowserViewModel(this.notes, this.directory);
+  VaultBrowserViewModel(this.notes, this.directory) {
+    // Whatever changes this folder, the listing follows (F7).
+    _follow = ListingRefresh(
+      notes.changes,
+      affects: _affects,
+      refresh: () async {
+        if (!_disposed && _state is! VaultBrowserLoading) {
+          await load();
+        }
+      },
+    );
+  }
 
   final NoteService notes;
   final VaultPath directory;
+  late final ListingRefresh _follow;
+
+  bool _affects(VaultChange change) => switch (_state) {
+    VaultBrowserLoaded(:final List<VaultEntry> entries) => changesListing(
+      change,
+      directory,
+      (VaultPath entry) => entries.any((VaultEntry e) => e.path == entry),
+    ),
+    // A failed listing is tried again on any change inside the folder.
+    VaultBrowserFailed() => true,
+    VaultBrowserLoading() => false,
+  };
 
   VaultBrowserState _state = const VaultBrowserLoading();
   VaultBrowserState get state => _state;
@@ -130,6 +157,7 @@ class VaultBrowserViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_follow.close());
     super.dispose();
   }
 }

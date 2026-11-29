@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../notes/application/note_service.dart';
+import '../../vaults/application/listing_refresh.dart';
+import '../../vaults/domain/vault_change.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/vault_storage.dart';
 import '../../vaults/presentation/vault_browser_view_model.dart';
@@ -31,9 +35,22 @@ final class TreeRow {
 /// every action, so the tree shows what is on disk. Paths in the tree are
 /// vault paths; the controller never sees a filesystem path.
 class FolderTreeController extends ChangeNotifier {
-  FolderTreeController(this.notes);
+  FolderTreeController(this.notes) {
+    // Whatever changes the vault, the tree follows (F7): a note created
+    // from a wiki link, files sync wrote, moved, or deleted.
+    _follow = ListingRefresh(
+      notes.changes,
+      affects: _affects,
+      refresh: () async {
+        if (!_disposed && _loaded) {
+          await refresh();
+        }
+      },
+    );
+  }
 
   final NoteService notes;
+  late final ListingRefresh _follow;
 
   final Set<VaultPath> _expanded = <VaultPath>{};
   final Map<VaultPath, List<VaultEntry>> _listings =
@@ -293,9 +310,24 @@ class FolderTreeController extends ChangeNotifier {
     }
   }
 
+  /// Whether [change] alters a listing the tree holds.
+  bool _affects(VaultChange change) {
+    for (final MapEntry<VaultPath, List<VaultEntry>> l in _listings.entries) {
+      if (changesListing(
+        change,
+        l.key,
+        (VaultPath entry) => l.value.any((VaultEntry e) => e.path == entry),
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_follow.close());
     super.dispose();
   }
 }

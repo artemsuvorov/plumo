@@ -9,6 +9,7 @@ import '../../links/application/link_updater.dart';
 import '../../links/application/relocated_links.dart';
 import '../../links/application/vault_scanner.dart';
 import '../../search/application/note_catalog.dart';
+import '../../vaults/domain/vault_change.dart';
 import '../../vaults/application/serialized_vault_storage.dart';
 import '../../vaults/domain/vault_path.dart';
 import '../../vaults/domain/name_key.dart';
@@ -228,6 +229,10 @@ class NoteService {
 
   /// Read access to the vault's files, for listing.
   VaultStorage get storage => _storage;
+
+  /// Every change made to the vault through its storage, by this service,
+  /// by sync, or by anything else that writes through the vault's queue.
+  Stream<VaultChange> get changes => _storage.changes;
 
   /// Renames the note or folder at [path] to [newName] (a note title or a
   /// folder name) and returns its new path. See [move] for open notes.
