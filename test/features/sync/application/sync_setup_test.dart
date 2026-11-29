@@ -62,6 +62,9 @@ void main() {
     expect(await services.canSetUp(a.vault.id), isFalse);
     final VaultSync sync = services.of(a.vault.id)!;
     expect(sync, isNotNull);
+    // Its first upload is a sync with a time, not "synced earlier".
+    final SyncBinding bound = (await a.bindings.load()).bindings.single;
+    expect((await a.records.times(bound.bindingId)).syncedAt, isNotNull);
     expect((await a.bindings.load()).bindings.single.hosted, hosted);
   });
 

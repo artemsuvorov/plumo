@@ -75,6 +75,11 @@ void main() {
   test(
     'a vault synced before times were kept is never "not synced yet"',
     () async {
+      // As a version that kept no times left it.
+      await a.records.saveTimes(
+        (await a.bindings.load()).bindings.single.bindingId,
+        SyncTimes.none,
+      );
       expect(await syncA.recover(), isA<NothingToRecover>());
       final SyncIdle idle = syncA.activity as SyncIdle;
       expect(idle.times.syncedAt, isNull);
@@ -89,7 +94,7 @@ void main() {
     final SyncBinding binding = (await a.bindings.load()).bindings.single;
     final SyncTimes times = await a.records.times(binding.bindingId);
     expect(times.checkedAt, clock);
-    expect(times.syncedAt, isNull, reason: 'a check is not a sync');
+    expect(times.syncedAt, isNot(clock), reason: 'a check is not a sync');
   });
 
   test(

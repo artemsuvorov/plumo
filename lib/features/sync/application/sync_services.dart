@@ -28,7 +28,10 @@ final class SyncServices {
     required this.backends,
     required this.vaults,
     this.access = const LocalRemoteAccess(),
-  });
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+
+  final DateTime Function() _now;
 
   /// Which remotes sync attaches to, and the credentials of each transfer.
   /// Without an account provider, only repositories on this device (M6,
@@ -97,6 +100,7 @@ final class SyncServices {
       records: records,
       storage: storage,
       hooks: hooks,
+      now: _now,
       step: () => SyncStep(
         bindings: bindings,
         records: records,
@@ -298,6 +302,19 @@ final class SyncServices {
     }
     final EnableOutcome outcome = await enable(opened.storage);
     if (outcome is SyncEnabled) {
+      if (outcome.published) {
+        // Both sides hold the first revision now: said with its time, not
+        // as "synced earlier" (found by the end-to-end suite, 2026-11-30).
+        final DateTime at = _now().toUtc();
+        try {
+          await records.saveTimes(
+            outcome.binding.bindingId,
+            SyncTimes(syncedAt: at, checkedAt: at),
+          );
+        } on Object {
+          // Only a hint for the status; never a setup failure.
+        }
+      }
       await attach(vault.id, opened.storage, opened.hooks);
     }
     return outcome;
