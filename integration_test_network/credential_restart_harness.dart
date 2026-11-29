@@ -62,13 +62,6 @@ Future<void> main(List<String> args) async {
     line = 'FAIL: $error';
     code = 1;
   }
-  if (args.contains('--settle') || Platform.isAndroid) {
-    // flutter_secure_storage writes Android's shared preferences with
-    // apply(), which reaches the disk asynchronously: an exit right after
-    // a write can lose it (found in slice 10). The settle time lets it
-    // land, so that this harness measures restart and update, not that.
-    await Future<void>.delayed(const Duration(seconds: 2));
-  }
   // ignore: avoid_print
   print('PLUMO_CREDENTIAL $line');
   if (args.isNotEmpty) {

@@ -29,7 +29,10 @@ dependencies:
   git2dart_binaries: 1.14.1
   # Android secure storage for GitHub credentials (ADR-017, section 6). Only
   # the Android credential adapter imports it; Windows uses its own adapter.
-  flutter_secure_storage: 11.2.0
+  # Upstream 11.2.0, vendored with Plumo's durable-commit patch:
+  # third_party/flutter_secure_storage/PLUMO.md.
+  flutter_secure_storage:
+    path: third_party/flutter_secure_storage
 
 dev_dependencies:
   flutter_test:

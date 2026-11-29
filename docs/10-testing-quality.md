@@ -268,6 +268,16 @@ build\windows\x64\runner\Release\plumo.exe results.json
 PLUMO_ABI=arm64-v8a flutter build apk --release --target-platform android-arm64 -t integration_test_network/transport_release_harness.dart
 ```
 
+**Credential durability under real termination** (M7, 2026-11-29). `integration_test_network/credential_durability_harness.dart` is a release app that kills its own process (SIGKILL; TerminateProcess on Windows) right after each successful credential step, and checks it on the next launch; `tools/run_credential_durability.dart` relaunches it until it reports `DONE PASS`:
+
+```
+PLUMO_ABI=arm64-v8a flutter build apk --release --target-platform android-arm64 -t integration_test_network/credential_durability_harness.dart
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+dart run tools/run_credential_durability.dart android
+```
+
+`integration_test/secure_store_commit_failure_test.dart` (Android, debug) makes the app's `shared_prefs` folder read-only so that a commit really fails, and checks that saving and deleting report it. Both failed against upstream flutter_secure_storage and pass with Plumo's patched copy (`third_party/flutter_secure_storage/PLUMO.md`); run them again after any change to that copy.
+
 **Hosted GitHub checks** (M7). `test/hosted/github_hosted_test.dart` runs against github.com only with dedicated, disposable test credentials in a git-ignored file named by `PLUMO_TEST_GITHUB_SECRETS`, and skips otherwise; the file's header says what it holds. It rotates the refresh token and writes the new one back first. The repositories it creates must be removed by hand: Plumo has no permission to delete them.
 
 On Windows, host tests load Plumo's patched libgit2 (`native/libgit2-windows/`) through `test/flutter_test_config.dart`, as the app ships it; `test/features/sync/data/git/patched_libgit2_test.dart` checks that they do.

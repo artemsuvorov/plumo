@@ -4,6 +4,10 @@
 /// outside every vault and the app's data areas. Auto Backup is disabled
 /// (ADR-007), so nothing leaves the device.
 ///
+/// It is Plumo's patched copy (third_party/flutter_secure_storage/PLUMO.md):
+/// a write or delete returns only once Android committed it to disk, and a
+/// failed commit is a [SecureStoreFailure], never success.
+///
 /// When the Keystore key is gone (for example after a restore without it),
 /// the plugin resets its own entries (`resetOnError`), and reading finds
 /// no record: Reconnect required, never a crash. Credentials can always be
