@@ -14,6 +14,9 @@ final class FileSecureStore implements SecureStore {
 
   final String path;
 
+  @override
+  bool get writesUnconfirmed => false;
+
   /// Windows refuses to rename over, or read, a file another process is
   /// renaming at that moment; such a clash is retried.
   static T _retry<T>(T Function() body) {

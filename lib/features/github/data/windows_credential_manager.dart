@@ -101,6 +101,11 @@ final class WindowsCredentialManager implements SecureStore {
   late final _CredFree _free;
   late final _GetLastError _lastError;
 
+  /// `CredWriteW` either replaces the credential or fails, with no
+  /// in-memory copy that could diverge from what Windows stored.
+  @override
+  bool get writesUnconfirmed => false;
+
   @override
   Future<String?> read(String name) async => using((Arena arena) {
     final Pointer<Pointer<_Credential>> out = arena<Pointer<_Credential>>();

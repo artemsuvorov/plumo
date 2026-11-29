@@ -1095,6 +1095,9 @@ public class FlutterSecureStorage {
                 KeyCipher cipher = storageCipherFactory.getCurrentKeyCipher(context);
                 cipher.deleteKey();
                 Log.i(TAG, "Deleted key from AndroidKeyStore");
+            } catch (DurableCommit.DurableWriteFailedException unconfirmed) {
+                // Plumo patch (PLUMO.md): not "may not exist"; stop the reset.
+                throw unconfirmed;
             } catch (Exception keyDeleteError) {
                 Log.w(TAG, "Failed to delete key from AndroidKeyStore (may not exist)", keyDeleteError);
             }
@@ -1360,6 +1363,11 @@ public class FlutterSecureStorage {
             ));
             return true; // Indicate that retry should be attempted
         } catch (Exception deleteError) {
+            if (deleteError instanceof DurableCommit.DurableWriteFailedException) {
+                // Plumo patch (PLUMO.md): an unconfirmed deletion is reported
+                // as such, not hidden behind the error that caused it.
+                throw (DurableCommit.DurableWriteFailedException) deleteError;
+            }
             Log.e(TAG, String.format(
                     "Failed to %s during error handling.",
                     (key != null) ? "delete data for key" : "delete all data"

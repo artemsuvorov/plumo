@@ -251,6 +251,119 @@ void main() {
     expect(provider().credentialsFor('https://github.com/o/r.git'), isNull);
   });
 
+  group('an unconfirmed write (owner, 2026-11-29)', () {
+    late _UnconfirmedStore unconfirmed;
+
+    GitHubCredentialProvider over(
+      SecureStore store, {
+      FutureOr<GitHubTokenPair> Function(String)? refresh,
+    }) => GitHubCredentialProvider(
+      userId: user,
+      credentials: GitHubCredentials(store),
+      lock: _InProcessLock(),
+      now: () => clock,
+      refresh: (String token) async {
+        refreshedWith.add(token);
+        return (refresh ?? onRefresh)(token);
+      },
+    );
+
+    setUp(() async {
+      unconfirmed = _UnconfirmedStore();
+      await GitHubCredentials(unconfirmed).save(
+        GitHubCredentialRecord(
+          userId: user,
+          tokens: pair('old', valid: Duration.zero),
+          generation: 3,
+        ),
+      );
+    });
+
+    test('a failed rotation leaves no token usable in this process, and '
+        'nothing deleted', () async {
+      unconfirmed.failRecordWrites = true;
+      final GitHubCredentialProvider c = over(unconfirmed);
+      final CredentialUnavailable first =
+          await c.prepare() as CredentialUnavailable;
+      expect(first.unconfirmed, isTrue);
+      expect(refreshedWith, <String>['ghr_old']);
+      // The unconfirmed pair is in the store's memory, as Android's
+      // preferences keep it, and is never handed out.
+      expect(unconfirmed.memory.values.join(), contains('ghu_new'));
+      expect(c.credentialsFor('https://github.com/o/r.git'), isNull);
+
+      // Another read or refresh in the same process uses nothing.
+      for (final bool force in <bool>[false, true]) {
+        final CredentialUnavailable again =
+            await c.prepare(force: force) as CredentialUnavailable;
+        expect(again.unconfirmed, isTrue);
+      }
+      final CredentialUnavailable other =
+          await over(unconfirmed).prepare() as CredentialUnavailable;
+      expect(other.unconfirmed, isTrue);
+      expect(refreshedWith, <String>['ghr_old']);
+      expect(c.credentialsFor('https://github.com/o/r.git'), isNull);
+      // Nothing was deleted: the record may have landed on disk.
+      expect(
+        unconfirmed.disk.keys,
+        contains(GitHubCredentials.recordName(user)),
+      );
+    });
+
+    test('a token held before the failure is not used after it', () async {
+      await GitHubCredentials(unconfirmed).save(
+        GitHubCredentialRecord(
+          userId: user,
+          tokens: pair('valid'),
+          generation: 4,
+        ),
+      );
+      final GitHubCredentialProvider c = over(unconfirmed);
+      expect(await c.prepare(), isA<CredentialReady>());
+      expect(c.credentialsFor('https://github.com/o/r.git'), isNotNull);
+      // Some other write of this process is not confirmed.
+      unconfirmed.failRecordWrites = true;
+      await expectLater(
+        GitHubCredentials(unconfirmed).save(
+          GitHubCredentialRecord(userId: 7, tokens: pair('x'), generation: 1),
+        ),
+        throwsA(isA<SecureStoreUnconfirmed>()),
+      );
+      expect(c.credentialsFor('https://github.com/o/r.git'), isNull);
+    });
+
+    test('after a restart, the disk decides: a new pair that landed is used '
+        'as it is', () async {
+      unconfirmed
+        ..failRecordWrites = true
+        ..landOnDisk = true;
+      await over(unconfirmed).prepare();
+      final _UnconfirmedStore restarted = unconfirmed.restart();
+      final CredentialReady ready =
+          await over(restarted).prepare() as CredentialReady;
+      expect(ready.accessToken, 'ghu_new');
+      expect(refreshedWith, <String>['ghr_old']); // No second refresh.
+      // The marker names the old generation: stale, so it is not an
+      // interrupted rotation, and the next refresh clears it.
+      expect((await GitHubCredentials(restarted).marker(user))!.generation, 3);
+    });
+
+    test('after a restart, an old pair that stayed is tried once, and '
+        'refused means Reconnect required', () async {
+      unconfirmed.failRecordWrites = true;
+      await over(unconfirmed).prepare();
+      final _UnconfirmedStore restarted = unconfirmed.restart();
+      final CredentialReconnectRequired lost =
+          await over(
+                restarted,
+                refresh: (_) => throw const RefreshRejected('rotated'),
+              ).prepare()
+              as CredentialReconnectRequired;
+      expect(lost.reason, ReconnectReason.lostDuringRefresh);
+      expect(refreshedWith, <String>['ghr_old', 'ghr_old']);
+    });
+  });
+
   test('a stale marker from a finished refresh is cleared', () async {
     await stored(pair('old', valid: Duration.zero), gen: 5);
     await credentials.setMarker(
@@ -444,6 +557,9 @@ final class _FailingWrites implements SecureStore {
   bool failRecordWrites = false;
 
   @override
+  bool get writesUnconfirmed => inner.writesUnconfirmed;
+
+  @override
   Future<String?> read(String name) => inner.read(name);
 
   @override
@@ -456,4 +572,56 @@ final class _FailingWrites implements SecureStore {
 
   @override
   Future<void> delete(String name) => inner.delete(name);
+}
+
+/// Models Android's shared preferences behind the patched plugin: a write
+/// changes memory first, then the commit may fail unconfirmed, landing on
+/// disk or not; from then on the store refuses every call until a restart
+/// reloads memory from disk.
+final class _UnconfirmedStore implements SecureStore {
+  final Map<String, String> memory = <String, String>{};
+  final Map<String, String> disk = <String, String>{};
+  bool failRecordWrites = false;
+  bool landOnDisk = false;
+  bool _stopped = false;
+
+  _UnconfirmedStore restart() => _UnconfirmedStore()
+    ..memory.addAll(disk)
+    ..disk.addAll(disk);
+
+  void _check() {
+    if (_stopped) {
+      throw const SecureStoreUnconfirmed('stopped until restart');
+    }
+  }
+
+  @override
+  bool get writesUnconfirmed => _stopped;
+
+  @override
+  Future<String?> read(String name) async {
+    _check();
+    return memory[name];
+  }
+
+  @override
+  Future<void> write(String name, String value) async {
+    _check();
+    memory[name] = value;
+    if (failRecordWrites && !name.endsWith('/refreshing')) {
+      if (landOnDisk) {
+        disk[name] = value;
+      }
+      _stopped = true;
+      throw const SecureStoreUnconfirmed('commit not confirmed');
+    }
+    disk[name] = value;
+  }
+
+  @override
+  Future<void> delete(String name) async {
+    _check();
+    memory.remove(name);
+    disk.remove(name);
+  }
 }

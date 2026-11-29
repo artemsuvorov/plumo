@@ -75,10 +75,18 @@ final class CredentialReconnectRequired extends CredentialPreparation {
 /// Not now: GitHub or secure storage could not be reached. Nothing was
 /// lost; a later attempt may work.
 final class CredentialUnavailable extends CredentialPreparation {
-  const CredentialUnavailable(this.message, {this.failure});
+  const CredentialUnavailable(
+    this.message, {
+    this.failure,
+    this.unconfirmed = false,
+  });
 
   final String message;
   final GitHubFailure? failure;
+
+  /// A credential write was not confirmed: no stored token is used until
+  /// the app restarts.
+  final bool unconfirmed;
 
   @override
   String toString() => 'CredentialUnavailable($message)';
@@ -132,6 +140,12 @@ final class GitHubCredentialProvider implements CredentialProvider {
   Credential? credentialsFor(String remoteUrl) {
     final GitHubTokenPair? held = _held;
     final Uri? url = Uri.tryParse(remoteUrl);
+    // A token read before an unconfirmed write came from the same store:
+    // none is used until the app restarts.
+    if (credentials.store.writesUnconfirmed) {
+      _held = null;
+      return null;
+    }
     if (held == null ||
         url == null ||
         url.scheme != 'https' ||
@@ -149,7 +163,11 @@ final class GitHubCredentialProvider implements CredentialProvider {
     try {
       final CredentialRead read = await credentials.load(userId);
       if (read is CredentialStoreUnavailable) {
-        return CredentialUnavailable(read.message);
+        _held = null;
+        return CredentialUnavailable(
+          read.message,
+          unconfirmed: read.unconfirmed,
+        );
       }
       if (read is! CredentialFound) {
         _held = null;
@@ -169,7 +187,11 @@ final class GitHubCredentialProvider implements CredentialProvider {
       }
       return await lock.hold(userId, () => _refreshLocked(record, force));
     } on SecureStoreFailure catch (e) {
-      return CredentialUnavailable(e.message);
+      _held = null;
+      return CredentialUnavailable(
+        e.message,
+        unconfirmed: e is SecureStoreUnconfirmed,
+      );
     }
   }
 
@@ -182,7 +204,7 @@ final class GitHubCredentialProvider implements CredentialProvider {
     if (again is! CredentialFound) {
       _held = null;
       return again is CredentialStoreUnavailable
-          ? CredentialUnavailable(again.message)
+          ? CredentialUnavailable(again.message, unconfirmed: again.unconfirmed)
           : const CredentialReconnectRequired(ReconnectReason.unreadable);
     }
     GitHubCredentialRecord record = again.record;
@@ -236,6 +258,15 @@ final class GitHubCredentialProvider implements CredentialProvider {
     );
     try {
       await credentials.save(record);
+    } on SecureStoreUnconfirmed catch (e) {
+      // Persistence unconfirmed: the new pair may or may not be on disk, so
+      // neither pair is trusted, nothing is deleted, and this process uses
+      // no stored token until a restart reads the disk again (owner,
+      // 2026-11-29). The marker stays: after the restart, a stored new pair
+      // is used as it is, and a stored old pair is tried once, as for any
+      // interrupted refresh.
+      _held = null;
+      return CredentialUnavailable(e.message, unconfirmed: true);
     } on SecureStoreFailure {
       // GitHub rotated, and the new pair could not be kept.
       _held = null;

@@ -22,9 +22,14 @@ abstract interface class SecureStore {
 
   /// Removes the entry; nothing happens when there is none.
   Future<void> delete(String name);
+
+  /// Whether an earlier write in this process was not confirmed, so that
+  /// nothing the store holds may be used until the app restarts
+  /// ([SecureStoreUnconfirmed]).
+  bool get writesUnconfirmed;
 }
 
-final class SecureStoreFailure implements Exception {
+class SecureStoreFailure implements Exception {
   const SecureStoreFailure(this.message);
 
   /// Never contains the value.
@@ -32,6 +37,18 @@ final class SecureStoreFailure implements Exception {
 
   @override
   String toString() => 'SecureStoreFailure($message)';
+}
+
+/// A write or deletion whose persistence the platform did not confirm. It
+/// may or may not be on disk, and the store's in-memory state may already
+/// hold it, so nothing the store says in this process can be trusted until
+/// the app restarts (owner, 2026-11-29). It is never proof that nothing was
+/// written.
+final class SecureStoreUnconfirmed extends SecureStoreFailure {
+  const SecureStoreUnconfirmed(super.message);
+
+  @override
+  String toString() => 'SecureStoreUnconfirmed($message)';
 }
 
 /// The one record of one GitHub account on this device: the whole token
@@ -133,9 +150,12 @@ final class CredentialMissing extends CredentialRead {
 
 /// The store could not be used at all.
 final class CredentialStoreUnavailable extends CredentialRead {
-  const CredentialStoreUnavailable(this.message);
+  const CredentialStoreUnavailable(this.message, {this.unconfirmed = false});
 
   final String message;
+
+  /// Because an earlier write was not confirmed ([SecureStoreUnconfirmed]).
+  final bool unconfirmed;
 }
 
 /// "A refresh was sent" (ADR-017, section 6): the generation and the time,
@@ -186,7 +206,10 @@ final class GitHubCredentials {
     try {
       text = await store.read(recordName(userId));
     } on SecureStoreFailure catch (e) {
-      return CredentialStoreUnavailable(e.message);
+      return CredentialStoreUnavailable(
+        e.message,
+        unconfirmed: e is SecureStoreUnconfirmed,
+      );
     }
     if (text == null) {
       return const CredentialMissing();
@@ -228,6 +251,9 @@ final class MemorySecureStore implements SecureStore {
 
   /// When set, every call fails with it.
   SecureStoreFailure? failure;
+
+  @override
+  bool get writesUnconfirmed => failure is SecureStoreUnconfirmed;
 
   @override
   Future<String?> read(String name) async {

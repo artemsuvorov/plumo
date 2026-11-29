@@ -825,8 +825,8 @@ Estimate: **5–8 weeks** (was 2–4). M5 turned "conflict detection and a basic
 **Goal:** remove manual Git configuration from the normal user journey. A user connects GitHub from inside Plumo, picks or creates a private repository, and syncs a vault over HTTPS, on Windows and Android, without a Git client, a personal access token, or a client secret.
 
 Status: **built on the `m7-github` branch (2026-11-29); not accepted.** The owner reviewed it on 2026-11-29 and did not accept the milestone, for two reasons, neither of which the passing test suite covers:
-1. **Android credential durability** violated the approved requirement that a rotated pair is persisted before it is handed out. **Fixed** by Plumo's patched copy of flutter_secure_storage (owner, 2026-11-29; "Android credential durability" below), and validated on the release build; for the owner's review.
-2. **The hosted end-to-end tests have not run.** They need the GitHub App registered and dedicated test credentials. **Still open.**
+1. **Android credential durability** violated the approved requirement that a rotated pair is persisted before it is handed out. **Fixed** by Plumo's patched copy of flutter_secure_storage (owner, 2026-11-29; "Android credential durability" below), with the unconfirmed-commit state the owner then asked for, and validated on the release build; for the owner's review. The owner found the core fix convincing, subject to that state.
+2. **The hosted end-to-end tests have not run.** They need the GitHub App registered and dedicated test credentials. **Still open,** and a separate blocker: M7 stays unaccepted until the GitHub App integration is tested against the real service, even once item 1 is accepted.
 
 Slices 0 to 10 are done (see "Acceptance as validated"). Plan approved by the owner (2026-11-29), its structure and all eight decisions, with the refinements below. Slices were built without per-slice approval. Nothing is pushed.
 
@@ -982,7 +982,16 @@ HostedTransportGate (composition root): Windows DLL hash; hosted remotes allowed
 - The plugin already runs every call on its own worker `HandlerThread`, so the blocking commit stays off the UI thread.
 - The backup migration (`migrateWithBackup`, off and never set by Plumo) is left as it is.
 - **Validated:** `credential_durability_harness.dart` kills the release app (SIGKILL; TerminateProcess on Windows) right after each successful step: save, rotation, a refresh marker, recovery with the stored token, recovery ending in Reconnect required, and the deletion. It passes on the ARM64 release build under translation from cleared app data three times in a row, and on the Windows x64 release build. With upstream 11.2.0 it fails at its first step. `secure_store_commit_failure_test.dart` makes the app's `shared_prefs` folder read-only, so that Android's commit really fails: a save and a delete fail, with no token in the message. With upstream, the failed save was reported as success. The restart harness's two-second delay is removed, and restart and app update pass without it.
-- **Limit of Android's API:** after a failed commit, the process's in-memory preferences may hold the unwritten value until it restarts; Plumo treats the failure as a failure and never relies on that value.
+- **`commit() == false` is persistence unconfirmed, not proof that nothing was written** (owner, 2026-11-29). Android has already changed the process's in-memory preferences, and the file may or may not hold the change. So:
+  - the patch reports it with a stable marker, also for a deletion made while handling another error, and never hides it behind that error;
+  - `AndroidSecureStore` turns it into `SecureStoreUnconfirmed` and, for the rest of the process, refuses every read, write, and deletion through any instance;
+  - the credential provider then hands out no token, not even one it read before, sends no further refresh, and deletes nothing, since the new pair may have landed;
+  - a restart reloads from disk and the disk decides: a new pair that landed is used as it is; an old pair with its marker is an interrupted rotation, tried once, and refused means Reconnect required.
+
+  Tested in the provider's unit tests (same process; after a restart with the new pair landed, or not), on the device in the same process (`secure_store_commit_failure_test.dart`, `secure_store_unconfirmed_rotation_test.dart`), and across a real restart (`credential_unconfirmed_harness.dart`).
+- **The backup migration is permanently excluded:** it runs only with `migrateWithBackup` during a change of cipher algorithm; Plumo pins it off and the default algorithms, a test keeps it so, and the patch must extend to it before that ever changes (`PLUMO.md`).
+- **Corruption recovery with `resetOnError`:** a stored value with corrupted ciphertext is reset to no record without a crash, and the reset is on disk after a restart; a corrupted wrapped app key resets the store's data and keys, and storing works again with a new key (`credential_corruption_harness.dart`, release, across restarts).
+- **Process crashes, not power loss:** the kill tests show resilience against process termination at every step. They are not a guarantee against sudden power loss, which depends on Android's file system and the device (owner, 2026-11-29).
 - **The GitHub sources were not re-read** (slice 0): docs.github.com is not reachable from the development environment.
 
 **Limitations kept:** ARM64 under translation, not hardware (M8); Android trusts only the bundled roots; WinHTTP behind a proxy not tested (no proxy here); manual sync only.
