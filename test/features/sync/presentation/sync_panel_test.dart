@@ -4,6 +4,7 @@ import 'package:plumo/features/sync/application/sync_services.dart';
 import 'package:plumo/features/sync/application/sync_step.dart';
 import 'package:plumo/features/sync/application/vault_sync.dart';
 import 'package:plumo/features/sync/presentation/sync_panel.dart';
+import 'package:plumo/features/vaults/domain/vault.dart';
 
 import '../../../support/plumo_test_theme.dart';
 import '../support/git_fixtures.dart';
@@ -93,6 +94,80 @@ void main() {
     await tester.pump();
 
     expect(find.text('Up to date'), findsOneWidget);
+    expect(find.text('Sync'), findsOneWidget);
+  });
+
+  testWidgets('an unbound vault offers to set sync up, and so does the next '
+      'one; a bound vault does not', (WidgetTester tester) async {
+    final SyncDevice b = fixture.device('b');
+    final SyncDevice c = fixture.device('c');
+    final SyncServices unbound = SyncServices(
+      bindings: b.bindings,
+      records: b.records,
+      backends: b.backends,
+      vaults: b,
+    );
+    addTearDown(unbound.stopAll);
+    await tester.runAsync(() async {
+      await unbound.attach(b.vault.id, b.storage, b.hooks);
+      await unbound.attach(c.vault.id, c.storage, c.hooks);
+    });
+    // The offer is found from files on disk: real time, bounded.
+    Future<void> settle(WidgetTester tester) async {
+      for (
+        int i = 0;
+        i < 50 && find.textContaining('Set up').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+    }
+
+    final List<VaultId> offered = <VaultId>[];
+    Widget panel(VaultId vault) => MaterialApp(
+      theme: plumoTestTheme,
+      home: SyncScope(
+        services: unbound,
+        setUp: (VaultId v, VoidCallback onDone) {
+          offered.add(v);
+          return Text('Set up sync for ${v.value}');
+        },
+        child: Scaffold(body: SyncPanel(vault: vault)),
+      ),
+    );
+
+    await tester.pumpWidget(panel(b.vault.id));
+    await settle(tester);
+    expect(find.text('Set up sync for ${b.vault.id.value}'), findsOneWidget);
+
+    // Another unbound vault in the same panel: checked again, its own offer.
+    await tester.pumpWidget(panel(c.vault.id));
+    await settle(tester);
+    expect(find.text('Set up sync for ${c.vault.id.value}'), findsOneWidget);
+    expect(find.text('Set up sync for ${b.vault.id.value}'), findsNothing);
+  });
+
+  testWidgets('a bound vault shows its sync, not the offer', (
+    WidgetTester tester,
+  ) async {
+    await tester.runAsync(
+      () => services.attach(a.vault.id, a.storage, a.hooks),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: plumoTestTheme,
+        home: SyncScope(
+          services: services,
+          setUp: (VaultId v, VoidCallback onDone) => const Text('offer'),
+          child: Scaffold(body: SyncPanel(vault: a.vault.id)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('offer'), findsNothing);
     expect(find.text('Sync'), findsOneWidget);
   });
 }

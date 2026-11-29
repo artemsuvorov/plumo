@@ -168,6 +168,11 @@ class _SyncPanelState extends State<SyncPanel> {
   /// Whether sync can be set up on this vault, which has no binding.
   bool _canSetUp = false;
 
+  /// The vault the panel last bound to. A vault without sync has no
+  /// [VaultSync] before or after, so the sync alone cannot tell a new
+  /// vault, or the first build, from an unchanged one.
+  VaultId? _boundTo;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -184,11 +189,15 @@ class _SyncPanelState extends State<SyncPanel> {
 
   void _bind() {
     final VaultSync? sync = SyncScope.maybeOf(context)?.of(widget.vault);
-    if (identical(sync, _sync)) {
+    if (identical(sync, _sync) && _boundTo == widget.vault) {
       return;
     }
     _unbind();
     _sync = sync;
+    _boundTo = widget.vault;
+    // Offers belong to the vault they were found for.
+    _relink = null;
+    _canSetUp = false;
     if (sync == null) {
       unawaited(_offerRelink());
     } else {
