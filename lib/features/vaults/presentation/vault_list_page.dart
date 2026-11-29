@@ -144,15 +144,33 @@ class _VaultListPageState extends State<VaultListPage> {
   Widget _buildList(List<VaultSummary> vaults) {
     final String? notice = widget.storageNotice;
     final PlumoDensity density = PlumoDensity.of(context);
+    final SyncScope? sync = SyncScope.scopeOf(context);
+    final Future<Vault?> Function(BuildContext)? importVault =
+        sync?.importVault;
     return ListView(
       padding: const EdgeInsets.only(bottom: floatingActionClearance),
       children: <Widget>[
         if (notice != null)
           NoticeBar(tone: NoticeTone.warning, message: notice),
         if (vaults.isEmpty && !_creating)
-          const Padding(
-            padding: EdgeInsets.all(Space.xxl),
-            child: Center(child: Text('No vaults yet')),
+          Padding(
+            padding: const EdgeInsets.all(Space.xxl),
+            child: Column(
+              children: <Widget>[
+                const Text('No vaults yet'),
+                // An empty installation can get its vault at once (F4).
+                if (importVault != null) ...<Widget>[
+                  const SizedBox(height: Space.m),
+                  FilledButton.icon(
+                    onPressed: () => unawaited(_import(importVault)),
+                    icon: const Icon(PlumoIcons.sync),
+                    label: Text(sync!.importLabel),
+                  ),
+                  const SizedBox(height: Space.xs),
+                  const Text('or create a new vault with +'),
+                ],
+              ],
+            ),
           )
         else
           const SectionLabel('Vaults'),
@@ -176,8 +194,34 @@ class _VaultListPageState extends State<VaultListPage> {
             onOpen: () => _open(summary),
             onRemove: () => _confirmRemove(summary.vault),
           ),
+        if (importVault != null && vaults.isNotEmpty)
+          ListTile(
+            leading: const Icon(PlumoIcons.sync),
+            title: Text(sync!.importLabel),
+            onTap: () => unawaited(_import(importVault)),
+          ),
       ],
     );
+  }
+
+  /// Gets a remote vault as a new vault here, then opens it (F4).
+  Future<void> _import(
+    Future<Vault?> Function(BuildContext) importVault,
+  ) async {
+    final Vault? vault = await importVault(context);
+    if (vault == null || !mounted) {
+      return;
+    }
+    if (_viewModel.state case VaultListLoaded(
+      :final List<VaultSummary> vaults,
+    )) {
+      final VaultSummary? summary = vaults
+          .where((VaultSummary s) => s.vault.id == vault.id)
+          .firstOrNull;
+      if (summary != null) {
+        await _open(summary);
+      }
+    }
   }
 
   Future<String?> _create(String name) async {

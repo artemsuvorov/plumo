@@ -389,6 +389,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
   }
 
+  /// Gets a remote vault as a new vault here, then opens it (F4).
+  Future<void> _import(
+    Future<Vault?> Function(BuildContext) importVault,
+  ) async {
+    final Vault? vault = await importVault(context);
+    if (vault != null && mounted) {
+      await _openVaultWithId(vault.id);
+    }
+  }
+
   Future<void> _openVaultWithId(VaultId id) async {
     await _vaults.load();
     for (final VaultSummary summary in _summaries) {
@@ -1307,6 +1317,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             onOpen: (VaultSummary v) => unawaited(_openVault(v)),
             onNewVault: () => setState(() => _creatingVault = true),
             onOpenFolder: () => unawaited(_addFolder(widget.pickDirectory!)),
+            importLabel: SyncScope.scopeOf(context)?.importLabel,
+            onImport: switch (SyncScope.scopeOf(context)?.importVault) {
+              final Future<Vault?> Function(BuildContext) importVault =>
+                () => unawaited(_import(importVault)),
+              null => null,
+            },
             onRemove: (VaultSummary v) => unawaited(_removeVault(v)),
             onHideSidebar: _narrow ? null : _toggleSidebar,
           ),
@@ -1627,6 +1643,15 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                   icon: const Icon(PlumoIcons.folderOpen),
                   label: const Text('Open folder'),
                 ),
+              if (SyncScope.scopeOf(context) case SyncScope(
+                :final Future<Vault?> Function(BuildContext) importVault,
+                :final String importLabel,
+              ))
+                OutlinedButton.icon(
+                  onPressed: () => unawaited(_import(importVault)),
+                  icon: const Icon(PlumoIcons.sync),
+                  label: Text(importLabel),
+                ),
             ],
           ),
         ],
@@ -1715,6 +1740,8 @@ class _VaultSwitcher extends StatelessWidget {
     required this.onOpen,
     required this.onNewVault,
     required this.onOpenFolder,
+    required this.importLabel,
+    required this.onImport,
     required this.onRemove,
     required this.onHideSidebar,
   });
@@ -1725,6 +1752,10 @@ class _VaultSwitcher extends StatelessWidget {
   final ValueChanged<VaultSummary> onOpen;
   final VoidCallback onNewVault;
   final VoidCallback onOpenFolder;
+
+  /// Gets a remote vault as a new vault here (F4); null without a provider.
+  final String? importLabel;
+  final VoidCallback? onImport;
   final ValueChanged<VaultSummary> onRemove;
   final VoidCallback? onHideSidebar;
 
@@ -1768,6 +1799,12 @@ class _VaultSwitcher extends StatelessWidget {
                       leadingIcon: const Icon(PlumoIcons.folderOpen),
                       onPressed: onOpenFolder,
                       child: const Text('Open folder…'),
+                    ),
+                  if (onImport != null)
+                    MenuItemButton(
+                      leadingIcon: const Icon(PlumoIcons.sync),
+                      onPressed: onImport,
+                      child: Text('${importLabel!}…'),
                     ),
                   const Divider(),
                 ],

@@ -15,6 +15,8 @@ import '../features/vaults/domain/vault.dart';
 import '../features/github/application/github_remote_directory.dart';
 import '../features/sync/application/sync_setup.dart';
 import '../features/github/presentation/github_scope.dart';
+import '../features/github/presentation/import_vault.dart';
+import '../features/sync/application/vault_import.dart';
 import '../features/github/presentation/set_up_sync.dart';
 import '../features/sync/application/note_sync_hooks.dart';
 import '../features/sync/application/sync_services.dart';
@@ -146,6 +148,37 @@ class _PlumoAppState extends State<PlumoApp> {
   /// Setting sync up with GitHub's discovery port (F5), made once.
   SyncSetup? _setup;
 
+  SyncSetup _setupFor(
+    SyncServices sync,
+    ({GitHubAccounts accounts, GitHubRemoteDirectory directory}) github,
+  ) => _setup ??= SyncSetup(sync: sync, directory: github.directory);
+
+  /// Imports through the app's own vault list, so that a new vault is
+  /// created, listed, and opened as any other (F4).
+  VaultImport _importerFor(
+    SyncServices sync,
+    ({GitHubAccounts accounts, GitHubRemoteDirectory directory}) github,
+  ) => VaultImport(
+    setup: _setupFor(sync, github),
+    bindings: sync.bindings,
+    vaultNames: () async => <String>[
+      for (final VaultSummary s in await widget.vaultService.listVaults())
+        s.vault.name,
+    ],
+    create: (String name) async => switch (await _vaults.createVault(name)) {
+      VaultActionDone<Vault>(:final Vault value) => value,
+      VaultActionFailed<Vault>(:final String message) =>
+        throw VaultImportRejected(message),
+    },
+    open: (VaultId id) async {
+      if (await _vaults.openVault(id) case VaultActionFailed<Object?>(
+        :final String message,
+      )) {
+        throw VaultImportRejected(message);
+      }
+    },
+  );
+
   /// Marks of the vault shown, above every route (M6).
   final VaultMarksController _marks = VaultMarksController();
 
@@ -246,6 +279,11 @@ class _PlumoAppState extends State<PlumoApp> {
                       SetUpSyncOffer(vault: vault, onDone: onDone),
             // Offered right after a vault is created (M7).
             providerName: github == null ? null : 'GitHub',
+            // A vault that exists on GitHub, as a new vault here (F4).
+            importVault: githubReady
+                ? (BuildContext context) =>
+                      importVaultFromGitHub(context, _importerFor(sync, github))
+                : null,
             offerSetUp: githubReady
                 ? (BuildContext context, VaultId id) async {
                     final Vault? vault = await vaultOf(id);
@@ -259,10 +297,7 @@ class _PlumoAppState extends State<PlumoApp> {
                 : GitHubScope(
                     accounts: github.accounts,
                     directory: github.directory,
-                    setup: _setup ??= SyncSetup(
-                      sync: sync,
-                      directory: github.directory,
-                    ),
+                    setup: _setupFor(sync, github),
                     openUrl: opener,
                     vaultOf: vaultOf,
                     child: marked,

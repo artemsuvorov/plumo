@@ -23,6 +23,7 @@ class SyncScope extends InheritedWidget {
     this.setUp,
     this.offerSetUp,
     this.providerName,
+    this.importVault,
     required super.child,
   });
 
@@ -40,6 +41,17 @@ class SyncScope extends InheritedWidget {
   /// sync itself names none.
   final String? providerName;
 
+  /// Gets a vault that exists remotely as a new vault here (F4): the
+  /// vault, created and downloaded, or null. Null when no provider is
+  /// configured.
+  final Future<Vault?> Function(BuildContext context)? importVault;
+
+  /// What the import action says, such as "Get a vault from GitHub".
+  String get importLabel => switch (providerName) {
+    final String name => 'Get a vault from $name',
+    null => 'Get a synced vault',
+  };
+
   static SyncServices? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SyncScope>()?.services;
 
@@ -51,7 +63,8 @@ class SyncScope extends InheritedWidget {
       services != oldWidget.services ||
       setUp != oldWidget.setUp ||
       offerSetUp != oldWidget.offerSetUp ||
-      providerName != oldWidget.providerName;
+      providerName != oldWidget.providerName ||
+      importVault != oldWidget.importVault;
 }
 
 /// After [vault] was created: offers to set sync up on it, when a provider
