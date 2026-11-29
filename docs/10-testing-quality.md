@@ -133,8 +133,7 @@ Use local bare repositories and multiple local clones to model multiple devices 
 GitHub API tests should use a mock HTTP server for deterministic provider behavior. Keep a small optional smoke-test path against a private test repository for real interoperability.
 
 #### Authentication and secure storage
-- OAuth callback parsing and validation.
-- State/nonce/PKCE handling according to the chosen flow.
+- Device-flow states, intervals, expiry, cancellation, and every error code (ADR-017; there is no OAuth callback, D-05).
 - Token save/load/delete and reauthorization states.
 - No token or secret in logs/errors.
 - Revoked/expired authorization leaves local note editing available.
@@ -260,6 +259,16 @@ tools/run_network_integration_tests.sh <device id>
 ```
 
 It runs each through `flutter drive --debug --no-enable-dart-profiling`. In a debug build the Dart VM's sampling profiler interrupts libgit2's socket calls on Android, and every network attempt fails at once with EINTR ("Interrupted system call"), TLS checks included, so they would pass or fail for the wrong reason. With the profiler off, they behave as in a release build. Release builds have no profiler and are validated separately; profile builds with sampling on are not used for these tests, and the app has no workaround for EINTR. On Windows, `flutter test` would work, but the same script runs there for one invocation everywhere.
+
+**Release-build checks of hosted transport and credentials** (M7, 2026-11-29). Flutter Driver does not run release builds, so these are app entry points of their own, like the kill harness. `integration_test_network/transport_release_harness.dart` runs the stall matrix through the worker, an untrusted certificate, github.com over TLS, the REST client's own trust, and the hosted-transport gate, and prints `PLUMO_RELEASE` lines (and writes a results file on Windows). `integration_test_network/credential_restart_harness.dart` writes a test credential on its first launch and checks and deletes it on the second; reinstalling the APK between the two is an app update.
+
+```
+flutter build windows --release -t integration_test_network/transport_release_harness.dart
+build\windows\x64\runner\Release\plumo.exe results.json
+PLUMO_ABI=arm64-v8a flutter build apk --release --target-platform android-arm64 -t integration_test_network/transport_release_harness.dart
+```
+
+**Hosted GitHub checks** (M7). `test/hosted/github_hosted_test.dart` runs against github.com only with dedicated, disposable test credentials in a git-ignored file named by `PLUMO_TEST_GITHUB_SECRETS`, and skips otherwise; the file's header says what it holds. It rotates the refresh token and writes the new one back first. The repositories it creates must be removed by hand: Plumo has no permission to delete them.
 
 On Windows, host tests load Plumo's patched libgit2 (`native/libgit2-windows/`) through `test/flutter_test_config.dart`, as the app ships it; `test/features/sync/data/git/patched_libgit2_test.dart` checks that they do.
 

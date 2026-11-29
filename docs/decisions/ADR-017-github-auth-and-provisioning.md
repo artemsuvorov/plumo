@@ -222,6 +222,10 @@ UI (Connect, picker, status)  -> SyncAccountController (view model)
 - `scope=offline_access` accepted by the device-code endpoint, and a refresh token returned (section 1).
 - **Test credentials** (owner, 2026-11-29): a dedicated, disposable test GitHub account, its own installation, and disposable repositories. Developer tokens and refresh tokens for tests come from an environment variable or a git-ignored file, are read only by test code, and never appear in Git, logs, URLs, or fixtures.
 
+### Status of these validations (2026-11-29)
+
+Validated on release builds of both targets: the hosted-transport gate, TLS to github.com and api.github.com, the stall matrix, the secure-storage adapters across a restart (and an app update on Android), and the refresh rules against a fake GitHub, with real processes and a real kill. Not yet validated, because no GitHub App is registered: everything that needs GitHub itself (Git with a `ghu_` token, repository creation, the default branch, rotation, `X-Accepted-GitHub-Permissions`, revoke, uninstall). `test/hosted/github_hosted_test.dart` runs those once test credentials exist. On Android, flutter_secure_storage persists asynchronously (`apply()`); see `docs/09-milestones.md`, M7, "Found in slice 10".
+
 ## Open decisions
 
 1. **Remote layout default — decided (owner, 2026-11-29): one private repository per vault.** The installation grants Contents write per repository, so a separate repository is the only access boundary GitHub enforces, and on a new device the repository's name tells the user which vault it is. A shared repository with a branch per vault stays possible in the data model, with no UI in M7; how a new device lists vaults on it stays open (ADR-015, "Later").
