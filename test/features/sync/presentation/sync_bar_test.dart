@@ -46,6 +46,20 @@ final class _FakeSync implements SyncControls {
     return outcome;
   }
 
+  int checks = 0;
+
+  @override
+  Future<SyncOutcome> check() async {
+    checks++;
+    const SyncOutcome outcome = SyncChecked(
+      localChanges: false,
+      unpublished: false,
+      incoming: true,
+    );
+    set(const SyncIdle(last: outcome));
+    return outcome;
+  }
+
   @override
   bool cancel() {
     cancels++;
@@ -119,6 +133,96 @@ void main() {
       expect(t.detail, pushNotCancellable);
       expect(const SyncRunning(pushStarted: true).canCancel, isFalse);
       expect(const SyncRunning().canCancel, isTrue);
+    });
+
+    // Truthful, timestamped statuses (owner, 2026-11-29): never "Up to
+    // date", always when it was true.
+    group('times', () {
+      final DateTime now = DateTime(2026, 11, 29, 15, 30);
+      final SyncTimes times = SyncTimes(
+        syncedAt: DateTime(2026, 11, 29, 10, 42).toUtc(),
+        checkedAt: DateTime(2026, 11, 29, 15, 5).toUtc(),
+      );
+
+      test('when is said in local time, never relative', () {
+        expect(describeWhen(DateTime(2026, 11, 29, 9, 5), now), 'at 09:05');
+        expect(
+          describeWhen(DateTime(2026, 11, 28, 23, 59), now),
+          'yesterday at 23:59',
+        );
+        expect(
+          describeWhen(DateTime(2026, 3, 2, 8, 0), now),
+          'on 2 Mar at 08:00',
+        );
+        expect(
+          describeWhen(DateTime(2025, 3, 2, 8, 0), now),
+          'on 2 Mar 2025 at 08:00',
+        );
+      });
+
+      test('a sync says when it synced', () {
+        expect(
+          syncStatusText(
+            SyncIdle(last: const SyncDone(), times: times),
+            now: now,
+          ).headline,
+          'Synced at 10:42',
+        );
+      });
+
+      test('a check in sync says when it checked', () {
+        final SyncStatusText t = syncStatusText(
+          SyncIdle(
+            last: const SyncChecked(
+              localChanges: false,
+              unpublished: false,
+              incoming: false,
+            ),
+            times: times,
+          ),
+          now: now,
+        );
+        expect(t.headline, 'In sync, checked at 15:05');
+        expect(t.detail, 'Last synced at 10:42.');
+      });
+
+      test('edits here say since when nothing was synced', () {
+        final SyncStatusText t = syncStatusText(
+          SyncIdle(last: const SyncDone(), localChanges: true, times: times),
+          now: now,
+        );
+        expect(t.headline, notSyncedYet);
+        expect(t.detail, contains('Last synced at 10:42.'));
+      });
+
+      test('after a restart, only what is known, and since when', () {
+        expect(
+          syncStatusText(SyncIdle(times: times), now: now).headline,
+          'Last synced at 10:42',
+        );
+        expect(
+          syncStatusText(const SyncIdle(), now: now).headline,
+          'Not synced yet',
+        );
+      });
+
+      test('changes on both sides are named', () {
+        expect(
+          syncStatusText(
+            SyncIdle(
+              last: const SyncChecked(
+                localChanges: true,
+                unpublished: false,
+                incoming: true,
+              ),
+              localChanges: true,
+              times: times,
+            ),
+            now: now,
+          ).headline,
+          'Changes here and on the server',
+        );
+      });
     });
 
     test('changes not synced yet, whatever the last outcome', () {
@@ -202,7 +306,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fake.syncs, <bool>[false]);
-      expect(find.text('Up to date'), findsOneWidget);
+      expect(find.text('Synced'), findsOneWidget);
+    });
+
+    testWidgets('Check now compares only, and says what is waiting', (
+      WidgetTester tester,
+    ) async {
+      await pump(tester);
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+      expect(fake.checks, 1);
+      expect(fake.syncs, isEmpty, reason: 'a check never syncs');
+      expect(find.text('New changes are waiting'), findsOneWidget);
     });
 
     testWidgets('while fetching, Cancel works', (WidgetTester tester) async {

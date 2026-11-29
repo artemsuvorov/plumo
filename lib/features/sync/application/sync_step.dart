@@ -75,6 +75,39 @@ sealed class SyncOutcome {
   const SyncOutcome();
 }
 
+/// Check now (owner, 2026-11-29): this device's files and the remote were
+/// compared. Nothing was pushed, merged, recorded, or written to the vault;
+/// only the remote's revision was fetched into the history.
+final class SyncChecked extends SyncOutcome {
+  const SyncChecked({
+    required this.localChanges,
+    required this.unpublished,
+    required this.incoming,
+    this.remoteMissing = false,
+  });
+
+  /// Files here differ from what sync last recorded.
+  final bool localChanges;
+
+  /// This device recorded revisions the remote does not have yet.
+  final bool unpublished;
+
+  /// The remote has revisions this device does not have yet.
+  final bool incoming;
+
+  /// The remote no longer holds the vault it held.
+  final bool remoteMissing;
+
+  /// Both sides hold the same notes.
+  bool get inSync =>
+      !localChanges && !unpublished && !incoming && !remoteMissing;
+
+  @override
+  String toString() =>
+      'SyncChecked(local: $localChanges, unpublished: $unpublished, '
+      'incoming: $incoming${remoteMissing ? ', remote missing' : ''})';
+}
+
 /// The step finished: integrated what came in (if anything) and published.
 final class SyncDone extends SyncOutcome {
   const SyncDone({this.report, this.push});
@@ -1783,6 +1816,71 @@ final class SyncStep {
   /// Whether this device holds changes the remote may not have:
   /// "committed locally, not yet synced". True after a push whose outcome
   /// is uncertain, until a later sync settles it.
+  /// Check now (owner, 2026-11-29): compares this device's files with
+  /// the last revision, and fetches the remote's revision to compare with
+  /// it. Never pushes, merges, records, settles an uncertain push, or
+  /// writes to the vault; the same gates as a sync come first.
+  Future<SyncOutcome> check(
+    SyncBinding binding, {
+    TransferCancellation? cancellation,
+  }) async {
+    final BindingReadiness ready = await safety.readiness(binding);
+    if (ready is! BindingReady) {
+      return SyncNotStarted(SyncStopReason.notReady, ready);
+    }
+    if (binding.historySetAside != null) {
+      return const SyncNotStarted(SyncStopReason.historyNotIntact);
+    }
+    final HistoryState history = await safety.history(binding);
+    if (history is! HistoryIntact) {
+      return SyncNotStarted(SyncStopReason.historyNotIntact, history);
+    }
+    final SyncBackend backend = await backends.open(binding);
+    try {
+      final Revision? tip = await backend.revisionOf(binding.target);
+      if (tip == null) {
+        return const SyncNotStarted(SyncStopReason.noHistory);
+      }
+      final bool local = (await backend.changes()).any(
+        (WorkingChange c) => isSyncedPath(c.path),
+      );
+      final Object fetchedOrStop = await _fetchWithAccess(
+        binding,
+        backend,
+        binding.target,
+        cancellation,
+      );
+      if (fetchedOrStop is SyncOutcome) {
+        return fetchedOrStop;
+      }
+      final Revision? remote;
+      switch (fetchedOrStop as FetchOutcome) {
+        case Fetched(remote: final Revision? r):
+          remote = r;
+        case FetchCancelled():
+          return const SyncCancelled();
+        case FetchFailed(:final TransportFailure failure):
+          return SyncTransportFailed(failure);
+      }
+      final bool unpublished =
+          binding.uncertainPush != null || tip.id != binding.lastPushed;
+      bool incoming = false;
+      if (remote != null && remote.id != tip.id) {
+        // The remote is ahead or apart unless it is an ancestor of this
+        // device's tip.
+        incoming = (await backend.mergeBase(tip, remote))?.id != remote.id;
+      }
+      return SyncChecked(
+        localChanges: local,
+        unpublished: unpublished,
+        incoming: incoming,
+        remoteMissing: remote == null && binding.lastPushed != null,
+      );
+    } finally {
+      await backend.close();
+    }
+  }
+
   /// Whether a synced path on disk differs from the binding's last
   /// revision: changes made here, by Plumo or another editor, that no sync
   /// has recorded yet (F3, owner, 2026-11-29). Reads only.

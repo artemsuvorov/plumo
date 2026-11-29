@@ -306,6 +306,40 @@ final class RecordUnreadable extends RecordRead {
 }
 
 /// Where a binding's record, its versions, and its last report live.
+/// When this device last finished a sync and last checked, kept across
+/// restarts so the status can say it truthfully (owner, 2026-11-29). UTC.
+final class SyncTimes {
+  const SyncTimes({this.syncedAt, this.checkedAt});
+
+  /// The last step that ended with both sides holding the same revision.
+  final DateTime? syncedAt;
+
+  /// The last time both sides were compared: by Check now or by a sync.
+  final DateTime? checkedAt;
+
+  static const SyncTimes none = SyncTimes();
+
+  List<int> encode() => utf8.encode(
+    '${jsonEncode(<String, Object?>{'format': 1, 'syncedAt': syncedAt?.toUtc().toIso8601String(), 'checkedAt': checkedAt?.toUtc().toIso8601String()})}\n',
+  );
+
+  /// Unreadable times are no times: they are a hint for the status, never
+  /// what sync decides by.
+  static SyncTimes decode(List<int> bytes) {
+    try {
+      final Map<String, Object?> m =
+          jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+      DateTime? at(String key) => switch (m[key]) {
+        final String s => DateTime.tryParse(s)?.toUtc(),
+        _ => null,
+      };
+      return SyncTimes(syncedAt: at('syncedAt'), checkedAt: at('checkedAt'));
+    } on Object {
+      return none;
+    }
+  }
+}
+
 abstract interface class SyncRecordStore {
   Future<RecordRead> load(String bindingId);
 
@@ -319,6 +353,10 @@ abstract interface class SyncRecordStore {
   Future<void> saveReport(String bindingId, SyncReport report);
 
   Future<SyncReport?> lastReport(String bindingId);
+
+  Future<void> saveTimes(String bindingId, SyncTimes times);
+
+  Future<SyncTimes> times(String bindingId);
 
   /// Removes the record and its versions; the report stays.
   Future<void> delete(String bindingId);

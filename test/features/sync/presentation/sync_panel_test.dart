@@ -93,7 +93,7 @@ void main() {
     await tester.runAsync(() => sync.sync());
     await tester.pump();
 
-    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.textContaining('Synced at'), findsOneWidget);
     expect(find.text('Sync'), findsOneWidget);
   });
 

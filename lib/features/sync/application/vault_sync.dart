@@ -12,6 +12,7 @@ import 'conflict_state.dart';
 import '../domain/remote_transport.dart';
 import '../domain/sync_binding.dart';
 import '../domain/sync_record.dart';
+
 import '../../vaults/domain/vault.dart';
 import 'sync_step.dart';
 
@@ -26,6 +27,7 @@ final class SyncIdle extends SyncActivity {
     this.last,
     this.unpublished = false,
     this.localChanges = false,
+    this.times = SyncTimes.none,
   });
 
   /// How the last step on this device in this session ended; null before
@@ -39,13 +41,23 @@ final class SyncIdle extends SyncActivity {
   /// taken yet (F3, owner, 2026-11-29), kept live as they are made.
   final bool localChanges;
 
+  /// When this device last synced and last checked, across restarts.
+  final SyncTimes times;
+
   /// Whether anything here is not on the remote yet.
   bool get notSynced => unpublished || localChanges;
 }
 
 /// A step is running.
 final class SyncRunning extends SyncActivity {
-  const SyncRunning({this.pushStarted = false, this.cancelRequested = false});
+  const SyncRunning({
+    this.pushStarted = false,
+    this.cancelRequested = false,
+    this.checking = false,
+  });
+
+  /// Check now runs: it compares, and changes nothing.
+  final bool checking;
 
   /// The native push has started: from now on it cannot be cancelled, and
   /// it runs to its own end (owner, 2026-11-25).
@@ -64,6 +76,9 @@ abstract interface class SyncControls {
   SyncActivity get activity;
   Stream<SyncActivity> get changes;
   Future<SyncOutcome> sync({bool massDeletionConfirmed});
+
+  /// Check now: compares both sides without changing anything.
+  Future<SyncOutcome> check();
   bool cancel();
   Future<void> retryBlocked();
 
@@ -85,7 +100,8 @@ final class VaultSync implements SyncControls {
     required this._step,
     required this.storage,
     required this.hooks,
-  }) {
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now {
     // Live: an edit shows as not synced at once, without asking Git
     // (F3); a change sync cannot judge by its path is checked exactly.
     _watch = storage.changes.listen(_changed);
@@ -109,6 +125,9 @@ final class VaultSync implements SyncControls {
   Future<SyncOutcome>? _running;
   bool _closed = false;
   late final StreamSubscription<VaultChange> _watch;
+  final DateTime Function() _now;
+  SyncTimes _times = SyncTimes.none;
+  bool _timesLoaded = false;
 
   // What the idle state shows, kept so that a live change re-emits it.
   SyncOutcome? _last;
@@ -120,7 +139,38 @@ final class VaultSync implements SyncControls {
     _last = last ?? _last;
     _published = !(unpublished ?? !_published);
     _local = local ?? _local;
-    _set(SyncIdle(last: _last, unpublished: !_published, localChanges: _local));
+    _set(
+      SyncIdle(
+        last: _last,
+        unpublished: !_published,
+        localChanges: _local,
+        times: _times,
+      ),
+    );
+  }
+
+  Future<void> _loadTimes(SyncBinding b) async {
+    if (_timesLoaded) {
+      return;
+    }
+    _timesLoaded = true;
+    try {
+      _times = await records.times(b.bindingId);
+    } on Object {
+      _times = SyncTimes.none;
+    }
+  }
+
+  /// Records when both sides were last compared, and synced; a failure
+  /// to write is only a missing hint, never a sync failure.
+  Future<void> _stamp(SyncBinding b, {required bool synced}) async {
+    final DateTime at = _now().toUtc();
+    _times = SyncTimes(syncedAt: synced ? at : _times.syncedAt, checkedAt: at);
+    try {
+      await records.saveTimes(b.bindingId, _times);
+    } on Object {
+      // Shown this session; lost at restart.
+    }
   }
 
   void _changed(VaultChange change) {
@@ -319,6 +369,43 @@ final class VaultSync implements SyncControls {
     return started.whenComplete(() => _running = null);
   }
 
+  /// Check now (owner, 2026-11-29): scans this device's files and fetches
+  /// the remote's state; never pushes, merges, or changes a note. Joins a
+  /// running sync instead of racing it.
+  @override
+  Future<SyncOutcome> check() {
+    final Future<SyncOutcome>? running = _running;
+    if (running != null) {
+      return running;
+    }
+    return _serial(() async {
+      final SyncBinding? b = await binding();
+      if (b == null) {
+        throw StateError('$vault is not bound');
+      }
+      await _loadTimes(b);
+      final TransferCancellation c = _cancellation = TransferCancellation();
+      _set(const SyncRunning(checking: true));
+      SyncOutcome outcome;
+      try {
+        outcome = await _step().check(b, cancellation: c);
+      } finally {
+        _cancellation = null;
+      }
+      if (outcome is SyncChecked) {
+        await _stamp(b, synced: false);
+        _idle(
+          last: outcome,
+          unpublished: outcome.unpublished,
+          local: outcome.localChanges,
+        );
+      } else {
+        _idle(last: outcome);
+      }
+      return outcome;
+    });
+  }
+
   /// Asks the running step to stop. False when nothing can be cancelled
   /// now: no step runs, or its push has started.
   @override
@@ -402,11 +489,16 @@ final class VaultSync implements SyncControls {
       _cancellation = null;
     }
     final SyncBinding? after = await binding();
-    _idle(
-      last: outcome,
-      unpublished: after != null && await _unpublished(after),
-      local: after != null && await _localChanges(after),
-    );
+    final bool unpublished = after != null && await _unpublished(after);
+    final bool local = after != null && await _localChanges(after);
+    if (after != null) {
+      await _loadTimes(after);
+      // Synced only when the step ended with both sides the same.
+      if (outcome is SyncDone && !unpublished && !local) {
+        await _stamp(after, synced: true);
+      }
+    }
+    _idle(last: outcome, unpublished: unpublished, local: local);
     return outcome;
   }
 

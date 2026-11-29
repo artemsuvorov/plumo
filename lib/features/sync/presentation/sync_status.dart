@@ -60,7 +60,7 @@ String reportText(SyncReport r) {
     if (r.changed.isNotEmpty) '${_count(r.changed.length, 'file')} changed',
     if (r.deleted.isNotEmpty) '${_count(r.deleted.length, 'file')} deleted',
   ];
-  return parts.isEmpty ? 'Up to date' : 'Synced: ${parts.join(', ')}';
+  return parts.isEmpty ? 'Nothing changed' : 'Synced: ${parts.join(', ')}';
 }
 
 String? _reportDetail(SyncReport r) {
@@ -93,38 +93,125 @@ String _readinessText(Object? detail) => switch (detail) {
   _ => 'Sync is not ready for this vault.',
 };
 
-/// What [a] shows.
-SyncStatusText syncStatusText(SyncActivity a) => switch (a) {
+const List<String> _months = <String>[
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// When [at] was, as the status says it, in local time and never relative
+/// (so it is never out of date): "at 10:42", "yesterday at 10:42", or
+/// "on 28 Nov at 10:42".
+String describeWhen(DateTime at, DateTime now) {
+  final DateTime t = at.toLocal();
+  final DateTime n = now.toLocal();
+  final String hm =
+      '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}';
+  final DateTime day = DateTime(t.year, t.month, t.day);
+  final DateTime today = DateTime(n.year, n.month, n.day);
+  if (day == today) {
+    return 'at $hm';
+  }
+  if (day == today.subtract(const Duration(days: 1))) {
+    return 'yesterday at $hm';
+  }
+  final String date = '${t.day} ${_months[t.month - 1]}';
+  return t.year == n.year ? 'on $date at $hm' : 'on $date ${t.year} at $hm';
+}
+
+/// What [a] shows, at [now] (by default the clock's).
+SyncStatusText syncStatusText(SyncActivity a, {DateTime? now}) => switch (a) {
   SyncRunning(pushStarted: true) => const SyncStatusText(
     'Sending changes...',
     detail: pushNotCancellable,
   ),
   SyncRunning(cancelRequested: true) => const SyncStatusText('Cancelling...'),
-  SyncRunning() => const SyncStatusText('Syncing...'),
-  SyncIdle(:final SyncOutcome? last, :final bool notSynced) => _idleText(
-    last,
-    notSynced,
+  SyncRunning(checking: true) => const SyncStatusText(
+    'Checking...',
+    detail:
+        'Comparing this device with the synced copy. Nothing is sent or '
+        'changed.',
   ),
+  SyncRunning() => const SyncStatusText('Syncing...'),
+  final SyncIdle idle => _idleText(idle, now ?? DateTime.now()),
 };
 
 /// The headline while anything here is not on the remote yet (F3): never
 /// "Up to date" over edits no sync has taken.
 const String notSyncedYet = 'Changes not synced yet';
 
-SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
-  const String notYet = notSyncedYet;
+SyncStatusText _idleText(SyncIdle idle, DateTime now) {
+  final SyncOutcome? last = idle.last;
+  final bool unpublished = idle.notSynced;
+  final DateTime? syncedAt = idle.times.syncedAt;
+  final DateTime? checkedAt = idle.times.checkedAt;
+  // Every line says when it was true (owner, 2026-11-29).
+  final String lastSynced = syncedAt == null
+      ? 'Not synced on this device yet.'
+      : 'Last synced ${describeWhen(syncedAt, now)}.';
+  final String synced = syncedAt == null
+      ? 'Synced'
+      : 'Synced ${describeWhen(syncedAt, now)}';
+  final String checked = checkedAt == null
+      ? ''
+      : ' Checked ${describeWhen(checkedAt, now)}.';
   SyncStatusText withPending(SyncStatusText t) => unpublished
       ? SyncStatusText(
-          notYet,
-          detail: <String>[t.headline, ?t.detail].join('\n'),
+          notSyncedYet,
+          detail: <String>[
+            if (!t.problem) lastSynced,
+            if (t.problem) t.headline,
+            ?t.detail,
+          ].join('\n'),
           problem: t.problem,
         )
       : t;
+  // Before this session's first step: what is known, and since when.
+  final SyncStatusText earlier = unpublished
+      ? SyncStatusText(notSyncedYet, detail: lastSynced)
+      : syncedAt == null
+      ? const SyncStatusText('Not synced yet')
+      : SyncStatusText(
+          'Last synced ${describeWhen(syncedAt, now)}',
+          detail: 'Check now to see whether anything changed since.',
+        );
   return switch (last) {
-    null =>
+    null => earlier,
+    SyncChecked(remoteMissing: true) => const SyncStatusText(
+      'The synced copy was not found',
+      detail:
+          'The server no longer holds this vault. Your notes on this device '
+          'are safe; nothing was changed.',
+      problem: true,
+    ),
+    SyncChecked(incoming: true) => SyncStatusText(
       unpublished
-          ? const SyncStatusText(notYet)
-          : const SyncStatusText('Not synced yet'),
+          ? 'Changes here and on the server'
+          : 'New changes are waiting',
+      detail:
+          '${unpublished ? 'Sync to combine them.' : 'Sync to get them.'}'
+          '$checked',
+    ),
+    SyncChecked() when unpublished => SyncStatusText(
+      notSyncedYet,
+      detail: '$lastSynced$checked',
+    ),
+    SyncChecked() => SyncStatusText(
+      checkedAt == null
+          ? 'In sync'
+          : 'In sync, checked ${describeWhen(checkedAt, now)}',
+      detail: lastSynced,
+    ),
     SyncDone(:final SyncReport? report, :final PushOutcome? push) =>
       withPending(switch (push) {
         PushRefused() => const SyncStatusText(
@@ -146,15 +233,17 @@ SyncStatusText _idleText(SyncOutcome? last, bool unpublished) {
             problem: true,
           ),
         _ => SyncStatusText(
-          report == null ? 'Up to date' : reportText(report),
-          detail: report == null ? null : _reportDetail(report),
+          synced,
+          detail: report == null
+              ? 'Nothing changed on either side.'
+              : <String>[reportText(report), ?_reportDetail(report)].join('\n'),
         ),
       }),
     RecoveryCompleted(:final SyncReport report) => SyncStatusText(
       reportText(report),
       detail: _reportDetail(report),
     ),
-    NothingToRecover() => withPending(const SyncStatusText('Not synced yet')),
+    NothingToRecover() => earlier,
     SyncTransportFailed(diagnosis: final RemoteDiagnosis diagnosis) =>
       withPending(
         SyncStatusText('Sync failed', detail: diagnosis.message, problem: true),
@@ -341,6 +430,9 @@ class SyncStatusController extends ChangeNotifier {
 
   Future<SyncOutcome> syncNow({bool massDeletionConfirmed = false}) =>
       sync.sync(massDeletionConfirmed: massDeletionConfirmed);
+
+  /// Check now: compares both sides; sends, merges, and changes nothing.
+  Future<SyncOutcome> checkNow() => sync.check();
 
   bool cancel() => sync.cancel();
 

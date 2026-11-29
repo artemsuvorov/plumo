@@ -139,6 +139,16 @@ class SyncBar extends StatelessWidget {
                       onPressed: () => unawaited(_sync(context)),
                       child: const Text('Sync'),
                     ),
+                  if (!status.running)
+                    Tooltip(
+                      message:
+                          'Compares this device with the synced copy. '
+                          'Nothing is sent or changed.',
+                      child: TextButton(
+                        onPressed: () => unawaited(status.checkNow()),
+                        child: const Text('Check now'),
+                      ),
+                    ),
                   if (status.running && status.canCancel)
                     TextButton(
                       onPressed: status.cancel,

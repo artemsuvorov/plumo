@@ -111,6 +111,26 @@ final class JsonSyncRecords implements SyncRecordStore {
     return SyncReport.decode(await f.readAsBytes());
   }
 
+  @override
+  Future<void> saveTimes(String bindingId, SyncTimes times) =>
+      _gate.run(() async {
+        final Directory dir = _dirOf(bindingId);
+        await dir.create(recursive: true);
+        await writeFileAtomically(
+          File(p.join(dir.path, 'times.json')),
+          times.encode(),
+        );
+      });
+
+  @override
+  Future<SyncTimes> times(String bindingId) async {
+    final File f = File(p.join(_dirOf(bindingId).path, 'times.json'));
+    if (!await f.exists()) {
+      return SyncTimes.none;
+    }
+    return SyncTimes.decode(await f.readAsBytes());
+  }
+
   /// The record first, then its versions, so that a crash in between
   /// leaves versions no record names, never a record without versions.
   @override
